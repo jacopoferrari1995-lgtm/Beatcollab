@@ -143,6 +143,9 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (p), proc (p)
     add ("att", "ATTACCO", K::amber, K::pink, [] (float v) { return juce::String (v, v < 10 ? 1 : 0) + " ms"; }, "Dissolvenza all'inizio della slice.");
     add ("rel", "RILASCIO", K::amber, K::pink, [] (float v) { return juce::String (juce::roundToInt (v)) + " ms"; }, "Dissolvenza alla fine (o quando lasci il tasto).");
     add ("gain", "VOLUME", K::mint, K::cyan, [] (float v) { return (v > 0 ? "+" : "") + juce::String (v, 1) + " dB"; }, "Volume d'uscita.");
+    add ("mosh", "MOSH", K::pink, K::violet, [] (float v) { return v < 0.002f ? juce::String ("SPENTO") : juce::String (juce::roundToInt (v * 100)) + "%"; }, "Quante slice si rompono: suonano col movimento di se stesse ma col suono di un'altra slice. A zero non fa nulla.");
+    add ("mgrain", "GRANA", K::pink, K::violet, [] (float v) { return juce::String (juce::roundToInt (6 + v * 90)) + " ms"; }, "Grandezza dei pezzetti che si incantano.");
+    add ("mchaos", "CAOS", K::pink, K::violet, [] (float v) { return juce::String (juce::roundToInt (v * 100)) + "%"; }, "Quante volte il suono si incanta mentre la slice suona.");
     addAndMakeVisible (sizeChip);
     scaler.setup();
     startTimerHz (30);
@@ -150,8 +153,10 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (p), proc (p)
 void Editor::resized()
 {
     const float s = scaler.update();
-    wave.setBounds (24, 76, 1052, 300); pads.setBounds (380, 390, 448, 318);
+    wave.setBounds (24, 76, 1052, 206); pads.setBounds (380, 390, 448, 318);
     const int S = 50, w = S + 24;
+    { const int s2 = 36, w2 = s2 + 24; for (int j = 0; j < 3; ++j) knobs[6 + j]->setBounds (juce::Rectangle<int> (560 + j * 92, 292, w2, s2 + 38).expanded (Knob::pad)); }
+    moshR = { 860, 312, 196, 30 };
     knobs[0]->setBounds (juce::Rectangle<int> (60, 560, w, S + 38).expanded (Knob::pad)); knobs[1]->setBounds (juce::Rectangle<int> (200, 560, w, S + 38).expanded (Knob::pad));
     knobs[2]->setBounds (juce::Rectangle<int> (858, 420, w, S + 38).expanded (Knob::pad)); knobs[3]->setBounds (juce::Rectangle<int> (970, 420, w, S + 38).expanded (Knob::pad));
     knobs[4]->setBounds (juce::Rectangle<int> (858, 524, w, S + 38).expanded (Knob::pad)); knobs[5]->setBounds (juce::Rectangle<int> (970, 524, w, S + 38).expanded (Knob::pad));
@@ -176,11 +181,16 @@ void Editor::paintStatic (juce::Graphics& g)
     g.setFont (big (15.0f)); g.setColour (K::sub); g.drawText ("SAMPLE DNA", juce::Rectangle<float> (137, 18, 160, 20), juce::Justification::centredLeft);
     g.setFont (cap (7.5f)); g.setColour (K::faint); g.drawText (U ("CAPISCE IL SAMPLE E LO TAGLIA CON SENSO"), juce::Rectangle<float> (60, 38, 300, 12), juce::Justification::centredLeft);
     }
-    panel (g, { 24, 76, 1052, 300 }, K::cyan, true);
+    panel (g, { 24, 76, 1052, 206 }, K::cyan, true);
+    panel (g, { 24, 290, 1052, 86 }, K::pink);
+    title (g, { 24, 290, 1052, 86 }, "DATAMOSH", K::pink);
+    g.setFont (f (10.0f)); g.setColour (K::sub);
+    g.drawFittedText (U ("Rompe le slice come un video in datamosh: una slice suona con il movimento di se stessa ma con il suono di un'altra, e ogni tanto si incanta. La stessa slice si rompe sempre nello stesso modo finche' non chiedi un NUOVO MOSH."),
+                      juce::Rectangle<int> (40, 316, 500, 52), juce::Justification::topLeft, 3);
     panel (g, { 24, 390, 344, 318 }, K::cyan);
     panel (g, { 380, 390, 448, 318 }, K::violet);
     panel (g, { 840, 390, 236, 318 }, K::amber);
-    title (g, { 24, 76, 1052, 300 }, "IL SAMPLE", K::cyan);
+    title (g, { 24, 76, 1052, 206 }, "IL SAMPLE", K::cyan);
     title (g, { 24, 390, 344, 318 }, "COME TAGLIARE", K::cyan);
     title (g, { 380, 390, 448, 318 }, "SLICE SUI PAD  (DA C1 IN SU)", K::violet);
     title (g, { 840, 390, 236, 318 }, "SUONA", K::amber);
@@ -219,6 +229,7 @@ void Editor::paint (juce::Graphics& g)
     chip (g, playR[0], "ONE SHOT", proc.v ("play") < 0.5f, K::amber, 8.5f); chip (g, playR[1], "TIENI", proc.v ("play") > 0.5f, K::amber, 8.5f);
     chip (g, chokeR, proc.v ("choke") > 0.5f ? "CHOKE: UNA ALLA VOLTA" : "CHOKE: SI SOVRAPPONGONO", proc.v ("choke") > 0.5f, K::amber, 8.0f);
     chip (g, midiR, U ("TRASCINA IL MIDI >"), dragging, K::mint, 8.5f);
+    chip (g, moshR, "NUOVO MOSH  #" + juce::String (juce::roundToInt (proc.v ("mseed"))), false, K::pink, 9.0f);
 }
 void Editor::mouseDown (const juce::MouseEvent& e)
 {
@@ -235,6 +246,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
     if (dblR.contains (p)) { proc.doubleBpm(); repaint(); return; }
     for (int m = 0; m < kModes; ++m) if (modeR[m].contains (p)) { proc.setV ("chop", (float) m); proc.variant = 0; repaint(); return; }
     if (varR.contains (p)) { proc.nextVariant(); repaint(); return; }
+    if (moshR.contains (p)) { proc.newMosh(); repaint(); return; }
     if (playR[0].contains (p)) { proc.setV ("play", 0); repaint(); return; }
     if (playR[1].contains (p)) { proc.setV ("play", 1); repaint(); return; }
     if (chokeR.contains (p)) { proc.setV ("choke", proc.v ("choke") > 0.5f ? 0.0f : 1.0f); repaint(); return; }

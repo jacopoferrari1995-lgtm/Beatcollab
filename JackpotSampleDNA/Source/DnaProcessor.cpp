@@ -16,6 +16,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "play", 1 }, "Suona", StringArray { "ONE SHOT", "FINCHE' TIENI" }, 0));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "choke", 1 }, "Choke", true));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "gain", 1 }, "Volume", NormalisableRange<float> (-24, 12, 0.1f), 0));
+    // DATAMOSH: una slice suona col "movimento" (inviluppo) di se stessa ma con il suono di un'altra, e ogni tanto si incanta. A zero non fa nulla.
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "mosh", 1 }, "Datamosh", NormalisableRange<float> (0, 1), 0));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "mgrain", 1 }, "Grana mosh", NormalisableRange<float> (0, 1), 0.35f));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "mchaos", 1 }, "Caos mosh", NormalisableRange<float> (0, 1), 0.5f));
+    l.add (std::make_unique<AudioParameterInt> (ParameterID { "mseed", 1 }, "Combinazione mosh", 0, 9999, 1));
     return l;
 }
 Processor::Processor()
@@ -101,6 +106,18 @@ void Processor::startVoice (int slice, int note, float vel)
     best->on = true; best->slice = slice; best->note = note; best->pos = k->starts[(size_t) slice];
     best->end = slice + 1 < (int) k->starts.size() ? k->starts[(size_t) slice + 1] : k->audio.getNumSamples();
     best->rate = k->sr / sr * std::pow (2.0, v ("pitch") / 12.0); best->env = 0; best->vel = vel; best->stage = 0;
+    // datamosh: la scelta dipende solo da combinazione + slice, cosi' la stessa slice si "rompe" sempre nello stesso modo finche' non chiedi un NUOVO MOSH
+    const int nS = (int) k->starts.size(); const int seed = juce::roundToInt (v ("mseed"));
+    juce::Random h ((juce::int64) seed * 7919 + slice * 104729 + 17);
+    const float roll = h.nextFloat();
+    best->moshed = nS > 1 && roll < v ("mosh");
+    if (best->moshed)
+    {
+        int d = h.nextInt (nS - 1); if (d >= slice) ++d;
+        best->ds = k->starts[(size_t) d]; best->de = d + 1 < nS ? k->starts[(size_t) d + 1] : k->audio.getNumSamples();
+        if (best->de - best->ds < 64) best->moshed = false;
+        best->dpos = best->ds; best->eo = best->ed = 0; best->mg = 1; best->frz = 0; best->rng.setSeed ((juce::int64) seed * 31 + slice);
+    }
 }
 void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
@@ -113,6 +130,8 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     float* L = buffer.getWritePointer (0); float* R = buffer.getWritePointer (1);
     const float* aL = k->audio.getReadPointer (0); const float* aR = k->audio.getReadPointer (juce::jmin (1, k->audio.getNumChannels() - 1));
     const int len = k->audio.getNumSamples();
+    const float moshAmt = v ("mosh"), mGrain = v ("mgrain"), mChaos = v ("mchaos");
+    const float envA = 1.0f - std::exp (-1.0f / (0.004f * (float) sr)), envR = 1.0f - std::exp (-1.0f / (0.04f * (float) sr));
     auto it = midi.begin();
     for (int i = 0; i < N; ++i)
     {
@@ -136,7 +155,27 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
             // interpolazione a 4 punti (Hermite): piu' pulita della lineare quando si traspone
             auto herm = [&] (const float* a) { const float xm = a[juce::jmax (0, p0 - 1)], x0 = a[p0], x1 = a[p0 + 1], x2 = a[p0 + 2];
                                                const float c1 = 0.5f * (x1 - xm), c2 = xm - 2.5f * x0 + 2.0f * x1 - 0.5f * x2, c3 = 0.5f * (x2 - xm) + 1.5f * (x0 - x1); return ((c3 * fr + c2) * fr + c1) * fr + x0; };
-            l += herm (aL) * gg; r += herm (aR) * gg;
+            float oL = herm (aL), oR = herm (aR);
+            if (vv.moshed && moshAmt > 0)
+            {
+                // suono preso dalla slice "donatrice", col movimento (volume nel tempo) della slice suonata
+                double rp = vv.dpos;
+                if (vv.frz > 0) { rp = vv.fStart + std::fmod (vv.fPos, (double) vv.fLen); vv.fPos += vv.rate; --vv.frz; }
+                else if (vv.rng.nextFloat() < mChaos * 6.0f / (float) sr) { vv.fLen = juce::jmax (32, (int) ((0.006 + mGrain * 0.09) * k->sr)); vv.fStart = juce::jmax ((double) vv.ds, vv.dpos - vv.fLen); vv.fPos = 0; vv.frz = (int) (vv.fLen / vv.rate * (2 + vv.rng.nextInt (5))); }
+                const int q0 = juce::jlimit (1, len - 3, (int) rp); const float qf = (float) (rp - q0);
+                auto hd = [&] (const float* a) { const float xm = a[q0 - 1], x0 = a[q0], x1 = a[q0 + 1], x2 = a[q0 + 2];
+                                                 const float c1 = 0.5f * (x1 - xm), c2 = xm - 2.5f * x0 + 2.0f * x1 - 0.5f * x2, c3 = 0.5f * (x2 - xm) + 1.5f * (x0 - x1); return ((c3 * qf + c2) * qf + c1) * qf + x0; };
+                float dL = hd (aL), dR = hd (aR);
+                // finestra corta ai bordi del pezzo incantato (niente click quando ricomincia)
+                if (vv.frz > 0) { const double fp = std::fmod (vv.fPos, (double) vv.fLen); const float w = (float) juce::jmin (1.0, juce::jmin (fp, vv.fLen - fp) / (0.002 * k->sr)); dL *= w; dR *= w; }
+                const float ao = 0.5f * (std::abs (oL) + std::abs (oR)), ad = 0.5f * (std::abs (dL) + std::abs (dR));
+                vv.eo += (ao - vv.eo) * (ao > vv.eo ? envA : envR); vv.ed += (ad - vv.ed) * (ad > vv.ed ? envA : envR);
+                const float gt = juce::jlimit (0.0f, 2.5f, vv.eo / (vv.ed + 2e-3f)); vv.mg += (gt - vv.mg) * 0.003f;
+                const float b = juce::jmin (1.0f, moshAmt * 1.6f);
+                oL += (dL * vv.mg - oL) * b; oR += (dR * vv.mg - oR) * b;
+                vv.dpos += vv.rate; if (vv.dpos >= vv.de - 3) vv.dpos = vv.ds + 1;
+            }
+            l += oL * gg; r += oR * gg;
             vv.pos += vv.rate;
         }
         L[i] = l; R[i] = r;

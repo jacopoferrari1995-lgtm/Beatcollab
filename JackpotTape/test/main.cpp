@@ -39,6 +39,7 @@ int main (int argc, char** argv)
         {
             Processor p; p.setPlayConfigDetails (2, 2, 48000, 512); p.prepareToPlay (48000, 512); p.loadPreset (0);
             auto* pr = p.apvts.getParameter ("pad" + juce::String (f + 1));
+            if (auto* js = std::getenv ("JSET")) for (auto kv : juce::StringArray::fromTokens (js, ",", "")) { auto* r = p.apvts.getParameter (kv.upToFirstOccurrenceOf ("=", false, false)); r->setValueNotifyingHost (r->convertTo0to1 (kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue())); }
             auto o = testlab::render (p, 512 * 200, [] (int k) { return 0.5f * (float) std::sin (2 * 3.14159265 * 220 * k / 48000.0); }, 512, false,
                                       [&] (int off) { const int b = off / 512; if (b >= 60 && (b - 60) % 30 == 0 && b < 180) pr->setValueNotifyingHost (((b - 60) / 30) % 2 ? 0.0f : 1.0f); });
             float mx = 0; int at = 0; for (size_t i = 2 + 512 * 50; i < o.size(); ++i) { const float d = std::abs (o[i] - 2 * o[i - 1] + o[i - 2]); if (d > mx) { mx = d; at = (int) i; } }

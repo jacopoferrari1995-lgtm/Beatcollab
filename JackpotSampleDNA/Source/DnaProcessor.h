@@ -38,6 +38,7 @@ public:
     void loadBuffer (juce::AudioBuffer<float>&& b, double sr, const juce::String& name);
     void rechop();                                   // rifa i tagli con modo / numero / variante
     void nextVariant() { ++variant; rechop(); }
+    void newMosh() { setV ("mseed", (float) ((juce::roundToInt (v ("mseed")) + 1 + juce::Random::getSystemRandom().nextInt (97)) % 10000)); }
     void halveBpm(); void doubleBpm();
     juce::File writeMidi();                          // il sample ricostruito come MIDI (una nota per slice)
     std::shared_ptr<const Kit> kit() const { return std::atomic_load (&kitPtr); }
@@ -58,7 +59,8 @@ private:
     void timerCallback() override { const juce::ScopedLock l (retiredLock); retired.erase (std::remove_if (retired.begin(), retired.end(), [] (const std::shared_ptr<const Kit>& k) { return k.use_count() == 1; }), retired.end()); }
     float gainS = 1; std::shared_ptr<const Kit> audioKit;
     std::shared_ptr<juce::AudioBuffer<float>> raw; double rawSr = 44100; bool reanalyse = false;
-    struct Voice { bool on = false; int slice = 0, note = -1; double pos = 0, end = 0, rate = 1; float env = 0, vel = 1; int stage = 0; };
+    struct Voice { bool on = false; int slice = 0, note = -1; double pos = 0, end = 0, rate = 1; float env = 0, vel = 1; int stage = 0;
+                   bool moshed = false; int ds = 0, de = 0, frz = 0, fLen = 1; double dpos = 0, fStart = 0, fPos = 0; float eo = 0, ed = 0, mg = 1; juce::Random rng; };
     Voice voices[16]; double sr = 48000;
     void startVoice (int slice, int note, float vel);
     juce::AudioFormatManager fm;

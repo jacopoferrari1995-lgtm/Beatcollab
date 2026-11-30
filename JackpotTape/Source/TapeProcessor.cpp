@@ -23,7 +23,9 @@ const FxInfo kFx[kNumFx] = {
     { "afil",   "Autofiltro",  "filtro risonante che si apre e chiude a tempo (wah)", 0xffffb000, 'U' },
     { "ring",   "Ring mod",    "moltiplica per un tono: robot, campane, metallo", 0xffff5ef2, 'I' },
     { "fshf",   "Freq shift",  "sposta tutte le frequenze di qualche Hz: metallico e instabile", 0xff00d4a0, 'O' },
-    { "dist",   "Distorsione", "drive da ampli: crunch, distorsione o fuzz sulla zona", 0xffff4d2e, 'P' } };
+    { "dist",   "Distorsione", "drive da ampli: crunch, distorsione o fuzz sulla zona", 0xffff4d2e, 'P' },
+    { "sigl",   "Segnale perso", "il segnale cade, si incanta e frigge: una trasmissione che muore", 0xff7cf0ff, 'A' },
+    { "neon",   "Neon gate",   "gate a pattern, a tempo: ritmi sulle melodie e sui pad", 0xffff3dbb, 'S' } };
 
 const Step kDur[6]  = { { 0.25, "1/16" }, { 0.5, "1/8" }, { 1, "1/4" }, { 2, "1/2" }, { 4, "1 bar" }, { 8, "2 bar" } };
 const Step kSize[6] = { { 0.125, "1/32" }, { 1.0 / 6, "1/16T" }, { 0.25, "1/16" }, { 1.0 / 3, "1/8T" }, { 0.5, "1/8" }, { 1, "1/4" } };
@@ -70,7 +72,13 @@ const PSpec kParams[] = {
     { "fshf_hz", "Sposta", FSHIFT, -400, 400, 40, 0, 12 }, { "fshf_fb", "Feedback", FSHIFT, 0, 0.9f, 0.3f, 0, 0 }, { "fshf_vol", "Volume", FSHIFT, -18, 6, 0, 0, 6 },
     { "fshf_mix", "Mix", FSHIFT, 0, 1, 0.8f, 0, 0 },
     { "dist_drive", "Drive", DIST, 0, 1, 0.6f, 0, 0 },   { "dist_type", "Tipo", DIST, 0, 1, 0.5f, 0, 15 },     { "dist_tone", "Tono", DIST, 0, 1, 0.5f, 0, 0 },
-    { "dist_vol", "Volume", DIST, -18, 6, 0, 0, 6 },     { "dist_mix", "Mix", DIST, 0, 1, 1, 0, 0 } };
+    { "dist_vol", "Volume", DIST, -18, 6, 0, 0, 6 },     { "dist_mix", "Mix", DIST, 0, 1, 1, 0, 0 },
+    { "sigl_amt", "Cadute", SIGLOSS, 0, 1, 0.5f, 0, 0 },   { "sigl_len", "Lunghezza", SIGLOSS, 0, 1, 0.4f, 0, 0 }, { "sigl_freeze", "Incanta", SIGLOSS, 0, 1, 0.5f, 0, 0 },
+    { "sigl_band", "Banda", SIGLOSS, 0, 1, 0.4f, 0, 0 },   { "sigl_noise", "Fruscio", SIGLOSS, 0, 1, 0.3f, 0, 0 },  { "sigl_vol", "Volume", SIGLOSS, -18, 6, 0, 0, 6 },
+    { "sigl_mix", "Mix", SIGLOSS, 0, 1, 1, 0, 0 },
+    { "neon_pat", "Pattern", NEONGATE, 0, 7, 0, 0, 16 },   { "neon_rate", "Rate", NEONGATE, 0, 4, 2, 3, 0 },      { "neon_depth", "Prof.", NEONGATE, 0, 1, 1, 0, 0 },
+    { "neon_smooth", "Morbido", NEONGATE, 0, 1, 0.2f, 0, 0 }, { "neon_stereo", "Stereo", NEONGATE, 0, 1, 0, 0, 0 }, { "neon_vol", "Volume", NEONGATE, -18, 6, 0, 0, 6 },
+    { "neon_mix", "Mix", NEONGATE, 0, 1, 1, 0, 0 } };
 const int kNumParams = (int) (sizeof (kParams) / sizeof (kParams[0]));
 
 static const juce::StringArray kModes { "HOLD", "ONE-SHOT" }, kQuant { "OFF", "1/16", "1/4", "BAR" }, kBars { "1", "2", "4", "8" };
@@ -160,6 +168,7 @@ void Processor::prepareToPlay (double s, int blk)
     verb.setSampleRate (sr); verb.reset(); vPre.setSize (2, (int) (sr * 0.25) + 8); vPre.clear(); vW = 0; vSend = vCut = 0; vPreS = -1;
     rBuf.setSize (2, 8192); rBuf.clear(); rW = 0; rPh = 0; rFade = 0;
     rotBuf.setSize (2, 4096); rotBuf.clear(); rotW = 0; for (auto& m : modFade) m = 0; rotSp = 0;
+    slBuf.setSize (2, juce::jmax (4096, (int) (sr * 0.3))); slBuf.clear(); slW = 0; slLeft = 0; slEnv = 1; ngG[0] = ngG[1] = 1;
     {   // Hilbert IIR (due catene di allpass in quadratura)
         const float ca[4] = { 0.6923878f, 0.9360654322959f, 0.9882295226860f, 0.9987488452737f }, cb[4] = { 0.4021921162426f, 0.8561710882420f, 0.9722909545651f, 0.9952884791278f };
         for (int c = 0; c < 2; ++c) for (int k = 0; k < 4; ++k) { hA[c][k] = {}; hB[c][k] = {}; hA[c][k].c = ca[k] * ca[k]; hB[c][k].c = cb[k] * cb[k]; }
@@ -412,6 +421,8 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     const float afRate = fxValue (AUTOFILT, "rate"), afFreq = fxValue (AUTOFILT, "freq"), afDepth = fxValue (AUTOFILT, "depth"), afReso = fxValue (AUTOFILT, "reso");
     const float rmFreq = fxValue (RINGMOD, "freq"), rmGlide = fxValue (RINGMOD, "glide"), fsHz = fxValue (FSHIFT, "hz"), fsFbAmt = fxValue (FSHIFT, "fb");
     const float dsDrive = fxValue (DIST, "drive"), dsType = fxValue (DIST, "type"), dsTone = fxValue (DIST, "tone");
+    const float slAmt = fxValue (SIGLOSS, "amt"), slLen = fxValue (SIGLOSS, "len"), slFreeze = fxValue (SIGLOSS, "freeze"), slBand = fxValue (SIGLOSS, "band"), slNoise = fxValue (SIGLOSS, "noise");
+    const int ngPat = juce::roundToInt (fxValue (NEONGATE, "pat")); const float ngRate = fxValue (NEONGATE, "rate"), ngDepth = fxValue (NEONGATE, "depth"), ngSmooth = fxValue (NEONGATE, "smooth"), ngStereo = fxValue (NEONGATE, "stereo");
     const float rLen = fxValue (RISER, "len"), rPitch = fxValue (RISER, "pitch"), rCurve = fxValue (RISER, "curve"), rOpen = fxValue (RISER, "open"), rNoise = fxValue (RISER, "noise");
     {
         juce::Reverb::Parameters vp; vp.roomSize = 0.55f + fxValue (THROW, "size") * 0.43f; vp.damping = 0.85f - fxValue (THROW, "tone") * 0.75f;
@@ -686,6 +697,46 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
                 }
                 blend (DIST, 5, y[0], y[1]);
             }
+            {   // SEGNALE PERSO: memoria corta sempre scritta (cosi' quando cade puo' incantarsi su quello che c'era appena prima)
+                float* b0 = slBuf.getWritePointer (0); float* b1 = slBuf.getWritePointer (1); const int SL = slBuf.getNumSamples();
+                b0[slW] = wL; b1[slW] = wR;
+                if (fadeTo (6, SIGLOSS))
+                {
+                    if (slLeft > 0) --slLeft;
+                    else if (slRng.nextFloat() < (0.6 + slAmt * 7.0) * dt)
+                    {
+                        slLeft = (int) ((0.03 + slLen * 0.32) * (0.5 + slRng.nextFloat()) * sr);
+                        slLoopLen = juce::jlimit (64, SL / 3, (int) ((0.018 + slRng.nextFloat() * 0.045) * sr)); slLoopStart = (slW - slLoopLen + SL) % SL; slPos = 0;
+                    }
+                    const float tgt = slLeft > 0 ? 0.0f : 1.0f;
+                    slEnv += (tgt - slEnv) * (float) (1.0 - std::exp (-1.0 / ((tgt < slEnv ? 0.002 : 0.006) * sr)));
+                    const int rp = (slLoopStart + slPos) % SL; if (slLeft > 0) slPos = (slPos + 1) % slLoopLen;
+                    const float hpA = (float) std::exp (-twoPi * (80.0 + slBand * 520.0) / sr), lpA = (float) std::exp (-twoPi * (18000.0 * std::pow (2.0, -3.2 * slBand)) / sr);
+                    const float we = slLeft > 0 ? juce::jmin (1.0f, (float) juce::jmin (slPos, slLoopLen - slPos) / 48.0f) : 1.0f;   // niente click quando il pezzo incantato ricomincia
+                    float y[2] = { wL, wR }; const float fr[2] = { b0[rp] * we, b1[rp] * we };
+                    const float nz = (slRng.nextFloat() * 2 - 1) * slNoise * (0.012f + 0.05f * (1 - slEnv));
+                    for (int k = 0; k < 2; ++k)
+                    {
+                        float v = y[k] * slEnv + fr[k] * (1 - slEnv) * slFreeze * 0.9f + nz;
+                        slHp[k] = (1 - hpA) * v + hpA * slHp[k]; v -= slHp[k];
+                        slLp1[k] = (1 - lpA) * v + lpA * slLp1[k]; slLp2[k] = (1 - lpA) * slLp1[k] + lpA * slLp2[k];
+                        y[k] = slLp2[k] * (1.0f + slBand * 0.6f);
+                    }
+                    blend (SIGLOSS, 6, y[0], y[1]);
+                }
+                else { slLeft = 0; slEnv = 1; slHp[0] = slHp[1] = slLp1[0] = slLp1[1] = slLp2[0] = slLp2[1] = 0; }
+                if (++slW >= SL) slW = 0;
+            }
+            if (fadeTo (7, NEONGATE))
+            {   // NEON GATE: 16 passi a tempo, aperti o chiusi secondo il pattern; STEREO sposta il lato destro di due passi
+                const int stp = (int) std::floor (beat / ngRate);
+                const float oL = neonOpen (ngPat, stp) ? 1.0f : 1.0f - ngDepth, oR0 = neonOpen (ngPat, stp + 2) ? 1.0f : 1.0f - ngDepth;
+                const float oR = oL + (oR0 - oL) * ngStereo;
+                const float tc = (float) (1.0 - std::exp (-1.0 / ((0.0015 + ngSmooth * 0.03) * sr)));
+                ngG[0] += (oL - ngG[0]) * tc; ngG[1] += (oR - ngG[1]) * tc;
+                blend (NEONGATE, 7, wL * ngG[0], wR * ngG[1]);
+            }
+            else { ngG[0] = ngG[1] = 1; }
         }
         // riser: sale di tono lungo la zona (pitch shifter a due teste), si apre e aggiunge rumore
         rFade += ((F[RISER].on ? 1.0f : 0.0f) - rFade) * (F[RISER].on ? 0.0025f : 0.0015f);
@@ -867,6 +918,11 @@ static const std::vector<Preset>& presets()
         { "Leslie sul break", "Modulazioni", 2, { { ROTARY, { 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31 } } }, { { "rota_speed", 1 }, { "rota_depth", 0.8f }, { "rota_drive", 0.3f } }, 0.1f },
         { "Wah a tempo", "Modulazioni", 1, { { AUTOFILT, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 } } }, { { "afil_rate", 2 }, { "afil_freq", 0.4f }, { "afil_depth", 0.8f }, { "afil_reso", 0.7f } }, 0 },
         { "Robot che si spegne", "Modulazioni", 1, { { RINGMOD, { 12, 13, 14, 15 } } }, { { "ring_freq", 400 }, { "ring_glide", 1 }, { "ring_mix", 0.8f } }, 0 },
+        { "Segnale che muore", "Cybernet", 2, { { SIGLOSS, E8 (8, 15) } }, { { "sigl_amt", 0.6f }, { "sigl_len", 0.45f }, { "sigl_freeze", 0.6f }, { "sigl_band", 0.5f }, { "sigl_noise", 0.4f } }, 0 },
+        { "Trasmissione rotta", "Cybernet", 1, { { SIGLOSS, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 } } }, { { "sigl_amt", 0.85f }, { "sigl_len", 0.25f }, { "sigl_freeze", 0.85f }, { "sigl_band", 0.75f }, { "sigl_noise", 0.55f } }, 0 },
+        { "Neon trance", "Cybernet", 1, { { NEONGATE, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 } } }, { { "neon_pat", 0 }, { "neon_rate", 0.25f }, { "neon_depth", 1 }, { "neon_smooth", 0.15f } }, 0 },
+        { "Neon sul pad", "Cybernet", 2, { { NEONGATE, E8 (0, 15) } }, { { "neon_pat", 5 }, { "neon_rate", 0.25f }, { "neon_depth", 0.85f }, { "neon_smooth", 0.5f }, { "neon_stereo", 1 } }, 0 },
+        { "Neon drill", "Cybernet", 1, { { NEONGATE, { 8, 9, 10, 11, 12, 13, 14, 15 } } }, { { "neon_pat", 3 }, { "neon_rate", 0.25f }, { "neon_depth", 1 }, { "neon_smooth", 0.1f } }, 0 },
         { "Shift metallico", "Modulazioni", 1, { { FSHIFT, { 14, 15 } } }, { { "fshf_hz", 90 }, { "fshf_fb", 0.6f }, { "fshf_mix", 0.8f } }, 0 },
         { "Distorsione sullo stacco", "Distorsione", 1, { { DIST, { 12, 13, 14, 15 } } }, { { "dist_drive", 0.75f }, { "dist_type", 0.5f }, { "dist_tone", 0.55f } }, 0 },
         { "Fuzz da ampli", "Distorsione", 2, { { DIST, { 24, 25, 26, 27, 28, 29, 30, 31 } }, { STUT, { 30, 31 } } }, { { "dist_drive", 0.9f }, { "dist_type", 0.9f }, { "dist_tone", 0.4f }, { "stut_size", 2 } }, 0 } };

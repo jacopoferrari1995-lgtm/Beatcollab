@@ -48,6 +48,20 @@ int main (int argc, char** argv)
         for (int k = 0; k < 20; ++k) { p.setV ("count", (float) (4 + k)); p.rechop(); juce::MidiBuffer mm; mm.addEvent (juce::MidiMessage::noteOn (1, 37, (juce::uint8) 100), 0); p.processBlock (out, mm); }
         std::printf ("kit sostituiti 20 volte mentre suona: ok\n");
     }
+    {   // datamosh: a zero identico, acceso diverso ma senza esplosioni ne' salti
+        auto render = [&] (float mosh) {
+            p.setV ("mosh", mosh); p.setV ("mchaos", 0.8f); p.setV ("choke", 1); std::vector<float> o; juce::Random rr (4);
+            p.prepareToPlay (48000, 512);
+            for (int k = 0; k < 400; ++k) { juce::MidiBuffer mm; if (k % 6 == 0) mm.addEvent (juce::MidiMessage::noteOn (1, 36 + rr.nextInt (16), (juce::uint8) 110), 0); p.processBlock (out, mm); for (int i = 0; i < 512; ++i) o.push_back (out.getSample (0, i)); }
+            return o; };
+        const auto a0 = render (0), a0b = render (0), a1 = render (1);
+        double diff0 = 0, diff1 = 0; float pk = 0, j0 = 0, j1 = 0; bool nan = false;
+        for (size_t i = 1; i < a0.size(); ++i) { diff0 = std::max (diff0, (double) std::abs (a0[i] - a0b[i])); diff1 = std::max (diff1, (double) std::abs (a0[i] - a1[i])); nan |= ! std::isfinite (a1[i]); pk = std::max (pk, std::abs (a1[i]));
+                                                 j0 = std::max (j0, std::abs (a0[i] - a0[i - 1])); j1 = std::max (j1, std::abs (a1[i] - a1[i - 1])); }
+        std::printf ("datamosh: spento ripetibile %.2g, acceso cambia %.2f, picco %.2f, salto max %.3f (spento %.3f) %s\n", diff0, diff1, pk, j1, j0,
+                     (! nan && diff0 < 1e-6 && diff1 > 0.05 && pk < 1.5f && j1 < j0 * 2.5f + 0.05f) ? "OK" : "ERRORE");
+        p.setV ("mosh", 0);
+    }
     if (argc > 1)
     {
         if (auto* t = std::getenv ("JTHEME")) skin::cur() = std::atoi (t);

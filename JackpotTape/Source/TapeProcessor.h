@@ -7,7 +7,11 @@
 
 namespace jt
 {
-enum Fx { STOP, START, SPIN, HALF, REV, STUT, LOOP, GLITCH, GATE, CRUSH, SWEEP, ECHO, THROW, RISER, TREM, ROTARY, AUTOFILT, RINGMOD, FSHIFT, DIST, kNumFx };
+enum Fx { STOP, START, SPIN, HALF, REV, STUT, LOOP, GLITCH, GATE, CRUSH, SWEEP, ECHO, THROW, RISER, TREM, ROTARY, AUTOFILT, RINGMOD, FSHIFT, DIST, SIGLOSS, NEONGATE, kNumFx };
+// pattern del NEON GATE (16 passi, 1 = aperto)
+constexpr int kNeonPats = 8;
+inline const char* neonPatName (int i) { static const char* n[] = { "TRANCE", "TERZINE", "SINCOPE", "DRILL", "SALTI", "RESPIRO", "MORSE", "CASCATA" }; return n[juce::jlimit (0, kNeonPats - 1, i)]; }
+inline bool neonOpen (int pat, int step) { static const char* p[] = { "1011101110111010", "1101101101101101", "1001001010010010", "1110010011100110", "1010110010101100", "1111000011110000", "1101011011010100", "1111111011101100" }; return p[juce::jlimit (0, kNeonPats - 1, pat)][step & 15] == '1'; }
 // effetti "sopra" il nastro: non spostano la testina
 inline bool isOverlay (int f) { return f == GATE || f == CRUSH || f >= SWEEP; }
 constexpr int kMaxSteps = 128;   // 8 battute in sedicesimi
@@ -134,7 +138,9 @@ private:
     juce::Reverb verb; juce::AudioBuffer<float> vPre; int vW = 0; float vSend = 0, vCut = 0, vHp[2] = {}; int vIdle = 1 << 30;
     juce::AudioBuffer<float> rBuf; int rW = 0; double rPh = 0; float rFade = 0, rHp[2] = {}, rNoiseLp = 0, rSt = 0;
     // modulazioni sul nastro: tremolo, rotary, autofiltro, ring mod, frequency shift, distorsione
-    float modFade[6] = {}; double rotH = 0, rotD = 0, ringPh = 0, fsPh = 0; float rotSp = 0, afIc[2][2] = {}, rotXo[2] = {}, fsFb[2] = {}, dsHp[2] = {}, dsLp[2] = {}, dsPre[2] = {};
+    float modFade[8] = {};
+    // segnale perso e neon gate
+    juce::AudioBuffer<float> slBuf; int slW = 0, slLeft = 0, slLoopStart = 0, slLoopLen = 1, slPos = 0; float slEnv = 1, slHp[2] = {}, slLp1[2] = {}, slLp2[2] = {}; juce::Random slRng; float ngG[2] = { 1, 1 }; double rotH = 0, rotD = 0, ringPh = 0, fsPh = 0; float rotSp = 0, afIc[2][2] = {}, rotXo[2] = {}, fsFb[2] = {}, dsHp[2] = {}, dsLp[2] = {}, dsPre[2] = {};
     juce::AudioBuffer<float> rotBuf; int rotW = 0;
     struct HAp { float c = 0, x1 = 0, x2 = 0, y1 = 0, y2 = 0; float run (float x) { const float y = c * (x + y2) - x2; x2 = x1; x1 = x; y2 = y1; y1 = y; return y; } };
     HAp hA[2][4], hB[2][4]; float hBd[2] = {};

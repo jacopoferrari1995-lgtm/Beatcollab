@@ -29,6 +29,7 @@ static juce::String fmtSpec (const PSpec& p, float v)
         case 13: return v < 0.3f ? juce::String ("LENTO") : v > 0.7f ? juce::String ("VELOCE") : juce::String ("IN MEZZO");
         case 14: { const float hz = 150.0f * std::pow (40.0f, v); return hz < 1000 ? juce::String (juce::roundToInt (hz)) + " Hz" : juce::String (hz / 1000.0f, 1) + " kHz"; }
         case 15: return v < 0.34f ? juce::String ("CRUNCH") : v < 0.67f ? juce::String ("DISTORSIONE") : juce::String ("FUZZ");
+        case 16: return juce::String (neonPatName (juce::roundToInt (v)));
         case 10: return juce::roundToInt (v) <= 1 ? juce::String ("OFF") : juce::String::fromUTF8 ("\xc3\xb7") + juce::String (juce::roundToInt (v));
         default: return pct (v);
     }
@@ -247,7 +248,7 @@ void PadBtn::paint (juce::Graphics& g)
     g.setColour (on ? c : juce::Colour (0xff1b1e27)); g.fillPath (pth);
     if (! on) { g.setColour (c.withAlpha (0.8f)); g.fillRect (b.getX() + 2, b.getY() + 6, 2.0f, b.getHeight() - 12); }
     g.setColour (on ? c.brighter (0.4f) : juce::Colours::white.withAlpha (0.09f)); g.strokePath (pth, juce::PathStrokeType (1.0f));
-    static const char* shortN[] = { "STOP", "START", "SPIN", "HALF", "REV", "STUTTER", "ZONA", "GLITCH", "GATE", "CRUSH", "SWEEP", "ECO", "REVERB", "RISER", "TREMOLO", "ROTARY", "AUTOFILT", "RING", "SHIFT", "DIST" };
+    static const char* shortN[] = { "STOP", "START", "SPIN", "HALF", "REV", "STUTTER", "ZONA", "GLITCH", "GATE", "CRUSH", "SWEEP", "ECO", "REVERB", "RISER", "TREMOLO", "ROTARY", "AUTOFILT", "RING", "SHIFT", "DIST", "SEGNALE", "NEON" };
     g.setColour (on ? juce::Colour (0xff0b0c10) : K::ink); g.setFont (tf (14.0f, 2)); g.drawText (shortN[fx], b.reduced (9, 0).toNearestInt(), juce::Justification::centredLeft);
     const bool shot = ed.proc.value ("mode") > 0.5f;
     g.setColour (on ? juce::Colour (0xff0b0c10).withAlpha (0.7f) : c.withAlpha (0.8f)); g.setFont (tf (10.5f, 2, true));
@@ -363,6 +364,8 @@ void FxEditor::paint (juce::Graphics& g)
             case AUTOFILT: { const float rt = P.fxValue (AUTOFILT, "rate"); y = 0.15f + P.fxValue (AUTOFILT, "freq") * 0.5f + 0.4f * P.fxValue (AUTOFILT, "depth") * (0.5f - 0.5f * std::cos (beats / rt * juce::MathConstants<float>::twoPi)); break; }
             case RINGMOD: { const float f0 = P.fxValue (RINGMOD, "freq"); const float fr = f0 * std::pow (0.25f, juce::jmin (1.0f, beats / 4.0f) * P.fxValue (RINGMOD, "glide")); y = 0.2f + 0.8f * std::log (fr / 20.0f) / std::log (100.0f); break; }
             case FSHIFT:{ y = 0.6f + 0.35f * std::sin (x * juce::MathConstants<float>::twoPi * (1.0f + std::abs (P.fxValue (FSHIFT, "hz")) / 40.0f)); break; }
+            case SIGLOSS: { juce::Random r (int (x * 24) * 13 + 5); const bool d = r.nextFloat() < 0.25f + 0.5f * P.fxValue (SIGLOSS, "amt"); y = d ? 0.1f + 0.3f * P.fxValue (SIGLOSS, "freeze") * (0.5f + 0.5f * std::sin (x * 400.0f)) : 0.85f; break; }
+            case NEONGATE:{ const float rt = P.fxValue (NEONGATE, "rate"); const int st = (int) std::floor (beats / rt); y = neonOpen (juce::roundToInt (P.fxValue (NEONGATE, "pat")), st) ? 1.0f : 1.0f - P.fxValue (NEONGATE, "depth"); break; }
             case DIST:  { const float xin = std::sin (x * juce::MathConstants<float>::twoPi * 2.0f) * 0.8f, gd = 1 + P.fxValue (DIST, "drive") * 12; y = 0.25f + std::tanh (xin * gd) * 0.6f; break; }
             case RISER: { const float L = P.fxValue (RISER, "len"); marker = L / 8; y = 0.15f + 0.85f * shapeFn (juce::jmin (1.0f, beats / L), P.fxValue (RISER, "curve")) * P.fxValue (RISER, "pitch") / 24.0f; break; }
             default: break;
@@ -383,7 +386,7 @@ void FxEditor::paint (juce::Graphics& g)
         for (int q = 0; q < 8; ++q) { g.setColour (K::dim.withAlpha (q % 4 == 0 ? 0.9f : 0.5f)); g.setFont (tf (8.5f, q % 4 == 0 ? 2 : 1, true)); g.drawText (juce::String (q / 4 + 1) + "." + juce::String (q % 4 + 1), juce::Rectangle<float> (in.getX() + in.getWidth() * q / 8.0f + 3, in.getBottom() - 14, 40, 12), juce::Justification::centredLeft); }
     }
     {   // che cosa disegna la curva
-        const char* ax = (f == STOP || f == START || f == SPIN || f == HALF || f == REV) ? "VELOCITA' DEL NASTRO" : (f == STUT || f == LOOP || f == GLITCH) ? "RIPETIZIONI" : (f == GATE || f == TREM || f == ECHO || f == THROW) ? "VOLUME"
+        const char* ax = (f == STOP || f == START || f == SPIN || f == HALF || f == REV) ? "VELOCITA' DEL NASTRO" : (f == STUT || f == LOOP || f == GLITCH) ? "RIPETIZIONI" : (f == GATE || f == TREM || f == ECHO || f == THROW || f == SIGLOSS || f == NEONGATE) ? "VOLUME"
                        : (f == SWEEP || f == AUTOFILT) ? "FILTRO" : (f == RISER || f == RINGMOD || f == FSHIFT) ? "INTONAZIONE / FREQUENZA" : "FORMA D'ONDA";
         g.setColour (c.withAlpha (0.9f)); g.setFont (tf (9.5f, 2, true)); g.drawText (juce::String::fromUTF8 (ax), in.reduced (6, 4).toNearestInt(), juce::Justification::topLeft);
     }
@@ -602,7 +605,7 @@ void Root::paintStatic (juce::Graphics& g)
     // riga sotto il display
     caps (g, "Pad", { 22, 205, 40, 28 }, K::pDim, juce::Justification::centredLeft, 10.0f);
     caps (g, "Quantizza", { 216, 205, 80, 28 }, K::pDim, juce::Justification::centredLeft, 10.0f);
-    g.setColour (K::pDim); g.setFont (tf (10.5f)); g.drawText (juce::String::fromUTF8 ("tieni premuto il pad \xc2\xb7 tasti 1-0 e Q-P \xc2\xb7 pi\xc3\xb9 pad insieme si sommano \xc2\xb7 il pad sceglie anche l'effetto da modificare"), juce::Rectangle<int> (480, 205, 530, 28), juce::Justification::centredRight);
+    g.setColour (K::pDim); g.setFont (tf (10.5f)); g.drawText (juce::String::fromUTF8 ("tieni premuto il pad \xc2\xb7 tasti 1-0, Q-P, A-S \xc2\xb7 pi\xc3\xb9 pad insieme si sommano \xc2\xb7 il pad sceglie anche l'effetto da modificare"), juce::Rectangle<int> (480, 205, 530, 28), juce::Justification::centredRight);
     // coreografia
     neo::plate (g, juce::Rectangle<float> (8, 552, Wf - 16, Hf - 32 - 558), K::brand1);
     caps (g, "Coreografia", { 24, 560, 110, 30 }, K::pInk);
