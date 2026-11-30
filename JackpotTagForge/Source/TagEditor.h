@@ -54,7 +54,7 @@ public:
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
-    void mouseUp (const juce::MouseEvent&) override { handle = -1; }
+    void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
     bool isInterestedInFileDrag (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
@@ -63,6 +63,10 @@ public:
     void refresh();
     Editor& ed; std::vector<float> src, tag; float tagSec = 0, srcSec = 0; int gen = -1, handle = -1, hoverH = -1; bool dropHover = false;
     juce::Rectangle<float> srcR() const, tagR() const;
+    // zone di stutter disegnate sulla frase
+    int zoneDrag = -1; bool zoneMove = false; float dragOff = 0, dragX0 = 0; std::vector<float> ons;
+    float zoneWidth (int k) const;          // larghezza della zona k in frazione della frase
+    float snapPos (float f) const;
 };
 // tutto il plugin in un componente a dimensione fissa, ingrandito dallo zoom
 class Root : public juce::Component
@@ -99,8 +103,15 @@ public:
     std::vector<std::unique_ptr<Knob>> knobs;
     juce::RangedAudioParameter* P (const char* id) { return proc.apvts.getParameter (id); }
     // zone cliccabili (coordinate del progetto)
-    enum Hot { H_PREV, H_NEXT, H_NAME, H_SAVE, H_REC, H_PLAY, H_LOAD, H_EXPORT, H_DRAG, H_NOTE, H_REV, H_UNDO, H_REDO, H_COUNT };
-    juce::Rectangle<float> hotR[H_COUNT];
+    enum Hot { H_PREV, H_NEXT, H_NAME, H_SAVE, H_REC, H_PLAY, H_LOAD, H_EXPORT, H_DRAG, H_NOTE, H_REV, H_UNDO, H_REDO,
+               H_TAB0, H_TAB1, H_TAB2, H_TAB3, H_DICE, H_LOCK0, H_LOCK1, H_LOCK2, H_LOCK3, H_Z0, H_Z1, H_Z2, H_SNAP0, H_SNAP1, H_SNAP2,
+               H_VPLAY0, H_VPLAY1, H_VPLAY2, H_VPLAY3, H_VUSE0, H_VUSE1, H_VUSE2, H_VUSE3, H_VEXP, H_VDRAG, H_COUNT };
+    juce::Rectangle<float> hotR[H_COUNT]; int hotPage[H_COUNT];
+    bool hotOn (int h) const { return hotPage[h] < 0 || hotPage[h] == proc.uiPage; }
+    std::vector<int> knobPage, knobZone;
+    void showPage();
+    void drawCards (juce::Graphics&);
+    static const char* zoneId (int k, int what);   // 0 ripetizioni, 1 posizione, 2 lunghezza
     void click (int h, const juce::MouseEvent&);
     void presetMenu();
     jcyber::Browser browser;

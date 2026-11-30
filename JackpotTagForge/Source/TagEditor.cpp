@@ -64,10 +64,25 @@ void smoke (juce::Graphics& g, std::initializer_list<juce::Point<float>> c, std:
 }
 void text (juce::Graphics& g, const juce::String& t, juce::Rectangle<float> r, juce::Font f, juce::Colour c, juce::Justification j = juce::Justification::centred)
 { g.setFont (f); g.setColour (c); g.drawText (t, r, j, false); }
+void textML (juce::Graphics& g, const juce::String& t, juce::Rectangle<float> r, juce::Font f, juce::Colour c, juce::Justification j = juce::Justification::topLeft)
+{ g.setFont (f); g.setColour (c); g.drawFittedText (t, r.toNearestInt(), j, 8, 1.0f); }
 juce::String noteName (int n) { static const char* nn[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }; return n < 0 ? juce::String ("TUTTE") : juce::String (nn[n % 12]) + juce::String (n / 12 - 2); }
-struct CardDef { const char* title; float x, w; juce::Colour body, label, title2; };
-const CardDef cards[] = { { "VOCE", 456, 164, P2, K, Y }, { "SPORCO", 632, 164, M, K, Y }, { "GLITCH", 808, 164, K, Y, M }, { "SPAZIO", 984, 180, WH, K, Y } };
-constexpr float cardY = 398, cardH = 292;
+struct CardDef { int page; const char* title; float x, w; juce::Colour body, label, title2; };
+constexpr float cardY = 414, cardH = 276;
+const CardDef cards[] = {
+    { 0, "VOCE", 456, 164, P2, K, Y }, { 0, "SPORCO", 632, 164, M, K, Y }, { 0, "GLITCH", 808, 164, K, Y, M }, { 0, "SPAZIO", 984, 180, WH, K, Y },
+    { 1, "ZONE", 456, 330, K, Y, M }, { 1, "MOVIMENTO", 798, 366, M, K, Y },
+    { 2, "STACK", 456, 420, P2, K, Y }, { 2, "TONO", 888, 276, WH, K, Y },
+    { 3, "FIRMA", 456, 256, K, Y, M }, { 3, "VARIANTI", 724, 440, WH, K, Y } };
+const juce::Colour zoneCol[3] = { Y, M, T };
+const char* tabName[4] = { "FORGIA", "STUTTER", "STACK + TONO", "VARIANTI + FIRMA" };
+void padlock (juce::Graphics& g, juce::Rectangle<float> r, bool on, juce::Colour c)
+{
+    auto body = juce::Rectangle<float> (r.getX() + 4, r.getCentreY() - 1, r.getWidth() - 8, r.getHeight() * 0.48f);
+    juce::Path sh; sh.addCentredArc (r.getCentreX(), body.getY(), body.getWidth() * 0.32f, r.getHeight() * 0.3f, 0, -juce::MathConstants<float>::halfPi, on ? juce::MathConstants<float>::halfPi : 0.4f, true);
+    g.setColour (c); g.strokePath (sh, juce::PathStrokeType (2.6f)); g.fillRect (body);
+    g.setColour (on ? M : K); g.fillEllipse (body.getCentreX() - 2, body.getCentreY() - 2.5f, 4, 5);
+}
 }
 
 // =============================================================================================== manopola
@@ -146,7 +161,7 @@ void Screen::refresh()
 {
     const int gn = ed.proc.renderGen.load();
     if (gn == gen) return;
-    gen = gn; ed.proc.waveSnapshot (src, tag, 300, tagSec, srcSec); repaint();
+    gen = gn; ed.proc.waveSnapshot (src, tag, 300, tagSec, srcSec); ons = ed.proc.onsets(); repaint();
 }
 void Screen::paint (juce::Graphics& g)
 {
@@ -183,12 +198,27 @@ void Screen::paint (juce::Graphics& g)
         const float s0 = p.value ("start"), s1 = p.value ("end");
         {   // frase con il taglio
             auto r = srcR(); const int N = (int) src.size();
-            text (g, "FRASE", r.withHeight (12).translated (0, -13), arc (9.0f, 0.1f), P3, juce::Justification::centredLeft);
+            const bool stPage = ed.proc.uiPage == 1;
+            text (g, stPage ? juce::String ("FRASE  //  TRASCINA SULLA FRASE COSA RIPETERE (ZONA ") + juce::String (ed.proc.activeZone + 1) + ")" : juce::String ("FRASE"),
+                  r.withHeight (12).translated (0, -13), arc (9.0f, 0.1f), stPage ? zoneCol[ed.proc.activeZone] : P3, juce::Justification::centredLeft);
             for (int i = 0; i < N; ++i)
             {
                 const float f = (float) i / N, x = r.getX() + f * r.getWidth(), hh = juce::jmin (1.0f, src[(size_t) i] * 1.1f) * r.getHeight() * 0.5f;
                 const bool in = f >= s0 && f <= s1;
                 g.setColour (in ? P3 : PU.brighter (0.2f)); g.fillRect (x, r.getCentreY() - hh, juce::jmax (1.0f, r.getWidth() / N - 0.6f), juce::jmax (1.0f, hh * 2));
+            }
+            if (stPage) { g.setColour (WH.withAlpha (0.55f)); for (auto o : ons) { const float x = r.getX() + o * r.getWidth(); g.fillRect (x - 0.75f, r.getBottom() - 10, 1.5f, 10.0f); } }
+            for (int k = 0; k < 3; ++k)
+            {   // zone dello stutter
+                const int reps = juce::roundToInt (p.value (Editor::zoneId (k, 0))); const bool act = stPage && k == p.activeZone;
+                if (reps <= 0 && ! act) continue;
+                const float f0 = p.value (Editor::zoneId (k, 1)), w = zoneWidth (k);
+                auto zr = juce::Rectangle<float> (r.getX() + f0 * r.getWidth(), r.getY() + 2, juce::jmax (4.0f, w * r.getWidth()), r.getHeight() - 4);
+                g.setColour (zoneCol[k].withAlpha (reps > 0 ? 0.28f : 0.1f)); g.fillRect (zr);
+                g.setColour (zoneCol[k]); if (reps > 0) g.drawRect (zr, act ? 2.5f : 1.5f); else { const float dl[] = { 4, 4 }; g.drawDashedLine ({ zr.getX(), zr.getY(), zr.getRight(), zr.getY() }, dl, 2, 1.5f); g.drawDashedLine ({ zr.getX(), zr.getBottom(), zr.getRight(), zr.getBottom() }, dl, 2, 1.5f); }
+                juce::String lb; lb << "Z" << (k + 1) << (reps > 0 ? " x" + juce::String (reps) : juce::String (" OFF")) << " " << zoneDivName (juce::roundToInt (p.value (Editor::zoneId (k, 2))));
+                g.setFont (mon (10.0f)); const float tw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), lb) + 8;
+                auto tr = juce::Rectangle<float> (zr.getX(), zr.getY(), tw, 14); g.setColour (zoneCol[k]); g.fillRect (tr); g.setColour (K); g.drawText (lb, tr, juce::Justification::centred);
             }
             for (int k = 0; k < 2; ++k)
             {   // maniglie del taglio
@@ -219,14 +249,79 @@ void Screen::mouseMove (const juce::MouseEvent& e)
     if (r.expanded (0, 10).contains (e.position)) for (int k = 0; k < 2; ++k) if (std::abs (e.position.x - (r.getX() + ed.proc.value (k == 0 ? "start" : "end") * r.getWidth())) < 8) h = k;
     if (h != hoverH) { hoverH = h; setMouseCursor (h >= 0 ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor); repaint(); }
 }
+float Screen::zoneWidth (int k) const
+{
+    auto& p = ed.proc; const double secs = juce::jmax (0.05, p.sourceSeconds());
+    const int div = juce::roundToInt (p.value (Editor::zoneId (k, 2))); const float pos = p.value (Editor::zoneId (k, 1));
+    if (div == 6)
+    {   // fino alla sillaba dopo
+        for (auto o : ons) if (o > pos + 0.01f) return juce::jmin (o - pos, (float) (0.8 / secs));
+        return juce::jmin (1.0f - pos, (float) (0.8 / secs));
+    }
+    const double r = std::pow (2.0, p.value ("tape") / 12.0);
+    return (float) (60.0 / juce::jmax (40.0, p.bpm()) * zoneBeats (div) * r / secs);
+}
+float Screen::snapPos (float f) const
+{
+    auto& p = ed.proc;
+    if (p.snapMode == 0 && ! ons.empty())
+    {   // sillabe: l'attacco piu' vicino
+        float best = f, bd = 1; for (auto o : ons) if (std::abs (o - f) < bd) { bd = std::abs (o - f); best = o; }
+        return best;
+    }
+    if (p.snapMode == 1)
+    {   // griglia a 1/16 dall'inizio della frase tagliata
+        const double secs = juce::jmax (0.05, p.sourceSeconds()), r = std::pow (2.0, p.value ("tape") / 12.0);
+        const float st = (float) (60.0 / juce::jmax (40.0, p.bpm()) / 4.0 * r / secs), s0 = p.value ("start");
+        if (st > 1e-4f) return juce::jlimit (0.0f, 1.0f, s0 + std::round ((f - s0) / st) * st);
+    }
+    return f;
+}
 void Screen::mouseDown (const juce::MouseEvent& e)
 {
     handle = hoverH;
     if (handle >= 0) { ed.proc.undo.beginNewTransaction(); ed.P (handle == 0 ? "start" : "end")->beginChangeGesture(); return; }
-    if (tagR().contains (e.position) || srcR().contains (e.position)) ed.proc.play();
+    auto& p = ed.proc; auto r = srcR();
+    if (p.uiPage == 1 && r.contains (e.position) && p.hasSource())
+    {   // stutter: si prende una zona esistente o si disegna la zona attiva
+        const float f = juce::jlimit (0.0f, 1.0f, (e.position.x - r.getX()) / r.getWidth());
+        int hit = -1;
+        for (int k = 0; k < 3; ++k) { const float z0 = p.value (Editor::zoneId (k, 1)); if (juce::roundToInt (p.value (Editor::zoneId (k, 0))) > 0 && f >= z0 && f <= z0 + juce::jmax (0.01f, zoneWidth (k))) hit = k; }
+        p.undo.beginNewTransaction();
+        if (hit >= 0) { p.activeZone = hit; zoneDrag = hit; zoneMove = true; dragOff = f - p.value (Editor::zoneId (hit, 1)); ed.showPage(); }
+        else
+        {
+            zoneDrag = p.activeZone; zoneMove = false; dragX0 = snapPos (f);
+            p.setP (Editor::zoneId (zoneDrag, 1), dragX0);
+            if (juce::roundToInt (p.value (Editor::zoneId (zoneDrag, 0))) <= 0) p.setP (Editor::zoneId (zoneDrag, 0), 3);
+        }
+        ed.root.repaint(); repaint(); return;
+    }
+    if (tagR().contains (e.position) || srcR().contains (e.position)) p.play();
+}
+void Screen::mouseUp (const juce::MouseEvent&)
+{
+    if (zoneDrag >= 0) ed.proc.play();   // si sente subito il risultato
+    handle = -1; zoneDrag = -1;
 }
 void Screen::mouseDrag (const juce::MouseEvent& e)
 {
+    if (zoneDrag >= 0)
+    {
+        auto& p = ed.proc; auto r = srcR(); const float f = juce::jlimit (0.0f, 1.0f, (e.position.x - r.getX()) / r.getWidth());
+        if (zoneMove) p.setP (Editor::zoneId (zoneDrag, 1), snapPos (juce::jlimit (0.0f, 1.0f, f - dragOff)));
+        else if (e.getDistanceFromDragStartX() > 4)
+        {   // la larghezza trascinata sceglie la lunghezza a tempo piu' vicina (o la sillaba)
+            const float w = juce::jmax (0.001f, f - dragX0);
+            const double secs = juce::jmax (0.05, p.sourceSeconds()), rr = std::pow (2.0, p.value ("tape") / 12.0);
+            const double beats = w * secs / rr / (60.0 / juce::jmax (40.0, p.bpm()));
+            int best = 1; double bd = 1e9;
+            for (int d = 0; d < 6; ++d) { const double dd = std::abs (std::log (beats / zoneBeats (d))); if (dd < bd) { bd = dd; best = d; } }
+            if (p.snapMode == 0) for (auto o : ons) if (o > dragX0 + 0.01f) { if (std::abs (f - o) < 0.25f * (o - dragX0)) best = 6; break; }
+            p.setP (Editor::zoneId (zoneDrag, 2), (float) best);
+        }
+        repaint(); return;
+    }
     if (handle < 0) return;
     auto r = srcR(); float f = juce::jlimit (0.0f, 1.0f, (e.position.x - r.getX()) / r.getWidth());
     if (handle == 0) f = juce::jmin (f, ed.proc.value ("end") - 0.02f); else f = juce::jmax (f, ed.proc.value ("start") + 0.02f);
@@ -412,20 +507,25 @@ void Editor::drawStatic (juce::Graphics& g)
         text (g, "PRESET", { 470, 20, 80, 12 }, arc (9.0f, 0.15f), P3, juce::Justification::centredLeft);
     }
     {   // schermo
-        auto r = juce::Rectangle<float> (456, 190, 708, 194);
+        auto r = juce::Rectangle<float> (456, 190, 708, 180);
         g.setColour (M); g.fillRect (r.translated (8, 8)); g.setColour (K); g.fillRect (r.expanded (3));
     }
-    // carte dei moduli
+    text (g, "OUT", { 1066, 92, 92, 12 }, arc (10.0f, 0.18f), K, juce::Justification::centred);
+}
+
+void Editor::drawCards (juce::Graphics& g)
+{
+    const int pg = proc.uiPage; int ci = 0;
     for (auto& c : cards)
     {
+        if (c.page != pg) continue;
         auto r = juce::Rectangle<float> (c.x, cardY, c.w, cardH);
         sticker (g, r, c.body, K, 7, 10, 3.5f);
         auto t = r.withHeight (34).reduced (3, 3);
         g.setColour (c.body == K ? M : K); g.fillRect (t);
         text (g, c.title, t.translated (2, 1), bun (19.0f), c.body == K ? K : c.title2);
-        // nastro adesivo agli angoli
         for (int k = 0; k < 2; ++k)
-        {
+        {   // nastro adesivo agli angoli
             g.saveState(); const float tx = k == 0 ? r.getX() + 4 : r.getRight() - 40, ty = r.getBottom() - 12;
             g.addTransform (juce::AffineTransform::rotation (k == 0 ? -0.5f : 0.5f, tx + 18, ty + 6));
             g.setColour (WH.withAlpha (0.75f)); g.fillRect (tx, ty, 36.0f, 13.0f); g.setColour (K.withAlpha (0.25f)); g.drawRect (tx, ty, 36.0f, 13.0f, 1.0f);
@@ -433,8 +533,9 @@ void Editor::drawStatic (juce::Graphics& g)
         }
         if (c.body == WH) halftone (g, r.reduced (6).withTrimmedTop (34), P3.withAlpha (0.5f), 9, 1.6f, false);
         if (c.body == M) splat (g, r.getRight() - 30, r.getY() + 70, 10, M2, 41);
+        if (pg == 0) padlock (g, hotR[H_LOCK0 + ci], proc.locks[ci], c.body == K ? K : (proc.locks[ci] ? WH : Y));
+        ++ci;
     }
-    text (g, "OUT", { 1066, 92, 92, 12 }, arc (10.0f, 0.18f), K, juce::Justification::centred);
 }
 
 // =============================================================================================== radice: fondo, comandi, personaggio vivo
@@ -448,6 +549,7 @@ void Root::paint (juce::Graphics& g)
     }
     g.drawImageTransformed (bg, juce::AffineTransform::scale (1.0f / sc));
     auto& p = ed.proc;
+    ed.drawCards (g);
     // occhi accesi col tag (e col livello in registrazione)
     {
         const float l = juce::jlimit (0.0f, 1.0f, ed.lvl * 1.6f + (p.recording() ? 0.35f + 0.3f * ed.recPulse : 0.0f));
@@ -519,25 +621,96 @@ void Root::paint (juce::Graphics& g)
         text (g, "NOTA MIDI", r.withHeight (22).translated (0, 8), arc (10.0f, 0.1f), K);
         text (g, noteName (juce::roundToInt (p.value ("note"))), r.withTrimmedTop (28), bun (20.0f), K);
     }
-    // AL CONTRARIO (nella carta GLITCH)
+    // linguette delle pagine e dado
+    for (int k = 0; k < 4; ++k)
     {
+        auto r = R (H::H_TAB0 + k); const bool on = p.uiPage == k;
+        sticker (g, r, on ? K : (hot == H::H_TAB0 + k ? WH : Y), on ? M : K, on ? 4.0f : 3.0f, 6, 2.5f);
+        text (g, tabName[k], r, arc (11.5f, 0.1f), on ? Y : K);
+    }
+    {
+        auto r = R (H::H_DICE); sticker (g, r, hot == H::H_DICE ? WH : M, K, 4, 6, 2.5f);
+        auto d = r.withWidth (22).withSizeKeepingCentre (18, 18).translated (8, 0); g.setColour (WH); g.fillRoundedRectangle (d, 3); g.setColour (K); g.drawRoundedRectangle (d, 3, 2);
+        for (auto pt : { juce::Point<float> (0.28f, 0.28f), { 0.72f, 0.72f }, { 0.5f, 0.5f }, { 0.72f, 0.28f }, { 0.28f, 0.72f } }) g.fillEllipse (d.getX() + pt.x * d.getWidth() - 1.6f, d.getY() + pt.y * d.getHeight() - 1.6f, 3.2f, 3.2f);
+        text (g, "DADO", r.withTrimmedLeft (30), arc (12.0f, 0.12f), K);
+    }
+    if (p.uiPage == 0)
+    {   // AL CONTRARIO (nella carta GLITCH)
         auto r = R (H::H_REV); const bool on = p.value ("reverse") > 0.5f;
         g.setColour (on ? M : K); g.fillRect (r); g.setColour (on ? K : (hot == H::H_REV ? M : Y)); g.drawRect (r, 2.5f);
         text (g, on ? "AL CONTRARIO: SI" : "AL CONTRARIO: NO", r, arc (11.0f, 0.06f), on ? K : Y);
+        textML (g, "le zone e il movimento\ndello stutter: pagina STUTTER", { 818, 636, 146, 40 }, mon (9.5f), WH.withAlpha (0.75f), juce::Justification::centredLeft);
+    }
+    if (p.uiPage == 1)
+    {
+        for (int k = 0; k < 3; ++k)
+        {   // scelta della zona
+            auto r = R (H::H_Z0 + k); const bool on = p.activeZone == k; const int reps = juce::roundToInt (p.value (Editor::zoneId (k, 0)));
+            sticker (g, r, on ? zoneCol[k] : K, on ? WH : zoneCol[k], 3, 6, 2.5f);
+            text (g, "ZONA " + juce::String (k + 1), r.withTrimmedBottom (14).translated (0, 2), bun (14.0f), on ? K : zoneCol[k]);
+            text (g, reps > 0 ? "x" + juce::String (reps) + " " + zoneDivName (juce::roundToInt (p.value (Editor::zoneId (k, 2)))) : juce::String ("SPENTA"), r.withTrimmedTop (22), mon (9.5f), on ? K : WH);
+        }
+        text (g, "AGGANCIO SULLA FRASE", { 470, 620, 300, 14 }, arc (9.5f, 0.12f), Y, juce::Justification::centredLeft);
+        const char* sn[] = { "SILLABE", "GRIGLIA", "LIBERO" };
+        for (int k = 0; k < 3; ++k)
+        {
+            auto r = R (H::H_SNAP0 + k); const bool on = p.snapMode == k;
+            g.setColour (on ? Y : K); g.fillRect (r); g.setColour (on ? K : (hot == H::H_SNAP0 + k ? M : Y)); g.drawRect (r, 2.0f);
+            text (g, sn[k], r, arc (10.5f, 0.08f), on ? K : Y);
+        }
+        textML (g, "OGNI RIPETIZIONE\nPIU' ALTA O BASSA,\nPIU' FORTE O PIANA,\nPIU' VICINA (ACCELERA),\nPIU' APERTA (FILTRO),\nPIU' CORTA (GATE)", { 1036, 574, 122, 108 }, mon (9.0f), K, juce::Justification::topLeft);
+    }
+    if (p.uiPage == 2)
+    {
+        const char* d[] = { "un'ottava sotto,\nscura: la voce\ndel demone", "un'ottava sopra,\nsottile e larga", "rumore che segue\nla voce, ai lati", "copia distorta\nin parallelo,\nfiltrata" };
+        const float xs[] = { 470, 568, 666, 764 };
+        for (int k = 0; k < 4; ++k) textML (g, d[k], { xs[k], 588, 96, 70 }, mon (9.5f), K, juce::Justification::centredTop);
+        const bool on = juce::roundToInt (p.value ("key")) > 0;
+        textML (g, on ? juce::String ("intonata in ") + keyName (juce::roundToInt (p.value ("key")) - 1) + " " + scaleName (juce::roundToInt (p.value ("scale"))) + "\n\nil robot suona sulla tonica" : juce::String ("tonalita' OFF:\nnessuna correzione\n\nscegli la tonalita' del beat"),
+              { 1030, 590, 128, 80 }, mon (9.5f), K, juce::Justification::centredLeft);
+    }
+    if (p.uiPage == 3)
+    {
+        static const char* fd[] = { "nessuna firma: il tag finisce com'e'", "la fine rallenta fino a fermarsi, come un nastro", "fette da 1/32 rimescolate che si spengono",
+                                    "l'ultima sillaba torna in eco, un tono piu' su ogni volta", "bit e alte che crollano: il sistema si spegne", "colpo di sub e soffio alla fine: per il drop" };
+        textML (g, fd[juce::jlimit (0, kFins - 1, juce::roundToInt (p.value ("fin")))], { 470, 590, 228, 80 }, mon (10.5f), WH, juce::Justification::centredLeft);
+        for (int k = 0; k < kVariants; ++k)
+        {
+            auto pr = R (H::H_VPLAY0 + k); auto tile = juce::Rectangle<float> (pr.getX() - 8, pr.getBottom() - 92 + 6, 206, 92);
+            sticker (g, tile, k % 2 ? Y : P3, K, 4, 8, 2.5f);
+            text (g, variantName (k), tile.withHeight (30).translated (10, 4), bun (17.0f), K, juce::Justification::centredLeft);
+            text (g, variantNote (k), tile.withTrimmedTop (32).withHeight (18).translated (10, 0), mon (9.5f), K, juce::Justification::centredLeft);
+            for (int h : { (int) H::H_VPLAY0 + k, (int) H::H_VUSE0 + k })
+            {
+                auto r = R (h); const bool play = h < H::H_VUSE0;
+                g.setColour (hot == h ? M : K); g.fillRect (r); text (g, play ? "> ASCOLTA" : "USA", r, arc (10.5f, 0.08f), hot == h ? K : Y);
+            }
+        }
+        for (int h : { (int) H::H_VEXP, (int) H::H_VDRAG })
+        {
+            auto r = R (h); sticker (g, r, hot == h ? M : K, M, 3, 6, 2.5f);
+            text (g, h == H::H_VEXP ? "ESPORTA LE 4" : "TRASCINA LE 4", r, arc (11.5f, 0.1f), Y);
+        }
     }
 }
 void Root::paintOverChildren (juce::Graphics&) {}
 void Root::mouseMove (const juce::MouseEvent& e)
 {
-    int h = -1; for (int i = 0; i < Editor::H_COUNT; ++i) if (ed.hotR[i].contains (e.position)) h = i;
+    int h = -1; for (int i = 0; i < Editor::H_COUNT; ++i) if (ed.hotOn (i) && ed.hotR[i].contains (e.position)) h = i;
     if (h != hot) { hot = h; setMouseCursor (h >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor); repaint(); }
 }
 void Root::mouseDown (const juce::MouseEvent& e)
 {
-    for (int i = 0; i < Editor::H_COUNT; ++i) if (ed.hotR[i].contains (e.position)) { ed.click (i, e); repaint(); return; }
+    for (int i = 0; i < Editor::H_COUNT; ++i) if (ed.hotOn (i) && ed.hotR[i].contains (e.position)) { ed.click (i, e); repaint(); return; }
 }
 void Root::mouseDrag (const juce::MouseEvent& e)
 {
+    if (ed.proc.uiPage == 3 && ! dragOut && ed.hotR[Editor::H_VDRAG].contains (e.mouseDownPosition) && e.getDistanceFromDragStart() >= 6 && ed.proc.hasSource())
+    {   // le quattro varianti insieme nella DAW
+        dragOut = true; const auto fs = ed.proc.exportVariants(); juce::StringArray paths; for (auto& f : fs) paths.add (f.getFullPathName());
+        if (! paths.isEmpty()) { ed.flash = "TRASCINA LE 4 VARIANTI"; ed.flashT = 90; juce::DragAndDropContainer::performExternalDragDropOfFiles (paths, false, this); }
+        dragOut = false; repaint(); return;
+    }
     if (dragOut || ! ed.hotR[Editor::H_DRAG].contains (e.mouseDownPosition) || e.getDistanceFromDragStart() < 6 || ! ed.proc.hasSource()) return;
     dragOut = true;
     const auto f = ed.proc.exportTag();
@@ -554,42 +727,81 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
     hotR[H_REC] = { 466, 92, 84, 84 }; hotR[H_PLAY] = { 566, 102, 64, 64 };
     hotR[H_LOAD] = { 646, 96, 108, 34 }; hotR[H_EXPORT] = { 646, 138, 108, 34 };
     hotR[H_DRAG] = { 770, 96, 170, 78 }; hotR[H_NOTE] = { 954, 96, 100, 78 };
-    hotR[H_REV] = { 822, 636, 136, 30 };
+    hotR[H_REV] = { 822, 596, 136, 30 };
+    for (int i = 0; i < H_COUNT; ++i) hotPage[i] = -1;
+    hotPage[H_REV] = 0;
+    { const float tx[] = { 456, 570, 684, 840 }, tw[] = { 108, 108, 150, 178 }; for (int k = 0; k < 4; ++k) hotR[H_TAB0 + k] = { tx[k], 383, tw[k], 25 }; }
+    hotR[H_DICE] = { 1030, 383, 134, 25 };
+    { int ci = 0; for (auto& c : cards) if (c.page == 0) { hotR[H_LOCK0 + ci] = { c.x + c.w - 32, cardY + 6, 22, 24 }; hotPage[H_LOCK0 + ci] = 0; ++ci; } }
+    for (int k = 0; k < 3; ++k) { hotR[H_Z0 + k] = { 470.0f + k * 102.0f, 454, 96, 40 }; hotPage[H_Z0 + k] = 1; hotR[H_SNAP0 + k] = { 470.0f + k * 102.0f, 640, 96, 30 }; hotPage[H_SNAP0 + k] = 1; }
+    for (int k = 0; k < kVariants; ++k)
+    {
+        const float tx = k % 2 ? 952.0f : 738.0f, ty = k < 2 ? 452.0f : 552.0f;
+        hotR[H_VPLAY0 + k] = { tx + 8, ty + 62, 92, 24 }; hotR[H_VUSE0 + k] = { tx + 106, ty + 62, 92, 24 }; hotPage[H_VPLAY0 + k] = hotPage[H_VUSE0 + k] = 3;
+    }
+    hotR[H_VEXP] = { 738, 652, 206, 30 }; hotR[H_VDRAG] = { 952, 652, 206, 30 }; hotPage[H_VEXP] = hotPage[H_VDRAG] = 3;
     addAndMakeVisible (root);
     root.addAndMakeVisible (screen);
     auto pct = [] (float v) { return juce::String (juce::roundToInt (v * 100)) + "%"; };
     auto st = [] (float v) { return (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v)) + " st"; };
     auto st1 = [] (float v) { return std::abs (v) < 0.05f ? juce::String ("0.0 st") : (v > 0 ? "+" : "") + juce::String (v, 1) + " st"; };
     auto db = [] (float v) { return v <= -59.9f ? juce::String ("MUTO") : (v > 0 ? "+" : "") + juce::String (v, 1) + " dB"; };
-    struct KD { const char* id; const char* l; int card; float x, y, w, h; std::function<juce::String (float)> f; int steps; bool bip; const char* tip; };
-    const std::vector<KD> kd = {
-        { "pitch", "PITCH", 0, 470, 440, 72, 116, st, 25, true, "Altezza della voce senza cambiare la durata" },
-        { "tape", "NASTRO", 0, 550, 440, 72, 116, st1, 0, true, "Nastro rallentato o accelerato: cambia altezza e durata insieme (gigante o vocina)" },
-        { "robot", "ROBOT", 0, 506, 560, 84, 120, pct, 0, false, "Voce cyborg: modulazione ad anello e pettine metallico" },
-        { "radio", "RADIO", 1, 646, 440, 72, 116, pct, 0, false, "Radio pirata / telefono: banda stretta, saturata, con fruscio" },
-        { "drive", "DRIVE", 1, 726, 440, 72, 116, pct, 0, false, "Saturazione" },
-        { "crush", "CRUSH", 1, 682, 560, 84, 120, pct, 0, false, "Bit e campionamento ridotti" },
-        { "stutter", "STUTTER", 2, 822, 440, 72, 116, [] (float v) { return v < 0.5f ? juce::String ("OFF") : "x" + juce::String (juce::roundToInt (v)); }, 9, false, "J-J-J-Jackpot: il primo sedicesimo ripetuto prima della frase" },
-        { "swell", "SWELL", 2, 902, 440, 72, 116, pct, 0, false, "Riverbero al contrario che sale fino all'inizio del tag" },
-        { "echo", "ECO", 3, 996, 432, 78, 84, pct, 0, false, "Eco a tempo (lanciata)" },
-        { "echoDiv", "TEMPO", 3, 1076, 432, 78, 84, [] (float v) { return juce::String (echoDivName (juce::roundToInt (v))); }, 5, false, "Tempo dell'eco, a tempo col BPM della sessione" },
-        { "echoFb", "RIPETIZ.", 3, 996, 516, 78, 84, pct, 0, false, "Quante ripetizioni" },
-        { "verb", "RIVERBERO", 3, 1076, 516, 78, 84, pct, 0, false, "Riverbero" },
-        { "size", "STANZA", 3, 996, 600, 78, 84, pct, 0, false, "Grandezza della stanza" },
-        { "width", "LARGO", 3, 1076, 600, 78, 84, pct, 0, false, "Larghezza stereo" },
+    auto names = [] (std::function<const char* (int)> f) { return [f] (float v) { return juce::String (f (juce::roundToInt (v))); }; };
+    struct KD { const char* id; const char* l; int card; float x, y, w, h; std::function<juce::String (float)> f; int steps; bool bip; const char* tip; int page = 0, zone = -1; };
+    std::vector<KD> kd = {
+        { "pitch", "PITCH", 0, 470, 450, 72, 112, st, 25, true, "Altezza della voce senza cambiare la durata" },
+        { "tape", "NASTRO", 0, 550, 450, 72, 112, st1, 0, true, "Nastro rallentato o accelerato: cambia altezza e durata insieme (gigante o vocina)" },
+        { "robot", "ROBOT", 0, 506, 566, 84, 116, pct, 0, false, "Voce cyborg: modulazione ad anello e pettine metallico (sulla tonica, se c'e' la tonalita')" },
+        { "radio", "RADIO", 1, 646, 450, 72, 112, pct, 0, false, "Radio pirata / telefono: banda stretta, saturata, con fruscio" },
+        { "drive", "DRIVE", 1, 726, 450, 72, 112, pct, 0, false, "Saturazione" },
+        { "crush", "CRUSH", 1, 682, 566, 84, 116, pct, 0, false, "Bit e campionamento ridotti" },
+        { "stutter", "STUTTER", 2, 822, 450, 72, 112, [] (float v) { return v < 0.5f ? juce::String ("OFF") : "x" + juce::String (juce::roundToInt (v)); }, 17, false, "Ripetizioni della zona 1 (zone, lunghezze e movimento nella pagina STUTTER)" },
+        { "swell", "SWELL", 2, 902, 450, 72, 112, pct, 0, false, "Riverbero al contrario che sale fino all'inizio del tag" },
+        { "echo", "ECO", 3, 996, 448, 78, 80, pct, 0, false, "Eco a tempo (lanciata)" },
+        { "echoDiv", "TEMPO", 3, 1076, 448, 78, 80, [] (float v) { return juce::String (echoDivName (juce::roundToInt (v))); }, 5, false, "Tempo dell'eco, a tempo col BPM della sessione" },
+        { "echoFb", "RIPETIZ.", 3, 996, 528, 78, 80, pct, 0, false, "Quante ripetizioni" },
+        { "verb", "RIVERBERO", 3, 1076, 528, 78, 80, pct, 0, false, "Riverbero" },
+        { "size", "STANZA", 3, 996, 608, 78, 80, pct, 0, false, "Grandezza della stanza" },
+        { "width", "LARGO", 3, 1076, 608, 78, 80, pct, 0, false, "Larghezza stereo" },
         { "tag", "TAG", -1, 1060, 104, 50, 78, db, 0, false, "Volume del tag" },
         { "dry", "IN", -1, 1112, 104, 52, 78, db, 0, false, "Volume della traccia che entra (la voce passa sempre)" },
+        // STUTTER
+        { "stPitch", "PITCH", 5, 812, 452, 100, 112, st, 25, true, "Ogni ripetizione piu' alta (o piu' bassa): all'ultima arriva a questo intervallo", 1 },
+        { "stVol", "VOLUME", 5, 922, 452, 100, 112, [] (float v) { return std::abs (v) < 0.02f ? juce::String ("FERMO") : (v > 0 ? "CRESC " : "CALA ") + juce::String (juce::roundToInt (std::abs (v) * 100)) + "%"; }, 0, true, "Crescendo (a destra) o decrescendo (a sinistra) delle ripetizioni", 1 },
+        { "stAccel", "ACCELERA", 5, 1032, 452, 100, 112, pct, 0, false, "Le ripetizioni si stringono: raffica che accelera", 1 },
+        { "stFilter", "FILTRO", 5, 812, 570, 100, 112, pct, 0, false, "Le prime ripetizioni chiuse, poi si aprono", 1 },
+        { "stGate", "GATE", 5, 922, 570, 100, 112, pct, 0, false, "Ripetizioni piu' corte, con il vuoto dopo", 1 },
+        // STACK + TONO
+        { "stkLow", "SOTTO", 6, 470, 452, 92, 120, pct, 0, false, "Un'ottava sotto, scura e saturata", 2 },
+        { "stkHigh", "SOPRA", 6, 568, 452, 92, 120, pct, 0, false, "Un'ottava sopra, sottile e larga", 2 },
+        { "stkWhisper", "SUSSURRO", 6, 666, 452, 92, 120, pct, 0, false, "Rumore che segue la voce, sui lati", 2 },
+        { "stkDist", "DISTORTO", 6, 764, 452, 100, 120, pct, 0, false, "Copia distorta in parallelo, filtrata", 2 },
+        { "key", "TONALITA'", 7, 900, 452, 120, 120, [] (float v) { return juce::String (keyName (juce::roundToInt (v) - 1)); }, 13, false, "La tonalita' del beat: la frase si intona sulle note della scala", 2 },
+        { "scale", "SCALA", 7, 1032, 452, 120, 120, names ([] (int i) { return scaleName (i); }), kScales, false, "La scala del beat", 2 },
+        { "tuneSpeed", "CORREZIONE", 7, 900, 576, 120, 110, [] (float v) { return v > 0.85f ? juce::String ("ROBOT ") + juce::String (juce::roundToInt (v * 100)) + "%" : juce::String (juce::roundToInt (v * 100)) + "%"; }, 0, false, "Quanto e' veloce la correzione: a sinistra naturale, a destra effetto Auto-Tune", 2 },
+        // FIRMA
+        { "fin", "FIRMA", 8, 470, 452, 112, 120, names ([] (int i) { return finName (i); }), kFins, false, "Come chiude il tag", 3 },
+        { "finLen", "LUNGHEZZA", 8, 588, 452, 112, 120, names ([] (int i) { return finLenName (i); }), kFinLens, false, "Quanto dura la firma, a tempo", 3 },
     };
+    for (int z = 0; z < 3; ++z)
+    {
+        kd.push_back ({ zoneId (z, 0), "RIPETIZ.", 4, 476, 500, 92, 112, [] (float v) { return v < 0.5f ? juce::String ("OFF") : "x" + juce::String (juce::roundToInt (v)); }, 17, false, "Quante volte si ripete la zona (OFF = spenta)", 1, z });
+        kd.push_back ({ zoneId (z, 2), "LUNGHEZZA", 4, 576, 500, 92, 112, names ([] (int i) { return zoneDivName (i); }), kZoneDivs, false, "Quanto e' lunga la zona: a tempo col BPM, o la sillaba intera", 1, z });
+        kd.push_back ({ zoneId (z, 1), "POSIZIONE", 4, 676, 500, 92, 112, [] (float v) { return juce::String (juce::roundToInt (v * 100)) + "%"; }, 0, false, "Dove comincia la zona nella frase (meglio: trascinala sulla frase)", 1, z });
+    }
     for (auto& k : kd)
     {
-        juce::Colour cap = Y, on = Y;
-        if (k.card == 1) { cap = K; on = Y; } else if (k.card == 2) { cap = M; on = M; } else if (k.card == 3) { cap = P2; on = M; } else if (k.card < 0) { cap = M; on = M; }
+        juce::Colour cap = Y, on = Y; bool dark = false;
+        if (k.card == 1 || k.card == 4) { cap = K; on = Y; dark = k.card == 4; } else if (k.card == 2 || k.card == 8) { cap = M; on = M; dark = true; } else if (k.card == 3 || k.card == 7) { cap = P2; on = M; }
+        else if (k.card == 5) { cap = K; on = Y; } else if (k.card == 6) { cap = Y; on = Y; } else if (k.card < 0) { cap = M; on = M; }
+        if (k.card == 4) { cap = zoneCol[juce::jmax (0, k.zone)]; on = cap; }
         auto kn = std::make_unique<Knob> (*this, k.id, k.l, cap, on, k.f);
         kn->steps = k.steps; kn->bipolar = k.bip; kn->setTooltip (k.tip);
-        kn->labelInk = k.card == 2 ? Y : K; kn->valueBox = k.card == 2 ? Y : K; kn->valueInk = k.card == 2 ? K : Y;
+        kn->labelInk = dark ? Y : K; kn->valueBox = dark ? Y : K; kn->valueInk = dark ? K : Y;
         kn->setBounds (juce::Rectangle<float> (k.x, k.y, k.w, k.h).toNearestInt());
-        root.addAndMakeVisible (*kn); knobs.push_back (std::move (kn));
+        root.addChildComponent (*kn); knobs.push_back (std::move (kn)); knobPage.push_back (k.card < 0 ? -1 : k.page); knobZone.push_back (k.zone);
     }
+    showPage();
     root.addAndMakeVisible (sizeChip);
     {
         auto userFiles = [] { auto f = Processor::presetFolder().findChildFiles (juce::File::findFiles, false, "*.tagforge"); f.sort(); return f; };
@@ -625,11 +837,22 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
     startTimerHz (30);
 }
 Editor::~Editor() { stopTimer(); }
+const char* Editor::zoneId (int k, int what)
+{
+    static const char* ids[3][3] = { { "stutter", "zpos1", "zdiv1" }, { "stutter2", "zpos2", "zdiv2" }, { "stutter3", "zpos3", "zdiv3" } };
+    return ids[juce::jlimit (0, 2, k)][juce::jlimit (0, 2, what)];
+}
+void Editor::showPage()
+{
+    for (size_t i = 0; i < knobs.size(); ++i)
+        knobs[i]->setVisible (knobPage[i] < 0 || (knobPage[i] == proc.uiPage && (knobZone[i] < 0 || knobZone[i] == proc.activeZone)));
+    root.repaint(); screen.repaint();
+}
 void Editor::resized()
 {
     const float s = scaler.update();
     root.setBounds (0, 0, W, H); root.setTransform (juce::AffineTransform::scale (s));
-    screen.setBounds (456, 190, 708, 194);
+    screen.setBounds (456, 190, 708, 180);
     sizeChip.setBounds (1104, 701, 58, 15);
     browser.setBounds (0, 0, W, H);
 }
@@ -682,6 +905,20 @@ void Editor::click (int h, const juce::MouseEvent& e)
             break;
         }
         case H_REV: proc.undo.beginNewTransaction(); proc.setP ("reverse", proc.value ("reverse") > 0.5f ? 0.0f : 1.0f); break;
+        case H_TAB0: case H_TAB1: case H_TAB2: case H_TAB3: proc.uiPage = h - H_TAB0; showPage(); break;
+        case H_DICE: proc.dice (proc.locks); flash = "DADO: catena nuova (i moduli col lucchetto restano)"; flashT = 90; break;
+        case H_LOCK0: case H_LOCK1: case H_LOCK2: case H_LOCK3: proc.locks[h - H_LOCK0] = ! proc.locks[h - H_LOCK0]; break;
+        case H_Z0: case H_Z1: case H_Z2: proc.activeZone = h - H_Z0; showPage(); break;
+        case H_SNAP0: case H_SNAP1: case H_SNAP2: proc.snapMode = h - H_SNAP0; break;
+        case H_VPLAY0: case H_VPLAY1: case H_VPLAY2: case H_VPLAY3: proc.playVariant (h - H_VPLAY0); flash = juce::String ("ASCOLTO: ") + variantName (h - H_VPLAY0); flashT = 60; break;
+        case H_VUSE0: case H_VUSE1: case H_VUSE2: case H_VUSE3: proc.applyVariant (h - H_VUSE0); flash = juce::String ("TAG CAMBIATO IN: ") + variantName (h - H_VUSE0) + " (ANNULLA per tornare)"; flashT = 120; break;
+        case H_VEXP:
+        {
+            const auto fs = proc.exportVariants();
+            if (! fs.isEmpty()) { flash = "ESPORTATE " + juce::String (fs.size()) + " VARIANTI in " + Processor::userFolder().getFullPathName(); flashT = 150; fs[0].revealToUser(); }
+            else { flash = "niente da esportare: registra prima una frase"; flashT = 90; }
+            break;
+        }
         default: break;
     }
     root.repaint(); screen.repaint();
@@ -724,7 +961,7 @@ void Editor::timerCallback()
     if (pos != lastPos) { lastPos = pos; screen.repaint(); }
     if (flashT > 0 && --flashT == 0) screen.repaint();
     if (proc.preset != lastPreset || proc.userName != lastUser) { lastPreset = proc.preset; lastUser = proc.userName; root.repaint (hotR[H_NAME].expanded (4).toNearestInt()); }
-    if (tick % 6 == 0) { root.repaint (hotR[H_UNDO].getUnion (hotR[H_REDO]).toNearestInt()); root.repaint (hotR[H_NOTE].expanded (6).toNearestInt()); root.repaint (hotR[H_REV].expanded (4).toNearestInt()); root.repaint (hotR[H_PLAY].expanded (6).toNearestInt()); root.repaint (hotR[H_DRAG].expanded (6).toNearestInt()); }
+    if (tick % 6 == 0) { root.repaint (456, 414, 708, 276); root.repaint (hotR[H_UNDO].getUnion (hotR[H_REDO]).toNearestInt()); root.repaint (hotR[H_NOTE].expanded (6).toNearestInt()); root.repaint (hotR[H_REV].expanded (4).toNearestInt()); root.repaint (hotR[H_PLAY].expanded (6).toNearestInt()); root.repaint (hotR[H_DRAG].expanded (6).toNearestInt()); }
     for (auto& k : knobs) { const float v = k->prm->getValue(); if (v != k->last) { k->last = v; k->repaint(); } }
 }
 }
