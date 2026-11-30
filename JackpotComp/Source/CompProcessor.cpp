@@ -1,5 +1,9 @@
 #include "CompProcessor.h"
-#include "CompEditor.h"
+#if COMP_CYBER
+ #include "AlleyEditor.h"   // Jackpot Cybernet Studio Comp: stesso motore, il vicolo al neon
+#else
+ #include "CompEditor.h"
+#endif
 
 namespace jc
 {
@@ -666,7 +670,11 @@ bool Processor::loadUserPreset (const juce::File& f)
     userName = f.getFileNameWithoutExtension(); preset = -1; return true;
 }
 
+#if COMP_CYBER
+juce::AudioProcessorEditor* Processor::createEditor() { return new AlleyEditor (*this); }
+#else
 juce::AudioProcessorEditor* Processor::createEditor() { return new Editor (*this); }
+#endif
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new jc::Processor(); }

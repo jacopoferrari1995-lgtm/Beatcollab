@@ -20,7 +20,14 @@ public:
     void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
+    #ifndef COMP_CYBER
+ #define COMP_CYBER 0
+#endif
+#if COMP_CYBER
+    const juce::String getName() const override { return "Jackpot Cybernet Studio Comp"; }
+#else
     const juce::String getName() const override { return "Jackpot Studio Comp"; }
+#endif
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0; }
