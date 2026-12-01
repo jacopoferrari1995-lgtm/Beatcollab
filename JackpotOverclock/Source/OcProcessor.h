@@ -1,14 +1,13 @@
 #pragma once
 #include "OcDsp.h"
+#include "OcGen.h"
+#include "SampleScan.h"
 #include "PerfVerb.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <atomic>
 
 namespace joc
 {
-struct Step { bool on = false; int vel = 100, rat = 1, prob = 100, note = 0; bool slide = false, acc = false; };
-struct TrackPat { int len = 16; Step s[kSteps]; };
-struct Pattern { TrackPat t[kTracks]; };
 
 // parametri di ogni traccia (automatizzabili)
 enum TParam { TP_LEVEL, TP_PAN, TP_TUNE, TP_DECAY, TP_CUT, TP_DRIVE, TP_SEND, TP_SHIFT, TP_MUTE, TP_SOLO, kTParams };
@@ -52,8 +51,12 @@ public:
     int getLen (int p, int t) const { const juce::SpinLock::ScopedLockType l (patLock); return pat[p].t[t].len; }
     void setLen (int p, int t, int len) { { const juce::SpinLock::ScopedLockType l (patLock); pat[p].t[t].len = juce::jlimit (1, kSteps, len); } makeFill(); }
     int slot() const { return juce::roundToInt (value ("slot")); }
-    void generate (int genre, bool all);          // dado: pattern nuovi per il genere (le tracce col lucchetto restano)
-    void generateTrack (int t, int genre);
+    // dado: pattern nuovi; se genere e mood non sono bloccati ne sceglie di nuovi a ogni lancio. Le tracce col lucchetto restano
+    void dice();
+    void generate (int genre, int mood, bool all);
+    void generateTrack (int t, int genre, int mood);
+    void mutate();                                // variazione leggera del pattern
+    bool genreLock = false, moodLock = false;
     void clearTrack (int t);
     void copySlot (int from, int to);
     void makeFill();
@@ -62,8 +65,11 @@ public:
     SamplePtr getSnd (int t) const { const juce::SpinLock::ScopedLockType l (sLock); return snd[t]; }
     void setSnd (int t, SamplePtr s) { SamplePtr old; { const juce::SpinLock::ScopedLockType l (sLock); old = std::move (snd[t]); snd[t] = std::move (s); } trash.push_back (std::move (old)); }
     CyDesc desc[kTracks]; bool fromFile[kTracks] {}; juce::String filePath[kTracks];
-    void randomKit();                             // kit casuale: solo suoni cyber, le tracce col lucchetto restano
+    // kit casuale come nel Sampler: sorgente CYBER (fabbrica), MISTO (cyber + i tuoi), SOLO MIEI; classico, variato o sperimentale
+    void randomKit();
     void randomSound (int t);
+    std::vector<juce::File> userPool (int t) const;   // i tuoi suoni per la traccia: cartelle del Sampler + SCAN
+    juce::SharedResourcePointer<jp::SampleIndex> sampleIndex;   // lo stesso indice SCAN del Sampler
     void setVariant (int t, int v);
     bool loadSample (int t, const juce::File&);
     static juce::File userFolder();
@@ -72,7 +78,8 @@ public:
 
     // ---------------- eventi dal vivo (tieni premuto / lascia)
     std::atomic<bool> live[kEv] {};
-    std::atomic<bool> runInternal { false };
+    std::atomic<bool> runInternal { false }, userStop { false }, uiHostPlay { false };
+    void togglePlay();
     void liveTrigger (int t, float vel) { pendingHit[t].store (vel); }
 
     // ---------------- per l'interfaccia

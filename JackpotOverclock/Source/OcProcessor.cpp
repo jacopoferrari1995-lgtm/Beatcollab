@@ -14,9 +14,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
     auto B = [&l] (const String& id, const String& name, bool d) { l.add (std::make_unique<AudioParameterBool> (ParameterID { id, 1 }, name, d)); };
     F ("energy", "Energia", { 0, 1 }, 0.5f); F ("density", "Densita'", { 0, 1 }, 0.5f); F ("chaos", "Caos", { 0, 1 }, 0.0f); F ("space", "Spazio", { 0, 1 }, 0.3f);
     StringArray gr; for (int i = 0; i < kGrooves; ++i) gr.add (grooveName (i));
-    StringArray ge; for (int i = 0; i < kGenres; ++i) ge.add (genreName (i));
+    StringArray ge; for (int i = 0; i < kGenreCount; ++i) ge.add (genName (i));
+    StringArray mo; for (int i = 0; i < kMoods; ++i) mo.add (moodName (i));
     C ("groove", "Groove", gr, 3); F ("grooveAmt", "Quantita' groove", { 0, 1 }, 0.8f);
-    C ("genre", "Genere", ge, 0);
+    C ("genre", "Genere", ge, 0); C ("mood", "Mood", mo, 0);
+    C ("source", "Sorgente suoni", { "CYBER", "MISTO", "SOLO MIEI" }, 1);
     C ("slot", "Pattern", { "A", "B", "C", "D" }, 0);
     B ("forma", "Forma", true); B ("midiOut", "MIDI out", true); B ("internal", "Suoni interni", true);
     F ("master", "Volume", { -24, 6, 0.1f }, 0.0f);
@@ -51,7 +53,7 @@ Processor::Processor()
     for (int t = 0; t < kTracks; ++t) { desc[t] = defaultDesc (t); if (t != T_ACID) snd[t] = makeCyber (desc[t]); }
     impact = makeImpact (44100);
     rng.setSeed (juce::Time::getMillisecondCounterHiRes());
-    generate (0, true);
+    generate (0, 0, true);
     for (int k = 1; k < kPatterns; ++k) copySlot (0, k);
     forma[3] = EV_VEL; forma[7] = EV_IMPL;
 }
@@ -62,90 +64,31 @@ void Processor::setP (const juce::String& id, float v) { if (auto* p = apvts.get
 void Processor::clearTrack (int t) { const juce::SpinLock::ScopedLockType l (patLock); auto& T = pat[slot()].t[t]; T = TrackPat(); }
 void Processor::copySlot (int from, int to) { { const juce::SpinLock::ScopedLockType l (patLock); pat[to] = pat[from]; } makeFill(); }
 
-void Processor::generateTrack (int t, int g)
+void Processor::generateTrack (int t, int g, int m)
 {
-    juce::Random& r = rng;
-    TrackPat T; T.len = 16;
-    auto on = [&T] (int s, int vel = 100, int rat = 1, bool acc = false) { auto& x = T.s[s & 15]; x.on = true; x.vel = vel; x.rat = rat; x.acc = acc; };
-    auto chance = [&r] (float p) { return r.nextFloat() < p; };
-    const bool half = g == 0 || g == 1 || g == 2 || g == 3;   // trap, drill, rage, phonk: rullante sul 3
-    switch (t)
-    {
-        case T_KICK:
-            if (g == 7 || g == 5) { for (int s = 0; s < 16; s += 4) on (s, 115); if (g == 5 && chance (.6f)) on (14, 90); if (g == 7 && chance (.5f)) on (r.nextBool() ? 10 : 7, 80); }
-            else if (g == 4) { on (0, 118); on (7, 90); on (10, 105); if (chance (.5f)) on (2, 80); }
-            else if (g == 6) { on (0, 118); on (3, 100); on (6, 100); on (10, 105); on (13, 95); }
-            else if (g == 1) { on (0, 118); if (chance (.6f)) on (6, 95); on (11, 100); if (chance (.4f)) on (14, 85); }
-            else { on (0, 120); const int c[] = { 3, 6, 7, 10, 11, 14 }; for (int s : c) if (chance (g == 2 ? .45f : .3f)) on (s, 95 + r.nextInt (20)); }
-            break;
-        case T_808:
-            if (g == 4 || g == 6) { on (0, 110); on (10, 100); }
-            else if (g == 7) { for (int s = 0; s < 16; s += 4) on (s, 105); }
-            else
-            {
-                on (0, 118); T.s[0].note = 0;
-                const int c[] = { 3, 6, 7, 10, 11, 14 };
-                for (int s : c) if (chance (g == 2 ? .55f : .35f)) { on (s, 100); T.s[s].note = r.nextBool() ? 0 : (r.nextBool() ? 5 : 7); T.s[s].slide = chance (.3f); }
-            }
-            break;
-        case T_SNARE:
-            if (half) { on (8, 115, 1, true); if (g == 1) { T.s[8].on = false; on (12, 115, 1, true); on (4, 115, 1, true); if (chance (.5f)) on (15, 70); } if (g == 2 && chance (.5f)) on (14, 80, 2); }
-            else if (g == 6) { on (4, 110, 1, true); on (12, 110, 1, true); on (15, 80, 3); }
-            else { on (4, 115, 1, true); on (12, 115, 1, true); if (g == 4 && chance (.6f)) on (7, 55); if (g == 5) on (9, 90); }
-            break;
-        case T_CLAP:
-            if (half) { if (chance (.7f)) on (8, 100); if (chance (.3f)) on (15, 70); }
-            else if (g == 5) { on (4, 105); on (12, 105); on (7, 80); on (10, 80); }
-            else if (chance (.5f)) { on (4, 95); on (12, 95); }
-            break;
-        case T_HAT:
-            if (g == 0 || g == 2 || g == 3 || g == 7)
-            {
-                for (int s = 0; s < 16; ++s) on (s, s % 2 ? 70 : 100);
-                for (int k = 0; k < 2 + r.nextInt (3); ++k) { const int s = 2 + r.nextInt (14); T.s[s].rat = r.nextBool() ? 3 : (r.nextBool() ? 2 : 4); }
-                if (g == 2) for (int s = 1; s < 16; s += 2) if (chance (.4f)) T.s[s].on = false;
-            }
-            else if (g == 1) { for (int s = 0; s < 16; ++s) if (s % 3 != 2 || chance (.3f)) on (s, s % 3 == 0 ? 100 : 70); T.s[5].rat = 3; T.s[13].rat = 2; }
-            else if (g == 4) { for (int s = 0; s < 16; s += 2) on (s, s % 4 ? 75 : 100); }
-            else if (g == 6) { for (int s = 0; s < 16; ++s) if (s % 3 == 0 || chance (.25f)) on (s, 90); }
-            else { for (int s = 2; s < 16; s += 4) on (s, 100); for (int s = 0; s < 16; s += 2) if (chance (.4f)) on (s, 70); }
-            break;
-        case T_OHAT:
-            T.len = g == 6 ? 12 : 16;
-            if (g == 7 || g == 5) { for (int s = 2; s < 16; s += 4) on (s, 90); }
-            else if (chance (.6f)) { on (r.nextBool() ? 6 : 14, 85); }
-            break;
-        case T_PERC:
-            T.len = chance (.4f) ? 7 + r.nextInt (6) : 16;
-            for (int s = 0; s < T.len; ++s) if (chance (g == 7 || g == 6 ? .35f : .18f)) on (s, 70 + r.nextInt (40), chance (.15f) ? 2 : 1);
-            if (g == 3) for (int s = 0; s < 16; s += 2) if (chance (.4f)) on (s, 100);   // campanaccio phonk
-            break;
-        case T_FX:
-            if (chance (.5f)) on (15, 90);
-            if (chance (.3f)) on (0, 100);
-            break;
-        case T_ACID:
-        {
-            const int dens = g == 7 || g == 5 ? 11 : 8;
-            for (int s = 0; s < 16; ++s)
-                if (s == 0 || chance (dens / 16.0f))
-                {
-                    on (s, 100); auto& x = T.s[s];
-                    const int pool[] = { 0, 0, 0, 2, 4, 7, 7, 9, 11 };    // gradi: tonica spesso, quinta, terza, settima, ottava
-                    x.note = pool[r.nextInt (9)];
-                    x.slide = chance (.28f); x.acc = chance (.3f);
-                }
-            break;
-        }
-        default: break;
-    }
+    auto T = genTrack (t, g, m, rng);
     const juce::SpinLock::ScopedLockType l (patLock);
     pat[slot()].t[t] = T;
 }
 
-void Processor::generate (int g, bool all)
+void Processor::generate (int g, int m, bool all)
 {
-    for (int t = 0; t < kTracks; ++t) if (all || ! locks[t]) generateTrack (t, g);
+    for (int t = 0; t < kTracks; ++t) if (all || ! locks[t]) generateTrack (t, g, m);
+    makeFill();
+}
+
+void Processor::dice()
+{
+    int g = juce::roundToInt (value ("genre")), m = juce::roundToInt (value ("mood"));
+    if (! genreLock) { int ng; do ng = rng.nextInt (kGenreCount); while (ng == g && kGenreCount > 1); g = ng; setP ("genre", (float) g); }
+    if (! moodLock) { int nm; do nm = rng.nextInt (kMoods); while (nm == m && kMoods > 1); m = nm; setP ("mood", (float) m); }
+    generate (g, m, false);
+    setP ("groove", (float) genGroove (g));
+}
+
+void Processor::mutate()
+{
+    { const juce::SpinLock::ScopedLockType l (patLock); for (int t = 0; t < kTracks; ++t) if (! locks[t]) mutateTrack (pat[slot()].t[t], t, rng); }
     makeFill();
 }
 
@@ -165,19 +108,59 @@ void Processor::makeFill()
 }
 
 // =============================================================================== suoni
-void Processor::randomKit()
+std::vector<juce::File> Processor::userPool (int t) const
 {
-    for (int t = 0; t < T_ACID; ++t) if (! locks[t]) randomSound (t);
-    juce::Random r; static const char* a[] = { "NEON", "CHROME", "ACID", "VOID", "GHOST", "STEEL", "SIGNAL", "RAIN", "BLADE", "NULL", "RONIN", "PULSE" };
-    static const char* b[] = { "TEMPLE", "DISTRICT", "PROTOCOL", "SHRINE", "GRID", "RIOT", "DOJO", "SECTOR", "SYNDICATE", "CIRCUIT" };
-    kitName = juce::String (a[r.nextInt (12)]) + " " + b[r.nextInt (10)];
-    if (! locks[T_ACID]) { setP ("acWave", (float) r.nextInt (2)); setP ("acCut", 0.2f + r.nextFloat() * 0.35f); setP ("acRes", 0.5f + r.nextFloat() * 0.45f); setP ("acDrv", r.nextFloat() * 0.7f); }
+    std::vector<juce::File> out; if (t == T_ACID) return out;
+    static const char* cats[kTracks][2] = { { "KICK", "" }, { "808", "" }, { "SNARE", "" }, { "CLAP / SNAP", "" }, { "HAT", "" }, { "OPEN HAT", "CYMBAL" }, { "PERC", "TOM" }, { "FX", "" }, { "", "" } };
+    static const float maxDur[kTracks] = { 1.6f, 4.0f, 1.6f, 1.6f, 1.6f, 2.5f, 1.6f, 6.0f, 0 };
+    const auto base = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot Sampler").getChildFile ("Samples");
+    for (auto* c : cats[t])
+    {
+        const juce::String cat (c); if (cat.isEmpty()) continue;
+        auto dir = base.getChildFile (juce::File::createLegalFileName (cat.replace (" / ", " e ")));
+        if (dir.isDirectory()) for (auto& f : dir.findChildFiles (juce::File::findFiles, true, "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg")) out.push_back (f);
+        for (auto& e : sampleIndex->entries (cat)) if (e.dur <= 0 || e.dur <= maxDur[t]) out.push_back (juce::File (e.path));
+    }
+    return out;
 }
+
 void Processor::randomSound (int t)
 {
     if (t == T_ACID) return;
+    const int src = juce::roundToInt (value ("source"));
+    if (src > 0)
+    {
+        auto pool = userPool (t);
+        if (! pool.empty() && (src == 2 || rng.nextFloat() < 0.6f))
+            for (int k = 0; k < 6; ++k) if (loadSample (t, pool[(size_t) rng.nextInt ((int) pool.size())])) return;
+    }
     desc[t] = randomDesc (t, rng); fromFile[t] = false; filePath[t] = {};
     setSnd (t, makeCyber (desc[t]));
+}
+
+void Processor::randomKit()
+{
+    // come nel Sampler: 70% classico, 15% variato (accordature diverse), 15% sperimentale (accordature, drive, filtro, decay)
+    const float r0 = rng.nextFloat(); const int kind = r0 < 0.7f ? 0 : (r0 < 0.85f ? 1 : 2);
+    for (int t = 0; t < T_ACID; ++t)
+    {
+        if (locks[t]) continue;
+        randomSound (t);
+        for (int pp : { TP_TUNE, TP_DECAY, TP_CUT, TP_DRIVE }) if (auto* q = apvts.getParameter (tpId (t, pp))) q->setValueNotifyingHost (q->getDefaultValue());
+        if (kind >= 1 && t != T_KICK && t != T_808 && rng.nextFloat() < 0.4f) setP (tpId (t, TP_TUNE), (float) (rng.nextInt (5) - 2));
+        if (kind == 2)
+        {
+            if (rng.nextFloat() < 0.35f) setP (tpId (t, TP_TUNE), (float) (rng.nextInt (15) - 7));
+            if (rng.nextFloat() < 0.3f) setP (tpId (t, TP_DRIVE), 0.2f + rng.nextFloat() * 0.5f);
+            if (rng.nextFloat() < 0.25f) setP (tpId (t, TP_CUT), 0.45f + rng.nextFloat() * 0.4f);
+            if (t != T_808 && rng.nextFloat() < 0.25f) setP (tpId (t, TP_DECAY), 0.25f + rng.nextFloat() * 0.5f);
+        }
+    }
+    static const char* a[] = { "NEON", "CHROME", "ACID", "VOID", "GHOST", "STEEL", "SIGNAL", "RAIN", "BLADE", "NULL", "RONIN", "PULSE" };
+    static const char* b[] = { "TEMPLE", "DISTRICT", "PROTOCOL", "SHRINE", "GRID", "RIOT", "DOJO", "SECTOR", "SYNDICATE", "CIRCUIT" };
+    static const char* src[] = { "CYBER", "MISTO", "SOLO MIEI" };
+    kitName = juce::String (a[rng.nextInt (12)]) + " " + b[rng.nextInt (10)] + " // " + (kind == 0 ? "classico" : kind == 1 ? "variato" : "sperimentale") + " " + src[juce::jlimit (0, 2, juce::roundToInt (value ("source")))];
+    if (! locks[T_ACID]) { setP ("acWave", (float) rng.nextInt (2)); setP ("acCut", 0.2f + rng.nextFloat() * 0.35f); setP ("acRes", 0.5f + rng.nextFloat() * 0.45f); setP ("acDrv", rng.nextFloat() * 0.7f); }
 }
 void Processor::setVariant (int t, int vv)
 {
@@ -321,7 +304,10 @@ void Processor::processBlock (juce::AudioBuffer<float>& buf, juce::MidiBuffer& m
     double bpm = 140, ppq = 0; bool hostPlay = false;
     if (auto* ph = getPlayHead()) if (auto pos = ph->getPosition()) { if (auto b = pos->getBpm()) bpm = *b; if (auto q = pos->getPpqPosition()) ppq = *q; hostPlay = pos->getIsPlaying(); }
     uiBpm.store (bpm);
-    const bool running = hostPlay || runInternal.load();
+    // play: segue Ableton; il tasto del plugin ferma anche quando Ableton suona (finche' Ableton non riparte)
+    if (hostPlay && ! uiHostPlay.load()) { runInternal.store (false); userStop.store (false); }
+    uiHostPlay.store (hostPlay);
+    const bool running = hostPlay ? ! userStop.load() : runInternal.load();
     if (! hostPlay && runInternal.load()) ppq = freePpq;
     const double ppqPerSample = bpm / 60.0 / sr, ppqEnd = ppq + n * ppqPerSample;
     // MIDI in: le note 36..44 suonano le tracce dal vivo; note-off pendenti
@@ -419,7 +405,11 @@ void Processor::processBlock (juce::AudioBuffer<float>& buf, juce::MidiBuffer& m
         if (runInternal.load() && ! hostPlay) freePpq = ppqEnd;
         lastPpq = ppqEnd;
     }
-    else { lastPpq = -1; uiStep.store (-1); uiG.store (-1); if (wasRunning) acid.noteOff(); }
+    else
+    {
+        lastPpq = -1; uiStep.store (-1); uiG.store (-1); queue.clear();
+        if (wasRunning) { acid.noteOff(); glitchOn = false; glitchUntil = -1; explPendingAtBar = false; uiImpl.store (0); uiGlitch.store (0); uiSpeed.store (0); uiSpace.store (0); liveImplWas = false; for (auto& m : mlp) m.reset(); }
+    }
     wasRunning = running;
     for (auto& po : pendingOffs) { if (po.first < n) outMidi.addEvent (juce::MidiMessage::noteOff (po.second >= 1000 ? 2 : 1, po.second % 1000), juce::jmax (0, po.first)); po.first -= n; }
     pendingOffs.erase (std::remove_if (pendingOffs.begin(), pendingOffs.end(), [] (auto& x) { return x.first < 0; }), pendingOffs.end());
@@ -533,6 +523,7 @@ void Processor::getStateInformation (juce::MemoryBlock& mb)
     k->setAttribute ("kit", kitName);
     { juce::String f; for (int b = 0; b < kBars; ++b) f << forma[b] << ","; k->setAttribute ("forma", f); }
     { juce::String l; for (auto b : locks) l << (b ? "1" : "0"); k->setAttribute ("locks", l); }
+    k->setAttribute ("glock", genreLock); k->setAttribute ("mlock", moodLock);
     for (int t = 0; t < kTracks; ++t) { auto* e = k->createNewChildElement ("SND"); e->setAttribute ("i", t); e->setAttribute ("desc", descToString (desc[t])); e->setAttribute ("file", fromFile[t] ? filePath[t] : juce::String()); }
     const juce::SpinLock::ScopedLockType l (patLock);
     for (int p = 0; p < kPatterns; ++p)
@@ -552,6 +543,7 @@ void Processor::setStateInformation (const void* data, int size)
         kitName = k->getStringAttribute ("kit", kitName);
         { auto f = juce::StringArray::fromTokens (k->getStringAttribute ("forma"), ",", ""); for (int b = 0; b < kBars && b < f.size(); ++b) forma[b] = juce::jlimit (0, kEv - 1, f[b].getIntValue()); }
         { const auto l = k->getStringAttribute ("locks"); for (int t = 0; t < kTracks && t < l.length(); ++t) locks[t] = l[t] == '1'; }
+        genreLock = k->getBoolAttribute ("glock"); moodLock = k->getBoolAttribute ("mlock");
         for (auto* e : k->getChildWithTagNameIterator ("SND"))
         {
             const int t = e->getIntAttribute ("i", -1); if (t < 0 || t >= kTracks) continue;
@@ -577,6 +569,12 @@ void Processor::setStateInformation (const void* data, int size)
     }
     apvts.replaceState (juce::ValueTree::fromXml (*x));
     makeFill();
+}
+
+void Processor::togglePlay()
+{
+    if (uiHostPlay.load()) userStop.store (! userStop.load());
+    else runInternal.store (! runInternal.load());
 }
 
 juce::AudioProcessorEditor* Processor::createEditor() { return new Editor (*this); }

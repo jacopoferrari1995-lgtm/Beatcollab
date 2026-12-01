@@ -1,4 +1,5 @@
 #include "OcEditor.h"
+#include <map>
 
 namespace joc
 {
@@ -11,8 +12,9 @@ const int padEv[6] = { EV_IMPL, EV_ESPL, EV_VEL, EV_GLITCH, EV_SPAZIO, EV_FILL }
 const char* padName[6] = { "IMPLODI", "ESPLODI", "VELOCITA'", "GLITCH", "SPAZIO", "FILL" };
 juce::Rectangle<float> padR (int k) { return { 1040.0f + (k % 2) * 112.0f, 104.0f + (k / 2) * 72.0f, 104, 66 }; }
 juce::Rectangle<float> slotR (int i) { return { 320.0f + i * 36.0f, 14, 32, 34 }; }
-const juce::Rectangle<float> grooveR { 480, 26, 150, 26 }, gAmtR { 634, 26, 40, 26 }, genreR { 688, 26, 112, 26 }, diceR { 808, 24, 30, 30 },
-                             kitR { 846, 24, 130, 30 }, playR { 1066, 10, 58, 42 }, midiR { 1132, 9, 140, 20 }, intR { 1132, 33, 140, 20 },
+const juce::Rectangle<float> grooveR { 468, 26, 132, 26 }, gAmtR { 602, 26, 36, 26 }, genreR { 648, 26, 128, 26 }, moodR { 784, 26, 106, 26 }, diceR { 898, 24, 30, 30 },
+                             mutaR { 934, 24, 52, 30 }, playR { 1056, 10, 50, 42 }, midiR { 1112, 9, 160, 20 }, intR { 1112, 33, 160, 20 },
+                             kitR { 628, 74, 124, 26 }, srcR { 756, 74, 96, 26 }, scanR { 856, 74, 128, 26 }, kitMenuR { 988, 74, 26, 26 }, hudR { 372, 72, 646, 30 },
                              formaOnR { 96, 431, 60, 24 }, panelR { 372, 70, 646, 344 };
 juce::Rectangle<float> barR (int b) { const float w = (Editor::cellX (15) + Editor::CW - Editor::X0) / kBars; return { Editor::X0 + b * w + 2, 429, w - 4, 28 }; }
 float laneTopX (int i) { return 470.0f + 340.0f / 9.0f * (i + 0.5f); }
@@ -89,30 +91,55 @@ void Root::paint (juce::Graphics& g)
         g.setColour (on ? Y : P); g.fillRect (r); g.setColour (Y.withAlpha (on ? 1.0f : 0.5f)); g.drawRect (r, 1.2f);
         text (g, juce::String::charToString ((juce::juce_wchar) ('A' + i)), r, arc (15), on ? K : Y.withAlpha (0.8f), juce::Justification::centred);
     }
-    text (g, "GROOVE", { 480, 8, 150, 14 }, mon (8.5f, 0.25f), D);
+    auto lockIcon = [&g] (juce::Rectangle<float> lr, bool lk, juce::Colour c)
+    {
+        g.setColour (lk ? c : c.withAlpha (0.4f));
+        juce::Path sh2; sh2.addCentredArc (lr.getCentreX(), lr.getY() + 6, 4.0f, 4.5f, 0, -juce::MathConstants<float>::halfPi, lk ? juce::MathConstants<float>::halfPi : 0.6f, true);
+        g.strokePath (sh2, juce::PathStrokeType (1.6f)); g.fillRect (lr.getX() + 1, lr.getY() + 6.5f, lr.getWidth() - 2, 7.5f);
+    };
+    text (g, "GROOVE", { grooveR.getX(), 8, 130, 14 }, mon (8.5f, 0.25f), D);
     g.setColour (P); g.fillRect (grooveR); g.setColour (C); g.drawRect (grooveR, 1.2f);
-    text (g, grooveName (juce::roundToInt (p.value ("groove"))), grooveR.reduced (8, 0), arc (12.5f), C);
+    text (g, grooveName (juce::roundToInt (p.value ("groove"))), grooveR.reduced (7, 0), arc (11.5f), C);
     g.setColour (P); g.fillRect (gAmtR); g.setColour (C.withAlpha (0.5f)); g.drawRect (gAmtR, 1.0f);
-    text (g, fmtPct (p.value ("grooveAmt")), gAmtR, mon (10), C, juce::Justification::centred);
-    text (g, "GENERE", { 688, 8, 110, 14 }, mon (8.5f, 0.25f), D);
+    text (g, fmtPct (p.value ("grooveAmt")), gAmtR, mon (9.5f), C, juce::Justification::centred);
+    text (g, p.genreLock ? "GENERE (bloccato)" : "GENERE", { genreR.getX(), 8, 130, 14 }, mon (8.5f, 0.15f), p.genreLock ? Y : D);
     g.setColour (P); g.fillRect (genreR); g.setColour (Y); g.drawRect (genreR, 1.2f);
-    text (g, genreName (juce::roundToInt (p.value ("genre"))), genreR.reduced (8, 0), arc (12.5f), Y);
+    lockIcon ({ genreR.getX() + 6, genreR.getY() + 5, 12, 15 }, p.genreLock, Y);
+    { g.setFont (arc (11.0f)); g.setColour (Y); g.drawFittedText (genName (juce::roundToInt (p.value ("genre"))), genreR.withTrimmedLeft (22).reduced (2, 0).toNearestInt(), juce::Justification::centredLeft, 1, 0.7f); }
+    text (g, p.moodLock ? "MOOD (bloccato)" : "MOOD", { moodR.getX(), 8, 110, 14 }, mon (8.5f, 0.15f), p.moodLock ? M : D);
+    g.setColour (P); g.fillRect (moodR); g.setColour (M); g.drawRect (moodR, 1.2f);
+    lockIcon ({ moodR.getX() + 6, moodR.getY() + 5, 12, 15 }, p.moodLock, M);
+    text (g, moodName (juce::roundToInt (p.value ("mood"))), moodR.withTrimmedLeft (22).reduced (2, 0), arc (11.0f), M);
     {   // dado
         auto d = diceR; g.setColour (hover.isFinite() && diceR.contains (hover) ? M : W); g.fillRoundedRectangle (d, 4); g.setColour (K);
         for (auto pt : { juce::Point<float> (.27f, .27f), { .73f, .73f }, { .5f, .5f }, { .73f, .27f }, { .27f, .73f } }) g.fillEllipse (d.getX() + pt.x * d.getWidth() - 2.6f, d.getY() + pt.y * d.getHeight() - 2.6f, 5.2f, 5.2f);
     }
-    g.setColour (kitR.contains (hover) ? M : O); g.fillRect (kitR);
-    text (g, "KIT CASUALE", kitR.withTrimmedRight (22).reduced (8, 0), arc (11.5f), K);
-    g.setColour (K); { juce::Path tri; tri.addTriangle (kitR.getRight() - 16, kitR.getCentreY() - 3, kitR.getRight() - 6, kitR.getCentreY() - 3, kitR.getRight() - 11, kitR.getCentreY() + 4); g.fillPath (tri); }
-    g.drawLine (kitR.getRight() - 22, kitR.getY() + 4, kitR.getRight() - 22, kitR.getBottom() - 4, 1.2f);
-    text (g, p.kitName, { 846, 2, 220, 18 }, mon (8.5f, 0.1f), O.withAlpha (0.9f));
-    text (g, "BPM", { 984, 8, 70, 14 }, mon (8.5f, 0.25f), D);
-    text (g, juce::String (juce::roundToInt (p.uiBpm.load())), { 984, 20, 80, 36 }, arc (28), W);
+    g.setColour (mutaR.contains (hover) ? C : P); g.fillRect (mutaR); g.setColour (C); g.drawRect (mutaR, 1.2f);
+    text (g, "MUTA", mutaR, arc (11), mutaR.contains (hover) ? K : C, juce::Justification::centred);
+    text (g, "BPM", { 992, 8, 60, 14 }, mon (8.5f, 0.25f), D);
+    text (g, juce::String (juce::roundToInt (p.uiBpm.load())), { 990, 22, 64, 32 }, arc (23), W);
     {
         const bool run = p.uiG.load() >= 0;
         g.setColour (run ? Y : M); g.fillRect (playR); g.setColour (K);
-        if (run) { g.fillRect (playR.getCentreX() - 9, playR.getCentreY() - 10, 6.0f, 20.0f); g.fillRect (playR.getCentreX() + 3, playR.getCentreY() - 10, 6.0f, 20.0f); }
-        else { juce::Path tri; tri.addTriangle (playR.getCentreX() - 8, playR.getCentreY() - 11, playR.getCentreX() + 12, playR.getCentreY(), playR.getCentreX() - 8, playR.getCentreY() + 11); g.fillPath (tri); }
+        if (run) g.fillRect (playR.getCentreX() - 8, playR.getCentreY() - 8, 16.0f, 16.0f);   // stop
+        else { juce::Path tri; tri.addTriangle (playR.getCentreX() - 7, playR.getCentreY() - 10, playR.getCentreX() + 11, playR.getCentreY(), playR.getCentreX() - 7, playR.getCentreY() + 10); g.fillPath (tri); }
+    }
+    // HUD del kit sopra la scena
+    if (! ed.panelOpen)
+    {
+        g.setColour (K.withAlpha (0.78f)); g.fillRect (hudR); g.setColour (O.withAlpha (0.8f)); g.drawRect (hudR, 1.0f);
+        text (g, "KIT", { hudR.getX() + 8, hudR.getY() + 2, 30, 12 }, mon (8, 0.2f), D);
+        { g.setFont (arc (11.5f)); g.setColour (O); g.drawFittedText (p.kitName, juce::Rectangle<float> (hudR.getX() + 8, hudR.getY() + 13, 244, 16).toNearestInt(), juce::Justification::centredLeft, 1, 0.6f); }
+        g.setColour (kitR.contains (hover) ? M : O); g.fillRect (kitR); text (g, "KIT CASUALE", kitR, arc (11), K, juce::Justification::centred);
+        static const char* srcN[] = { "CYBER", "MISTO", "SOLO MIEI" };
+        g.setColour (P); g.fillRect (srcR); g.setColour (C); g.drawRect (srcR, 1.0f);
+        text (g, juce::String ("SORG: ") + srcN[juce::jlimit (0, 2, juce::roundToInt (p.value ("source")))], srcR, mon (9, 0.05f), C, juce::Justification::centred);
+        auto& ix = *p.sampleIndex;
+        g.setColour (ix.scanning() ? C : P); g.fillRect (scanR); g.setColour (C); g.drawRect (scanR, 1.0f);
+        text (g, ix.scanning() ? "SCAN " + juce::String (ix.done.load()) + "/" + juce::String (ix.total.load()) : juce::String::fromUTF8 ("SCAN \xe2\x96\xbe ") + juce::String (ix.size()) + " suoni",
+              scanR, mon (9), ix.scanning() ? K : C, juce::Justification::centred);
+        g.setColour (P); g.fillRect (kitMenuR); g.setColour (O); g.drawRect (kitMenuR, 1.0f);
+        { juce::Path tri; tri.addTriangle (kitMenuR.getCentreX() - 5, kitMenuR.getCentreY() - 3, kitMenuR.getCentreX() + 5, kitMenuR.getCentreY() - 3, kitMenuR.getCentreX(), kitMenuR.getCentreY() + 4); g.fillPath (tri); }
     }
     for (int k = 0; k < 2; ++k)
     {
@@ -331,6 +358,8 @@ void Root::paint (juce::Graphics& g)
             {
                 if (hover.y >= Editor::GY && hover.x >= Editor::X0 && hover.x < Editor::cellX (15) + Editor::CW) s = "clic: accendi/spegni  //  trascina su/giu': velocita' (nota su ACID e 808)  //  tasto destro: raffiche, probabilita', accento, slide, nota";
                 else if (hover.y >= Editor::GY && hover.x < 140) s = "clic sul nome: suono della traccia  //  clic su \"passi\": lunghezza  //  trascina un file audio sulla riga per caricarlo";
+                else if (hudR.contains (hover) && ! ed.panelOpen) s = "KIT CASUALE pesca dalla SORGENTE: CYBER (fabbrica), MISTO o SOLO MIEI. SCAN: le stesse cartelle scansionate dal Sampler";
+                else if (genreR.getUnion (moodR).getUnion (diceR).getUnion (mutaR).contains (hover)) s = "DADO: genere e mood nuovi a ogni lancio (il lucchetto a sinistra li tiene fermi). MUTA: piccole variazioni. Le tracce col lucchetto restano";
                 else if (padR (0).getUnion (padR (5)).contains (hover)) s = "tieni premuto e lascia: IMPLODI risucchia e quando lasci esplode; VELOCITA' raddoppia hat e perc; GLITCH ripete la fetta; SPAZIO svuota; FILL chiude con la rullata";
                 else if (barR (0).getUnion (barR (7)).contains (hover)) s = "la FORMA: clic su una battuta per metterci un evento (spazio, velocita', implosione, esplosione, glitch, fill)";
             }
@@ -356,6 +385,8 @@ void Root::paint (juce::Graphics& g)
             g.setColour (O); g.fillRect (b1); text (g, "SUONO CASUALE", b1, arc (11), K, juce::Justification::centred);
             g.setColour (P); g.fillRect (b2); g.setColour (C); g.drawRect (b2, 1.2f); text (g, "CARICA SAMPLE", b2, arc (11), C, juce::Justification::centred);
             g.setColour (p.locks[t] ? Y : P); g.fillRect (b3); g.setColour (Y); g.drawRect (b3, 1.2f); text (g, p.locks[t] ? "BLOCCATA" : "LUCCHETTO", b3, arc (11), p.locks[t] ? K : Y, juce::Justification::centred);
+            const juce::Rectangle<float> b4 (r.getX() + 460, r.getY() + 66, 170, 28);
+            g.setColour (P); g.fillRect (b4); g.setColour (G); g.drawRect (b4, 1.2f); text (g, juce::String::fromUTF8 ("I MIEI SUONI \xe2\x96\xbe"), b4, arc (11), G, juce::Justification::centred);
             // famiglie di suono
             text (g, "FAMIGLIA", { r.getX() + 16, r.getY() + 104, 100, 14 }, mon (8.5f, 0.2f), D);
             for (int vv = 0; vv < variantCount (t); ++vv)
@@ -394,6 +425,7 @@ void Root::mouseDown (const juce::MouseEvent& e)
                 return;
             }
             if (juce::Rectangle<float> (r.getX() + 332, r.getY() + 66, 120, 28).contains (pt)) { p.locks[t] = ! p.locks[t]; repaint(); return; }
+            if (juce::Rectangle<float> (r.getX() + 460, r.getY() + 66, 170, 28).contains (pt)) { ed.menuFor (10 + t); return; }
             for (int vv = 0; vv < variantCount (t); ++vv)
                 if (juce::Rectangle<float> (r.getX() + 16 + vv * 124, r.getY() + 120, 118, 26).contains (pt)) { p.setVariant (t, vv); p.liveTrigger (t, 0.9f); repaint(); return; }
         }
@@ -413,20 +445,23 @@ void Root::mouseDown (const juce::MouseEvent& e)
             repaint(); return;
         }
     if (grooveR.contains (pt)) { ed.menuFor (0); return; }
-    if (genreR.contains (pt)) { ed.menuFor (1); return; }
+    if (genreR.contains (pt)) { if (pt.x < genreR.getX() + 22) { p.genreLock = ! p.genreLock; repaint(); return; } ed.menuFor (1); return; }
+    if (moodR.contains (pt)) { if (pt.x < moodR.getX() + 22) { p.moodLock = ! p.moodLock; repaint(); return; } ed.menuFor (3); return; }
     if (gAmtR.contains (pt)) { drag = DR_SHIFT; dRow = -2; dStart = pt.y; dVal = p.value ("grooveAmt"); return; }
     if (diceR.contains (pt))
     {
+        p.undo.beginNewTransaction(); p.dice();
         const int gg = juce::roundToInt (p.value ("genre"));
-        p.undo.beginNewTransaction(); p.generate (gg, false); p.setP ("groove", (float) genreGroove (gg));
-        ed.flash = juce::String ("DADO: pattern ") + genreName (gg) + ", groove " + grooveName (genreGroove (gg)) + " (le tracce col lucchetto restano)"; ed.flashT = 120; repaint(); return;
+        ed.flash = juce::String ("DADO: ") + genName (gg) + " // " + moodName (juce::roundToInt (p.value ("mood"))) + " // groove " + grooveName (genGroove (gg)) + " // bpm consigliati " + juce::String (genBpm (gg))
+                 + "   (blocca GENERE o MOOD col lucchetto per tenerli fermi)"; ed.flashT = 160; repaint(); return;
     }
-    if (kitR.contains (pt))
-    {
-        if (pt.x > kitR.getRight() - 22) { ed.menuFor (2); return; }
-        p.randomKit(); ed.flash = "KIT CASUALE: " + p.kitName + " (solo suoni cyber; le tracce col lucchetto restano)"; ed.flashT = 120; repaint(); return;
-    }
-    if (playR.contains (pt)) { p.runInternal.store (! p.runInternal.load()); repaint(); return; }
+    if (mutaR.contains (pt)) { p.mutate(); ed.flash = "MUTA: piccole variazioni sulle tracce senza lucchetto"; ed.flashT = 80; repaint(); return; }
+    if (! ed.panelOpen && kitR.contains (pt)) { p.randomKit(); ed.flash = "KIT CASUALE: " + p.kitName + " (le tracce col lucchetto restano)"; ed.flashT = 120; repaint(); return; }
+    if (! ed.panelOpen && srcR.contains (pt)) { p.setP ("source", (float) ((juce::roundToInt (p.value ("source")) + 1) % 3)); static const char* h[] = { "solo suoni cyber di fabbrica", "suoni cyber e i tuoi (cartelle del Sampler e SCAN)", "solo i tuoi campioni" };
+                                                ed.flash = juce::String ("SORGENTE: ") + h[juce::roundToInt (p.value ("source"))]; ed.flashT = 90; repaint(); return; }
+    if (! ed.panelOpen && scanR.contains (pt)) { ed.menuFor (4); return; }
+    if (! ed.panelOpen && kitMenuR.contains (pt)) { ed.menuFor (2); return; }
+    if (playR.contains (pt)) { p.togglePlay(); repaint(); return; }
     if (midiR.contains (pt)) { p.setP ("midiOut", p.value ("midiOut") > 0.5f ? 0.0f : 1.0f); repaint(); return; }
     if (intR.contains (pt)) { p.setP ("internal", p.value ("internal") > 0.5f ? 0.0f : 1.0f); repaint(); return; }
     // eventi
@@ -606,8 +641,72 @@ void Editor::menuFor (int what)
     juce::PopupMenu m;
     if (what == 0) { for (int g = 0; g < kGrooves; ++g) m.addItem (g + 1, grooveName (g), true, juce::roundToInt (proc.value ("groove")) == g);
         m.showMenuAsync (juce::PopupMenu::Options(), [this] (int r) { if (r > 0) proc.setP ("groove", (float) (r - 1)); root.repaint(); }); }
-    if (what == 1) { for (int g = 0; g < kGenres; ++g) m.addItem (g + 1, juce::String (genreName (g)) + "  (" + juce::String (genreBpm (g)) + " bpm)", true, juce::roundToInt (proc.value ("genre")) == g);
-        m.showMenuAsync (juce::PopupMenu::Options(), [this] (int r) { if (r > 0) { proc.setP ("genre", (float) (r - 1)); flash = "GENERE scelto: premi il DADO per i pattern"; flashT = 90; } root.repaint(); }); }
+    if (what == 1)
+    {
+        for (int g = 0; g < kGenreCount; ++g) m.addItem (g + 1, juce::String (genName (g)) + "  (" + juce::String (genBpm (g)) + " bpm)", true, juce::roundToInt (proc.value ("genre")) == g);
+        m.addSeparator(); m.addItem (100, "Genere libero (il dado lo cambia)", true, ! proc.genreLock);
+        m.showMenuAsync (juce::PopupMenu::Options(), [this] (int r)
+        {
+            if (r == 100) proc.genreLock = false;
+            else if (r > 0) { proc.setP ("genre", (float) (r - 1)); proc.genreLock = true; flash = juce::String ("GENERE bloccato su ") + genName (r - 1) + ": premi il DADO per i pattern"; flashT = 100; }
+            root.repaint();
+        });
+    }
+    if (what == 3)
+    {
+        for (int g = 0; g < kMoods; ++g) m.addItem (g + 1, moodName (g), true, juce::roundToInt (proc.value ("mood")) == g);
+        m.addSeparator(); m.addItem (100, "Mood libero (il dado lo cambia)", true, ! proc.moodLock);
+        m.showMenuAsync (juce::PopupMenu::Options(), [this] (int r)
+        {
+            if (r == 100) proc.moodLock = false;
+            else if (r > 0) { proc.setP ("mood", (float) (r - 1)); proc.moodLock = true; flash = juce::String ("MOOD bloccato su ") + moodName (r - 1); flashT = 80; }
+            root.repaint();
+        });
+    }
+    if (what == 4)
+    {
+        auto& idx = *proc.sampleIndex; const auto roots = idx.roots();
+        auto pick = [this]
+        {
+            chooser = std::make_unique<juce::FileChooser> ("Scegli una cartella di campioni da scansionare", juce::File::getSpecialLocation (juce::File::userMusicDirectory));
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [this] (const juce::FileChooser& fc)
+                { const auto d = fc.getResult(); if (d.isDirectory()) { proc.sampleIndex->addRoot (d); flash = "SCAN avviato: " + d.getFileName(); flashT = 90; } root.repaint(); });
+        };
+        juce::PopupMenu rm; m.addSectionHeader ("SCAN DEI CAMPIONI (lo stesso indice del Sampler)");
+        m.addItem (1, "Aggiungi una cartella da scansionare...");
+        m.addItem (2, "Aggiorna (analizza solo i file nuovi)", ! roots.isEmpty() && ! idx.scanning());
+        if (idx.scanning()) m.addItem (3, "Ferma la scansione");
+        for (int i = 0; i < roots.size(); ++i) rm.addItem (100 + i, roots[i]);
+        m.addSubMenu ("Togli una cartella dall'indice", rm, ! roots.isEmpty());
+        m.addSeparator();
+        static const char* cats[] = { "KICK", "808", "SNARE", "CLAP / SNAP", "HAT", "OPEN HAT", "PERC", "TOM", "FX" };
+        for (auto* c : cats) m.addItem (-1, juce::String (c) + ": " + juce::String (idx.count (c)), false);
+        m.showMenuAsync (juce::PopupMenu::Options(), [this, pick, roots] (int r)
+        {
+            auto& ix = *proc.sampleIndex;
+            if (r == 1) pick(); else if (r == 2) ix.startScan(); else if (r == 3) ix.cancel();
+            else if (r >= 100 && r - 100 < roots.size()) ix.removeRoot (roots[r - 100]);
+            root.repaint();
+        });
+    }
+    if (what >= 10 && what < 10 + kTracks)
+    {
+        const int t = what - 10; auto pool = proc.userPool (t);
+        if (pool.empty()) { flash = "nessun tuo suono per questa traccia: usa SCAN (in alto sopra la scena) o le cartelle del Sampler"; flashT = 140; root.repaint(); return; }
+        std::sort (pool.begin(), pool.end(), [] (const juce::File& a, const juce::File& b) { return a.getFullPathName().compareNatural (b.getFullPathName()) < 0; });
+        std::map<juce::String, juce::PopupMenu> byDir; int id = 1;
+        auto files = std::make_shared<std::vector<juce::File>>();
+        for (auto& f : pool) { if (id > 1500) break; byDir[f.getParentDirectory().getFileName()].addItem (id++, f.getFileNameWithoutExtension()); files->push_back (f); }
+        m.addItem (5000, "A caso tra i miei");
+        m.addSeparator();
+        for (auto& kv : byDir) m.addSubMenu (kv.first, kv.second);
+        m.showMenuAsync (juce::PopupMenu::Options(), [this, t, files] (int r)
+        {
+            if (r == 5000 && ! files->empty()) r = 1 + juce::Random().nextInt ((int) files->size());
+            if (r >= 1 && r <= (int) files->size() && proc.loadSample (t, (*files)[(size_t) r - 1])) { proc.liveTrigger (t, 0.9f); flash = "CARICATO: " + (*files)[(size_t) r - 1].getFileName(); flashT = 80; }
+            root.repaint();
+        });
+    }
     if (what == 2)
     {
         m.addItem (1, "Kit casuale (solo suoni cyber)"); m.addItem (2, "Salva il kit..."); m.addSeparator();

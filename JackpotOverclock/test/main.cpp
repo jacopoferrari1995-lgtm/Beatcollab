@@ -1,6 +1,7 @@
 #include "../Source/OcProcessor.h"
 #include "../Source/OcEditor.h"
 #include <cstdio>
+#include <set>
 using namespace joc;
 static bool bad (const juce::AudioBuffer<float>& b) { for (int c = 0; c < b.getNumChannels(); ++c) for (int i = 0; i < b.getNumSamples(); ++i) if (! std::isfinite (b.getSample (c, i))) return true; return false; }
 int main (int argc, char** argv)
@@ -52,7 +53,7 @@ int main (int argc, char** argv)
     std::printf ("dal vivo: implodi e lascia -> esplosione %s\n", ex ? "OK" : "ERRORE"); if (! ex) ++fails;
     // 4) dado e kit casuale con lucchetti
     p.locks[T_KICK] = true; const auto before = p.getStep (p.slot(), T_KICK, 0).on; const auto kd = descToString (p.desc[T_KICK]);
-    for (int k = 0; k < 10; ++k) { p.generate (k % kGenres, false); p.randomKit(); }
+    for (int k = 0; k < 10; ++k) { p.dice(); p.randomKit(); p.mutate(); }
     const bool lk = descToString (p.desc[T_KICK]) == kd && p.getStep (p.slot(), T_KICK, 0).on == before;
     std::printf ("lucchetti: %s\n", lk ? "OK" : "ERRORE"); if (! lk) ++fails;
     // 5) le note dell'acido restano nella scala
@@ -61,6 +62,15 @@ int main (int argc, char** argv)
         for (int d = 0; d < 15; ++d) { const int semi = degreeSemis (0, d) % 12; if (std::find (st.begin(), st.end(), semi) == st.end()) inScale = false; }
         std::printf ("acido nella scala: %s\n", inScale ? "OK" : "ERRORE"); if (! inScale) ++fails; (void) key;
     }
+    // 5b) il dado cambia genere e mood; stop vero
+    { std::set<int> gs, ms; for (int k = 0; k < 40; ++k) { p.dice(); gs.insert (juce::roundToInt (p.value ("genre"))); ms.insert (juce::roundToInt (p.value ("mood"))); }
+      const bool ok2 = gs.size() >= 12 && ms.size() >= 5; std::printf ("dado: %d generi, %d mood %s\n", (int) gs.size(), (int) ms.size(), ok2 ? "OK" : "ERRORE"); if (! ok2) ++fails;
+      p.genreLock = true; const int g0 = juce::roundToInt (p.value ("genre")); for (int k = 0; k < 10; ++k) p.dice(); const bool ok3 = juce::roundToInt (p.value ("genre")) == g0; p.genreLock = false;
+      std::printf ("genere bloccato: %s\n", ok3 ? "OK" : "ERRORE"); if (! ok3) ++fails; }
+    { p.togglePlay(); juce::AudioBuffer<float> bb (2, B); juce::MidiBuffer mm; int on = 0; float tail = 0;
+      for (int k = 0; k < 400; ++k) { bb.clear(); mm.clear(); p.processBlock (bb, mm); for (const auto x : mm) if (x.getMessage().isNoteOn()) ++on; if (k > 300) tail = juce::jmax (tail, bb.getMagnitude (0, B)); }
+      const bool ok4 = ! p.runInternal.load() && p.uiG.load() < 0 && on == 0 && tail < 0.001f;
+      std::printf ("stop: note dopo lo stop %d, coda %.4f %s\n", on, tail, ok4 ? "OK" : "ERRORE"); if (! ok4) ++fails; }
     // 6) stato: salva e ricarica
     { juce::MemoryBlock mb; p.getStateInformation (mb); Processor q; q.setStateInformation (mb.getData(), (int) mb.getSize());
       bool same = true; for (int t = 0; t < kTracks; ++t) for (int s = 0; s < kSteps; ++s) if (q.getStep (0, t, s).on != p.getStep (0, t, s).on) same = false;
