@@ -1,5 +1,6 @@
 #include "../Source/MrProcessor.h"
 #include "../Source/MrEditor.h"
+#include <juce_audio_formats/juce_audio_formats.h>
 using namespace mr;
 struct PH : juce::AudioPlayHead
 {
@@ -21,6 +22,7 @@ static void masterTest (int variant)
     }
     juce::AudioBuffer<float> b (2, B); juce::MidiBuffer m; juce::Random rs (9); double lowS = 0;
     const int blocks = (int) (40 * sr / B);
+    juce::AudioBuffer<float> rec (2, blocks * B);
     for (int k = 0; k < blocks; ++k)
     {
         for (int i = 0; i < B; ++i)
@@ -37,14 +39,34 @@ static void masterTest (int variant)
                 b.setSample (c, i, y * 0.6f * (float) env);
             }
         }
+        for (int c = 0; c < 2; ++c) rec.copyFrom (c, k * B, b, c, 0, B);
         ph.ppq = (k * B) / sr * 140 / 60; rad.processBlock (b, m);
         if (k % 47 == 0) rad.timerCallbackForTest();
     }
-    auto R = rad.scan.analyse (R_TRAP, true, rad.corr.load());
+    if (variant == 0)
+    {   // questo mix diventa la traccia di riferimento della variante 1
+        rec.applyGain (0.25f); juce::File fo ("/tmp/mr_ref.wav"); fo.deleteFile(); juce::WavAudioFormat wf;
+        std::unique_ptr<juce::AudioFormatWriter> w (wf.createWriterFor (new juce::FileOutputStream (fo), sr, 2, 24, {}, 0)); w->writeFromAudioSampleBuffer (rec, 0, rec.getNumSamples());
+    }
+    else
+    {
+        rad.loadReference (juce::File ("/tmp/mr_ref.wav")); for (int i = 0; i < 400 && rad.refState.load() == 1; ++i) juce::Thread::sleep (25);
+        rad.setV ("span", 1); auto T = rad.makeReport(); auto tr = rad.trackCopy();
+        std::printf ("\n--- con traccia di riferimento (stato %d, %s): LUFS rif %.1f TP %.1f PLR %.1f punch %.1f\n", rad.refState.load(), rad.refErr.toRawUTF8(), tr.lufsI, tr.tp, tr.plr, tr.punch);
+        for (int f = 0; f < NF; ++f) std::printf ("%-9s scarto %+5.1f (tol %.1f)\n", fasciaName (f), T.dev[f], T.tol[f]);
+        for (auto& a : T.advice) std::printf (" [%.1f] %s  ->  %s\n", a.sev, a.title.toRawUTF8(), a.fix.toRawUTF8());
+        // A/B: in uscita il riferimento, alla loudness del mix
+        rad.timerCallbackForTest(); rad.abOn = true; juce::AudioBuffer<float> t (2, B); double e = 0;
+        for (int k = 0; k < 300; ++k) { t.clear(); rad.processBlock (t, m); if (k > 20) for (int i = 0; i < B; ++i) e += t.getSample (0, i) * t.getSample (0, i); }
+        std::printf ("A/B: guadagno %.1f dB, rms uscita %.4f\n", rad.abGainDb.load(), std::sqrt (e / (279.0 * B)));
+        rad.abOn = false;
+    }
+    rad.setV ("span", 1); auto R = rad.makeReport();
     std::printf ("\n=== MASTER variante %d (%.0f s)\n", variant, R.seconds);
     for (int f = 0; f < NF; ++f) std::printf ("%-9s scarto %+5.1f dB  side %4.1f%%\n", fasciaName (f), R.dev[f], R.side[f]);
     for (auto& x : R.res) std::printf ("risonanza %.0f Hz +%.1f dB\n", x.first, x.second);
-    std::printf ("LUFS %.1f  PLR %.1f  LRA %.1f\n%s\n", R.lufsI, R.plr, R.lra, R.summary.toRawUTF8());
+    std::printf ("LUFS %.1f  TP %.1f  PLR %.1f  LRA %.1f  punch %.1f  contrasto %.1f  battute %d  salti %d  mono SUB %.1f ALTI %.1f\n%s\n", R.lufsI, R.peak, R.plr, R.lra, R.punch, R.contrast, (int) R.barLoud.size(), (int) R.barJump.size(), R.mono[0], R.mono[5], R.summary.toRawUTF8());
+    for (auto& b : R.barLoud) std::printf ("%d:%.1f ", b.first, b.second); std::printf ("\n");
     for (auto& a : R.advice) std::printf (" [%.1f] %s\n      %s\n      -> %s\n", a.sev, a.title.toRawUTF8(), a.text.toRawUTF8(), a.fix.toRawUTF8());
     // fascia isolata: con SOLO BASSI la parte sopra 400 Hz quasi sparisce
     rad.setV ("solo", 2); juce::AudioBuffer<float> t (2, B); double eLo = 0, eHi = 0;
@@ -52,7 +74,7 @@ static void masterTest (int variant)
     std::printf ("SOLO BASSI: rms %.3f (100 Hz da solo = 0.212)\n", std::sqrt (eLo / (149.0 * B)));
     if (auto* sn = std::getenv ("JSNAP"))
     {
-        rad.rep = R; if (! std::getenv ("JSOLO")) rad.setV ("solo", 0);
+        rad.rep = variant == 1 ? rad.makeReport() : R; if (variant == 1) { rad.dismissed.insert ("Risonanza a 3.2 kHz"); rad.monoOn = true; } if (! std::getenv ("JSOLO")) rad.setV ("solo", 0);
         if (auto* t = std::getenv ("JTHEME")) skin::cur() = std::atoi (t);
         Editor ed (rad); ed.setSize (Editor::W, Editor::H); auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
         juce::File fo (juce::String (sn) + juce::String (variant) + ".png"); fo.deleteFile(); juce::FileOutputStream os (fo); juce::PNGImageFormat().writeImageToStream (img, os);
@@ -98,6 +120,7 @@ int main (int argc, char** argv)
         if (auto* t = std::getenv ("JTHEME")) skin::cur() = std::atoi (t);
         Editor ed (*P); if (auto* t = std::getenv ("JTHEME")) { skin::cur() = std::atoi (t); neo::K::theme = -1; skin::apply(); } for (int i = 0; i < 10; ++i) for (int s = 0; s < MAXS; ++s) for (int b = 0; b < NB; ++b) { ed.smB[s][b] = hub().s[s].bands[b].load(); }
         for (int b = 0; b < NB; ++b) ed.smM[b] = P->radar() ? P->mBands[b].load() : P->sBands[b].load();
+        if (std::getenv ("JVIEW")) ed.view = 1;
         auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
         { const auto t0 = juce::Time::getMillisecondCounterHiRes(); for (int i = 0; i < 20; ++i) ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f); std::printf ("fotogramma intero: %.2f ms\n", (juce::Time::getMillisecondCounterHiRes() - t0) / 20.0); }
         juce::File f (argv[1]); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);

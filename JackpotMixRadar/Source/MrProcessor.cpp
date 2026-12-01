@@ -1,4 +1,5 @@
 #include "MrProcessor.h"
+#include <juce_audio_formats/juce_audio_formats.h>
 #include "MrEditor.h"
 
 namespace mr
@@ -25,17 +26,10 @@ Processor::Processor()
     for (int b = 0; b < NB; ++b) { mBands[b] = -120; sBands[b] = -120; }
     startTimerHz (20);
 }
-Processor::~Processor() { stopTimer(); if (slot >= 0) { hub().s[slot].stamp = 0; hub().s[slot].owner = 0; } }
-void Processor::prepareToPlay (double s, int)
+void Processor::prepareToPlay (double s, int maxBlock)
 {
     sr = s; bank.prepare (sr); hop = (int) (sr * 0.021); hopN = 0;
-    // K-weighting (BS.1770): shelf alto + passa-alto
-    for (int c = 0; c < 2; ++c)
-    {
-        kw1[c].setCoefficients (juce::IIRCoefficients::makeHighShelf (sr, 1500.0, 0.707, juce::Decibels::decibelsToGain (4.0f)));
-        kw2[c].setCoefficients (juce::IIRCoefficients::makeHighPass (sr, 38.0, 0.5)); kw1[c].reset(); kw2[c].reset();
-    }
-    kBlocks.assign (30, 0.0); kW = 0; kAcc = 0; kN = 0;
+    km.prepare (sr); tpk.prepare (juce::jmax (512, maxBlock)); punch.prepare (sr);
     scan.setRate (s); soloCur = 0; soloG = 0; dryG = 1; for (auto& c : sf) for (auto& b : c) b.reset();
 }
 
@@ -48,6 +42,9 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     {
         hub().radarStamp = nowMs();
         scan.push (L, R, N);
+        if (punchReset.exchange (false)) { punch.prepare (sr); corrAcc = 0; corrN = 0; corrSong = 1; }
+        const float tp = juce::Decibels::gainToDecibels (tpk.process (L, R, N) + 1e-9f);
+        tpNow = juce::jmax (tp, tpNow.load() - 0.4f * N / 512.0f);
         if (auto* ph = getPlayHead()) if (auto p = ph->getPosition())
         {
             playing = p->getIsPlaying(); if (auto q = p->getPpqPosition()) ppq = *q; if (auto b = p->getBpm()) bpm = *b;
@@ -68,15 +65,19 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
         pk = juce::jmax (pk, std::abs (L[i]), std::abs (R[i])); rms += (double) m * m;
         if (isRadar)
         {
-            for (int c = 0; c < 2; ++c) { const float x = kw2[c].processSingleSampleRaw (kw1[c].processSingleSampleRaw (c ? R[i] : L[i])); kAcc += (double) x * x; }
             cLR += (double) L[i] * R[i]; cLL += (double) L[i] * L[i]; cRR += (double) R[i] * R[i];
-            if (++kN >= (int) (sr * 0.1))
+            if (km.push (L[i], R[i]))
             {
-                kBlocks[(size_t) kW] = kAcc / kN; kW = (kW + 1) % 30; kAcc = 0; kN = 0;
-                double m4 = 0, s30 = 0; for (int k = 0; k < 4; ++k) m4 += kBlocks[(size_t) ((kW - 1 - k + 30) % 30)]; for (auto x : kBlocks) s30 += x;
-                lufsM = (float) (-0.691 + 10 * std::log10 (m4 / 4 + 1e-12)); lufsS = (float) (-0.691 + 10 * std::log10 (s30 / 30 + 1e-12));
-                corr = (float) (cLR / std::sqrt (cLL * cRR + 1e-12)); cLR = cLL = cRR = 0;
+                lufsM = km.lm; lufsS = km.ls;
+                if (playing.load (std::memory_order_relaxed)) { hist.addM (km.lm); hist.addS (km.ls); }
+                if (cLL + cRR > 1e-7 * km.blk)
+                {   // in silenzio la correlazione non vuol dire niente: non si aggiorna
+                    const float c = (float) (cLR / std::sqrt (cLL * cRR + 1e-12)); corr = c;
+                    if (playing.load (std::memory_order_relaxed)) { corrAcc += c; ++corrN; corrSong = (float) (corrAcc / corrN); }
+                }
+                cLR = cLL = cRR = 0;
             }
+            if (playing.load (std::memory_order_relaxed)) punch.push (m);
         }
         if (++hopN >= hop)
         {
@@ -99,6 +100,37 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
             }
             if (isRadar) songPeak = juce::jmax (songPeak.load(), pkDb);
             hopN = 0; rms = 0; pk = 0; eMid = eSide = 0;
+        }
+    }
+    if (isRadar)
+    {
+        punchV = punch.value(); punchN = punch.cnt;
+        if (playing.load()) { const float t = tpNow.load(); if (t > tpSong.load()) tpSong = t; }
+        // A/B con la traccia di riferimento (allo stesso volume del mix) e ascolto in mono
+        const bool ab = abOn.load(), mo = monoOn.load();
+        if (ab || abG > 1e-4f || mo || monoG > 1e-4f)
+        {
+            float* W[2] = { buffer.getWritePointer (0), buffer.getWritePointer (1) };
+            const float k = 1.0f - std::exp (-1.0f / (0.015f * (float) sr));
+            const juce::SpinLock::ScopedTryLockType tl (refAudioLock);
+            const RefAudio* ra = tl.isLocked() && refAudio != nullptr && refAudio->buf.getNumSamples() > 4 ? refAudio.get() : nullptr;
+            const float g = juce::Decibels::decibelsToGain (abGainDb.load()); const int len = ra ? ra->buf.getNumSamples() : 0; const double step = ra ? ra->sr / sr : 1.0;
+            for (int i = 0; i < N; ++i)
+            {
+                abG += ((ab && ra ? 1.0f : 0.0f) - abG) * k; monoG += ((mo ? 1.0f : 0.0f) - monoG) * k;
+                float l = W[0][i], r = W[1][i];
+                if (ra && abG > 1e-4f)
+                {
+                    const juce::int64 i0 = (juce::int64) refPos; const float t = (float) (refPos - (double) i0);
+                    auto at = [&] (int c, juce::int64 j) { j %= len; if (j < 0) j += len; return ra->buf.getSample (c, (int) j); };
+                    auto herm = [&] (int c) { const float y0 = at (c, i0 - 1), y1 = at (c, i0), y2 = at (c, i0 + 1), y3 = at (c, i0 + 2);
+                                              const float c1 = 0.5f * (y2 - y0), c2 = y0 - 2.5f * y1 + 2 * y2 - 0.5f * y3, c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2); return ((c3 * t + c2) * t + c1) * t + y1; };
+                    l += (herm (0) * g - l) * abG; r += (herm (1) * g - r) * abG;
+                }
+                if (ra && ab) { refPos += step; if (refPos >= len) refPos -= len; }
+                if (monoG > 1e-4f) { const float mm = 0.5f * (l + r); l += (mm - l) * monoG; r += (mm - r) * monoG; }
+                W[0][i] = l; W[1][i] = r;
+            }
         }
     }
     // ASCOLTA FASCIA: sul master si sente solo quella zona (cambio con dissolvenza, mai uno scatto)
@@ -216,15 +248,93 @@ void Processor::timerCallback()
     evaluate();
     if (! radar()) return;
     scan.pump (ppq.load(), beatsPerBar.load(), playing.load(), bpm.load());
-    if (++anaTick % 20 == 0)
-    {   // una volta al secondo: loudness nel brano e nuovo referto
-        if (playing.load()) scan.addLoudness (lufsS.load(), songPeak.load());
-        rep = scan.analyse (juce::roundToInt (v ("ref")), v ("span") > 0.5f, corr.load());
+    if (playing.load())
+    {   // loudness della battuta (la momentanea guarda 400 ms indietro: si arretra di 200 ms)
+        const int bpb = juce::jmax (1, beatsPerBar.load()); const double q = ppq.load() - 0.2 * bpm.load() / 60.0;
+        scan.addBarLoud ((int) std::floor (q / bpb) + 1, lufsM.load());
     }
+    {   // A/B: il riferimento suona alla loudness del mix
+        const float mixL = hist.count() > 30 ? hist.integrated() : (lufsS.load() > -60 ? lufsS.load() : -14.0f);
+        float refL = -14; { const juce::SpinLock::ScopedLockType l (refAudioLock); if (refAudio) refL = refAudio->lufs; }
+        abGainDb = juce::jlimit (-30.0f, 24.0f, mixL - refL);
+    }
+    if (++anaTick % 20 == 0) rep = makeReport();   // una volta al secondo un nuovo referto
+}
+Report Processor::makeReport()
+{
+    Extras X; X.corr = corrSong.load(); X.lufsI = hist.integrated(); X.lra = hist.lra(); X.tp = tpSong.load(); X.punch = punchV.load(); X.punchN = punchN.load();
+    TrackRef tr; if (useTrack.load() && refState.load() == 2) { tr = trackCopy(); X.tr = &tr; }
+    return scan.analyse (juce::roundToInt (v ("ref")), v ("span") > 0.5f, X);
 }
 
-void Processor::getStateInformation (juce::MemoryBlock& d) { if (auto x = apvts.copyState().createXml()) copyXmlToBinary (*x, d); }
-void Processor::setStateInformation (const void* data, int size) { if (auto x = getXmlFromBinary (data, size)) { auto t = juce::ValueTree::fromXml (*x); if (t.isValid()) { apvts.replaceState (t); setV ("solo", 0); } } }
+// ------------------------------------------------------------------------------------------------ traccia di riferimento
+struct Processor::Loader : juce::Thread
+{
+    Processor& p; juce::File file;
+    Loader (Processor& pp, const juce::File& f) : juce::Thread ("MixRadar reference"), p (pp), file (f) {}
+    ~Loader() override { stopThread (6000); }
+    void fail (const char* why) { p.refErr = juce::String::fromUTF8 (why); p.refState = 3; }
+    void run() override
+    {
+        juce::AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (file));
+        if (rd == nullptr) { fail ("file non leggibile (usa WAV, AIFF, FLAC o MP3)"); return; }
+        const double fsr = rd->sampleRate; if (fsr < 8000) { fail ("file non leggibile"); return; }
+        const juce::int64 total = std::min<juce::int64> (rd->lengthInSamples, (juce::int64) (fsr * 600));
+        if (total < fsr * 5) { fail ("traccia troppo corta (servono almeno 5 secondi)"); return; }
+        const int keep = (int) std::min<juce::int64> (total, (juce::int64) (fsr * 300));   // per l'A/B bastano 5 minuti
+        auto sc = std::make_unique<Scan>(); sc->setRate (fsr);
+        KMeter k; k.prepare (fsr); auto h = std::make_unique<LoudHist>(); TruePeak tp; tp.prepare (16384); Punch pu; pu.prepare (fsr); float tpMax = 0;
+        auto ra = std::make_unique<RefAudio>(); ra->buf.setSize (2, keep); ra->sr = fsr;
+        juce::AudioBuffer<float> chunk (2, 16384);
+        for (juce::int64 pos = 0; pos < total; pos += 16384)
+        {
+            if (threadShouldExit()) return;
+            const int n = (int) std::min<juce::int64> (16384, total - pos);
+            chunk.clear(); rd->read (&chunk, 0, n, pos, true, true); if (rd->numChannels == 1) chunk.copyFrom (1, 0, chunk, 0, 0, n);
+            const float* L = chunk.getReadPointer (0); const float* R = chunk.getReadPointer (1);
+            for (int i = 0; i < n; ++i) { if (k.push (L[i], R[i])) { h->addM (k.lm); h->addS (k.ls); } pu.push (0.5f * (L[i] + R[i])); }
+            tpMax = juce::jmax (tpMax, tp.process (L, R, n));
+            sc->push (L, R, n); sc->pump (0, 4, false);
+            if (pos < keep) { const int c = (int) std::min<juce::int64> (n, keep - pos); ra->buf.copyFrom (0, (int) pos, chunk, 0, 0, c); ra->buf.copyFrom (1, (int) pos, chunk, 1, 0, c); }
+        }
+        if (sc->frames() < 40) { fail ("traccia muta"); return; }
+        TrackRef T; sc->profile (T); T.name = file.getFileNameWithoutExtension(); T.seconds = (float) (total / fsr);
+        T.lufsI = h->integrated(); T.lra = h->lra(); T.tp = juce::Decibels::gainToDecibels (tpMax + 1e-9f); T.plr = T.tp - T.lufsI; T.punch = pu.value(); T.ok = true;
+        ra->lufs = T.lufsI;
+        { const juce::ScopedLock l (p.trackLock); p.track = T; }
+        { const juce::SpinLock::ScopedLockType l (p.refAudioLock); p.refAudio.swap (ra); p.refPos = 0; }
+        p.refState = 2; p.useTrack = p.useTrackAfterLoad.exchange (true);
+    }
+};
+void Processor::loadReference (const juce::File& f)
+{
+    loader.reset(); abOn = false; refPath = f.getFullPathName(); refErr = {}; refState = 1;
+    loader = std::make_unique<Loader> (*this, f); loader->startThread();
+}
+void Processor::unloadReference()
+{
+    loader.reset(); abOn = false; useTrack = false; refState = 0; refPath = {};
+    { const juce::ScopedLock l (trackLock); track = {}; }
+    std::unique_ptr<RefAudio> old; { const juce::SpinLock::ScopedLockType l (refAudioLock); old.swap (refAudio); }
+}
+
+void Processor::getStateInformation (juce::MemoryBlock& d)
+{
+    auto st = apvts.copyState(); st.setProperty ("refPath", refPath, nullptr); st.setProperty ("useTrack", useTrack.load(), nullptr);
+    if (auto x = st.createXml()) copyXmlToBinary (*x, d);
+}
+void Processor::setStateInformation (const void* data, int size)
+{
+    if (auto x = getXmlFromBinary (data, size))
+    {
+        auto t = juce::ValueTree::fromXml (*x); if (! t.isValid()) return;
+        const juce::String rp = t.getProperty ("refPath").toString(); const bool ut = t.getProperty ("useTrack", false);
+        apvts.replaceState (t); setV ("solo", 0);
+        if (rp.isNotEmpty() && juce::File (rp).existsAsFile()) { if (rp != refPath || refState.load() != 2) { useTrackAfterLoad = ut; loadReference (juce::File (rp)); } else useTrack = ut; }
+    }
+}
+Processor::~Processor() { stopTimer(); loader.reset(); if (slot >= 0) { hub().s[slot].stamp = 0; hub().s[slot].owner = 0; } }
 juce::AudioProcessorEditor* Processor::createEditor() { return new Editor (*this); }
 }
 
