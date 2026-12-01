@@ -22,31 +22,34 @@ public:
     static constexpr int W = 1200, H = 780;
     juce::SharedResourcePointer<jlook::Resources> keepLook; neo::KeepFonts keepFonts;
     Processor& proc;
-    jlook::Scaler scaler { *this, "alchimia", W, H };
+    jlook::Scaler scaler { *this, "alchimista", W, H };
     jlook::SizeChip sizeChip { scaler };
-    int sel = 0, browserFor = -1, macroSel = 0, hoverMod = -1;
+    int sel = 0, browserFor = -1, browserCat = 0, hoverMod = -1, hoverCard = -1;
     bool showBrowser = false;
-    // zone cliccabili
-    juce::Rectangle<float> vialR[kSlots], parR[kSlots], lampR[kSlots], presetR, prevR, nextR, diceR, initR, inR, outR, mixR, macroR[kMacros], onR, slotMixR, sDiceR, changeR, removeR, dupR;
+    juce::Rectangle<float> cardR[kSlots], parR[kSlots], lampR[kSlots], presetR, prevR, nextR, diceR, initR, saveR, inR, outR, mixR,
+                           macroR[kMacros], macroNameR[kMacros], onR, sDiceR, changeR, removeR, dupR, slotMixR, chaosR, chaosRateR, padR, xSelR, ySelR, quickR[8], catR[kCats], closeR;
     struct KnobHit { juce::Rectangle<float> r; int param; }; std::vector<KnobHit> knobHits;
-    struct LinkHit { juce::Rectangle<float> r; int idx; }; std::vector<LinkHit> linkHits;
     struct ModHit { juce::Rectangle<float> r; int type; }; std::vector<ModHit> modHits;
-    // trascinamento
-    enum Drag { D_NONE, D_KNOB, D_SLOTMIX, D_MACRO, D_IN, D_OUT, D_MIX, D_VIAL } drag = D_NONE;
+    enum Drag { D_NONE, D_KNOB, D_SLOTMIX, D_CHAOS, D_MACRO, D_IN, D_OUT, D_MIX, D_CARD, D_PAD } drag = D_NONE;
     int dragParam = -1, dragFrom = -1, dropAt = -1; float dragStart = 0, dragY = 0, dragX = 0; bool dragMoved = false;
-    float phase = 0; float bub[kSlots][6] {};
+    float phase = 0; std::vector<juce::Point<float>> trail;
     juce::Image bg; float bgScale = 0;
 private:
     void timerCallback() override;
     void paintStatic (juce::Graphics&);
-    void paintVial (juce::Graphics&, int k);
-    void paintLab (juce::Graphics&);
+    void paintCard (juce::Graphics&, int k);
+    void paintFace (juce::Graphics&);
+    void paintPad (juce::Graphics&);
     void paintBrowser (juce::Graphics&);
-    void paintMacros (juce::Graphics&);
-    void knob (juce::Graphics&, juce::Rectangle<float> r, float v, const juce::String& label, const juce::String& val, juce::Colour c, bool linked, float base = -1);
+    void paintBottom (juce::Graphics&);
+    void knob (juce::Graphics&, juce::Rectangle<float> r, float v, const juce::String& label, const juce::String& val, juce::Colour c, bool linked, float chaosOff = 0);
     void presetMenu();
-    void slotMenu (int k);
+    void cardMenu (int k);
     void knobMenu (int param);
-    float* dragTarget = nullptr;
+    void axisMenu (bool x);
+    void linksMenu (int m);
+    void savePreset();
+    void setPad (juce::Point<float> p);
+    std::unique_ptr<juce::AlertWindow> askName;
 };
 }

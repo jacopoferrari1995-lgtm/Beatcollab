@@ -43,15 +43,22 @@ void Processor::rebuildEngine (int s)
 void Processor::setModule (int s, int type, bool resetParams)
 {
     slots[s].type = type;
-    if (resetParams) { const auto& d = mod (type); for (int i = 0; i < kP; ++i) slots[s].p[i] = i < (int) d.spec.size() && d.spec[(size_t) i].label ? jpre::specNorm (d.spec[(size_t) i], d.spec[(size_t) i].def) : 0.0f; slots[s].mix = d.defMix; slots[s].on = true; }
+    if (resetParams)
+    {
+        const auto& d = mod (type); for (int i = 0; i < kP; ++i) slots[s].p[i] = i < (int) d.spec.size() && d.spec[(size_t) i].label ? jpre::specNorm (d.spec[(size_t) i], d.spec[(size_t) i].def) : 0.0f;
+        slots[s].mix = d.defMix; slots[s].on = true; slots[s].chaos = 0; slots[s].chaosRate = 2;
+        // il pad XY parte dai primi due comandi continui
+        int a = -1, b = -1; for (int i : visibleParams (type)) { const auto& q = d.spec[(size_t) i]; if (q.fmt == jpre::F_ITEMS || q.fmt == jpre::F_BOOL) continue; if (a < 0) a = i; else if (b < 0) { b = i; break; } }
+        slots[s].xP = a; slots[s].yP = b >= 0 ? b : a;
+    }
     rebuildEngine (s); dirty = true;
 }
 void Processor::moveSlot (int from, int to)
 {
     if (from == to || from < 0 || to < 0 || from >= kSlots || to >= kSlots) return;
-    struct Copy { int type; bool on, par; float mix; float p[kP]; };
+    struct Copy { int type; bool on, par; float mix; float p[kP]; int xP, yP, cr; float ch; };
     std::vector<Copy> c (kSlots);
-    for (int k = 0; k < kSlots; ++k) { c[(size_t) k] = { slots[k].type.load(), slots[k].on.load(), slots[k].par.load(), slots[k].mix.load(), {} }; for (int i = 0; i < kP; ++i) c[(size_t) k].p[i] = slots[k].p[i].load(); }
+    for (int k = 0; k < kSlots; ++k) { c[(size_t) k] = { slots[k].type.load(), slots[k].on.load(), slots[k].par.load(), slots[k].mix.load(), {}, slots[k].xP.load(), slots[k].yP.load(), slots[k].chaosRate.load(), slots[k].chaos.load() }; for (int i = 0; i < kP; ++i) c[(size_t) k].p[i] = slots[k].p[i].load(); }
     std::vector<int> order (kSlots); for (int k = 0; k < kSlots; ++k) order[(size_t) k] = k;
     order.erase (order.begin() + from); order.insert (order.begin() + to, from);
     std::vector<std::unique_ptr<Fx>> e (kSlots); std::vector<int> et (kSlots);
@@ -59,7 +66,7 @@ void Processor::moveSlot (int from, int to)
     for (int k = 0; k < kSlots; ++k)
     {
         const auto& x = c[(size_t) order[(size_t) k]];
-        slots[k].type = x.type; slots[k].on = x.on; slots[k].par = x.par; slots[k].mix = x.mix; for (int i = 0; i < kP; ++i) slots[k].p[i] = x.p[i];
+        slots[k].type = x.type; slots[k].on = x.on; slots[k].par = x.par; slots[k].mix = x.mix; for (int i = 0; i < kP; ++i) slots[k].p[i] = x.p[i]; slots[k].xP = x.xP; slots[k].yP = x.yP; slots[k].chaosRate = x.cr; slots[k].chaos = x.ch;
         const juce::SpinLock::ScopedLockType l (engLock[k]); eng[k] = std::move (e[(size_t) order[(size_t) k]]); engType[k] = et[(size_t) order[(size_t) k]]; vInit[k] = false;
     }
     slots[0].par = false;
@@ -71,7 +78,7 @@ void Processor::duplicateSlot (int s)
 {
     int to = -1; for (int k = s + 1; k < kSlots; ++k) if (slots[k].type.load() == 0) { to = k; break; }
     if (to < 0) return;
-    setModule (to, slots[s].type.load(), false); slots[to].on = slots[s].on.load(); slots[to].mix = slots[s].mix.load(); for (int i = 0; i < kP; ++i) slots[to].p[i] = slots[s].p[i].load();
+    setModule (to, slots[s].type.load(), false); slots[to].on = slots[s].on.load(); slots[to].mix = slots[s].mix.load(); for (int i = 0; i < kP; ++i) slots[to].p[i] = slots[s].p[i].load(); slots[to].xP = slots[s].xP.load(); slots[to].yP = slots[s].yP.load(); slots[to].chaos = slots[s].chaos.load(); slots[to].chaosRate = slots[s].chaosRate.load();
     moveSlot (to, s + 1);
 }
 void Processor::initChain()
@@ -227,6 +234,24 @@ void Processor::processChain (float* l, float* r, int n, const jmx::Ctx& ctx)
             float mixT = slots[j].mix.load();
             for (int m = 0; m < kMacros; ++m) for (int q = 0; q < macroCopy[m].n; ++q) { const auto& Lk = macroCopy[m].l[q]; if (Lk.slot != j) continue; const float v = Lk.from + (Lk.to - Lk.from) * mv[m]; if (Lk.param < 0) mixT = v; else if (Lk.param < kP) tv[Lk.param] = v; }
             const auto& spec = mod (et).spec;
+            {   // CAOS: ogni passo a tempo i comandi continui si spostano a caso intorno al loro valore
+                const float chs = slots[j].chaos.load();
+                if (chs > 0.001f)
+                {
+                    static const double cr[] = { 0.25, 0.5, 1, 2, 4 };
+                    const double st = std::floor ((ctx.playing ? ctx.ppq : intBeat) / cr[juce::jlimit (0, 4, slots[j].chaosRate.load())]);
+                    if (st != chStep[j]) { chStep[j] = st; for (int i = 0; i < kP; ++i) chT[j][i] = chRnd.nextFloat() * 2 - 1; }
+                    for (int i = 0; i < kP; ++i)
+                    {
+                        const auto& q = spec[(size_t) i]; chaosOff[j][i] = 0;
+                        if (! q.label || q.fmt == jpre::F_ITEMS || q.fmt == jpre::F_BOOL) continue;
+                        const juce::String lb (q.label); if (lb == "OUTPUT" || lb == "AUTO GAIN" || lb == "CEILING" || lb == "FRENO" || lb == "INPUT") continue;
+                        float o = chs * 0.35f * chT[j][i]; if (lb == "FEEDBACK" && o > 0) o *= 0.3f;
+                        const float nv = juce::jlimit (0.0f, 1.0f, tv[i] + o); chaosOff[j][i] = nv - tv[i]; tv[i] = nv;
+                    }
+                }
+                else for (int i = 0; i < kP; ++i) chaosOff[j][i] = 0;
+            }
             if (! vInit[j] || lastType[j] != et) { for (int i = 0; i < kP; ++i) vS[j][i] = tv[i]; vInit[j] = true; if (lastType[j] != et) { act[j] = 0; mixS[j] = mixT; } lastType[j] = et; }
             const int Lk = e->latency (vS[j]); latS[j] = Lk;
             for (int i = 0; i < n; ++i) { float x = a[i], y = b[i]; dryD[j].run (x, y, Lk); wkL[(size_t) i] = x; wkR[(size_t) i] = y; }
@@ -263,7 +288,7 @@ void Processor::processChain (float* l, float* r, int n, const jmx::Ctx& ctx)
         if (group && branches > 0) { const float gN = 1.0f / branches; for (int i = 0; i < n; ++i) { l[i] = accL[(size_t) i] * gN; r[i] = accR[(size_t) i] * gN; } }
         total += gmax; k = g1;
     }
-    vPh += (unsigned) n;
+    vPh += (unsigned) n; intBeat += n / sr * ctx.bpm / 60.0;
     totalLat = total;
     // mix globale (pulito ritardato come la catena) e uscita
     float eOut = 0;
@@ -283,29 +308,23 @@ void Processor::timerCallback()
 }
 
 // ------------------------------------------------------------------------------------------------ stato
-void Processor::getStateInformation (juce::MemoryBlock& d)
+juce::ValueTree Processor::chainTree()
 {
-    auto st = apvts.copyState(); st.removeChild (st.getChildWithName ("CHAIN"), nullptr); st.removeChild (st.getChildWithName ("MACROS"), nullptr);
     juce::ValueTree ch ("CHAIN"); ch.setProperty ("preset", presetName, nullptr); ch.setProperty ("pi", presetIndex, nullptr);
     for (int k = 0; k < kSlots; ++k)
     {
         juce::ValueTree s ("S"); s.setProperty ("id", mod (slots[k].type.load()).id, nullptr); s.setProperty ("on", slots[k].on.load(), nullptr); s.setProperty ("par", slots[k].par.load(), nullptr); s.setProperty ("mix", slots[k].mix.load(), nullptr);
+        s.setProperty ("x", slots[k].xP.load(), nullptr); s.setProperty ("y", slots[k].yP.load(), nullptr); s.setProperty ("ch", slots[k].chaos.load(), nullptr); s.setProperty ("cr", slots[k].chaosRate.load(), nullptr);
         juce::String pp; for (int i = 0; i < kP; ++i) pp << juce::String (slots[k].p[i].load(), 5) << " "; s.setProperty ("p", pp.trim(), nullptr);
         ch.appendChild (s, nullptr);
     }
-    st.appendChild (ch, nullptr);
     juce::ValueTree ms ("MACROS");
     { const juce::SpinLock::ScopedLockType l (macroLock);
       for (int m = 0; m < kMacros; ++m) { juce::ValueTree x ("M"); x.setProperty ("name", macros[m].name, nullptr); for (int i = 0; i < macros[m].n; ++i) { juce::ValueTree k ("L"); k.setProperty ("s", macros[m].links[i].slot, nullptr); k.setProperty ("p", macros[m].links[i].param, nullptr); k.setProperty ("f", macros[m].links[i].from, nullptr); k.setProperty ("t", macros[m].links[i].to, nullptr); x.appendChild (k, nullptr); } ms.appendChild (x, nullptr); } }
-    st.appendChild (ms, nullptr);
-    if (auto x = st.createXml()) copyXmlToBinary (*x, d);
+    juce::ValueTree all ("ALCH"); all.appendChild (ch, nullptr); all.appendChild (ms, nullptr); return all;
 }
-void Processor::setStateInformation (const void* data, int size)
+void Processor::applyChainTree (const juce::ValueTree& ch, const juce::ValueTree& ms)
 {
-    auto x = getXmlFromBinary (data, size); if (! x) return;
-    auto t = juce::ValueTree::fromXml (*x); if (! t.isValid()) return;
-    auto ch = t.getChildWithName ("CHAIN"), ms = t.getChildWithName ("MACROS");
-    apvts.replaceState (t);
     if (ch.isValid())
     {
         initChain();
@@ -313,6 +332,8 @@ void Processor::setStateInformation (const void* data, int size)
         {
             auto s = ch.getChild (k); const int ty = juce::jmax (0, findMod (s.getProperty ("id").toString()));
             setModule (k, ty, true); slots[k].on = (bool) s.getProperty ("on", true); slots[k].par = (bool) s.getProperty ("par", false); slots[k].mix = (float) s.getProperty ("mix", 1.0);
+            if (s.hasProperty ("x")) { slots[k].xP = (int) s.getProperty ("x"); slots[k].yP = (int) s.getProperty ("y"); }
+            slots[k].chaos = (float) s.getProperty ("ch", 0.0); slots[k].chaosRate = (int) s.getProperty ("cr", 2);
             auto pp = juce::StringArray::fromTokens (s.getProperty ("p").toString(), " ", ""); for (int i = 0; i < kP && i < pp.size(); ++i) slots[k].p[i] = pp[i].getFloatValue();
         }
         presetName = ch.getProperty ("preset", "INIT").toString(); presetIndex = ch.getProperty ("pi", -1);
@@ -327,6 +348,45 @@ void Processor::setStateInformation (const void* data, int size)
         }
     }
     dirty = true;
+}
+void Processor::getStateInformation (juce::MemoryBlock& d)
+{
+    auto st = apvts.copyState(); st.removeChild (st.getChildWithName ("CHAIN"), nullptr); st.removeChild (st.getChildWithName ("MACROS"), nullptr);
+    auto all = chainTree(); auto ch = all.getChildWithName ("CHAIN").createCopy(), ms = all.getChildWithName ("MACROS").createCopy();
+    st.appendChild (ch, nullptr); st.appendChild (ms, nullptr);
+    if (auto x = st.createXml()) copyXmlToBinary (*x, d);
+}
+void Processor::setStateInformation (const void* data, int size)
+{
+    auto x = getXmlFromBinary (data, size); if (! x) return;
+    auto t = juce::ValueTree::fromXml (*x); if (! t.isValid()) return;
+    auto ch = t.getChildWithName ("CHAIN").createCopy(), ms = t.getChildWithName ("MACROS").createCopy();
+    apvts.replaceState (t);
+    applyChainTree (ch, ms);
+}
+// ------------------------------------------------------------------------------------------------ preset dell'utente e catene rapide
+juce::File Processor::userDir() { return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot Alchimista").getChildFile ("Preset"); }
+juce::Array<juce::File> Processor::userPresets() const { auto a = userDir().findChildFiles (juce::File::findFiles, false, "*.alch"); a.sort(); return a; }
+bool Processor::saveUserPreset (const juce::String& name)
+{
+    const auto nm = juce::File::createLegalFileName (name.trim()); if (nm.isEmpty()) return false;
+    userDir().createDirectory(); presetName = name.trim().toUpperCase(); presetIndex = -1;
+    auto all = chainTree(); if (auto x = all.createXml()) return x->writeTo (userDir().getChildFile (nm + ".alch"));
+    return false;
+}
+void Processor::loadUserPreset (const juce::File& f)
+{
+    if (auto x = juce::XmlDocument::parse (f)) { auto t = juce::ValueTree::fromXml (*x); applyChainTree (t.getChildWithName ("CHAIN"), t.getChildWithName ("MACROS")); presetName = f.getFileNameWithoutExtension().toUpperCase(); presetIndex = -1; }
+}
+const std::vector<int>& Processor::quickChains()
+{
+    static std::vector<int> q = []
+    {
+        std::vector<int> v; const char* names[] = { "VOCE TRAP LUCIDA", "808 CHE MORDE", "BATTERIA SPACCA", "LO-FI CHILL", "LOOP MEZZA VELOCITA'", "CATTEDRALE", "GLITCH CASUALE", "BUILD UP" };
+        for (auto* n : names) for (int i = 0; i < (int) presets().size(); ++i) if (juce::String::fromUTF8 (presets()[(size_t) i].name) == juce::String::fromUTF8 (n)) { v.push_back (i); break; }
+        return v;
+    }();
+    return q;
 }
 Processor::~Processor() { stopTimer(); }
 juce::AudioProcessorEditor* Processor::createEditor() { return new Editor (*this); }

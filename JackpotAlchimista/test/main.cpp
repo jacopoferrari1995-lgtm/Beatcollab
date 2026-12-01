@@ -65,6 +65,11 @@ int main (int argc, char** argv)
     std::printf ("preset da guardare: %d\n", badP);
     // dado, parallelo, spostamento, stato
     for (int i = 0; i < 20; ++i) { p.randomChain(); bool bad = false; const float l = runFor (p, ph, sr, B, 1.0, bad); if (bad || l - ref > 12) std::printf ("?? dado %d: %+.1f %s\n", i, l - ref, bad ? "NaN" : ""); }
+    {   // CAOS al massimo su ogni elemento di un preset: niente esplosioni
+        p.loadPreset (1); for (int k = 0; k < kSlots; ++k) p.slots[k].chaos = 1.0f; bool bad = false; const float l = runFor (p, ph, sr, B, 3.0, bad); std::printf ("caos 100%%: %+.1f dB %s\n", l - ref, bad ? "NaN" : "");
+        std::printf ("preset utente: %d\n", (int) p.saveUserPreset ("prova test")); p.initChain(); auto f = Processor::userDir().getChildFile ("prova test.alch"); p.loadUserPreset (f); std::printf ("ricaricato: %s, primo %s, caos %.1f\n", p.presetName.toRawUTF8(), mod (p.slots[0].type.load()).name.toRawUTF8(), p.slots[0].chaos.load()); f.deleteFile();
+        std::printf ("catene rapide: %d\n", (int) Processor::quickChains().size());
+    }
     p.loadPreset (5); p.moveSlot (0, 2); { juce::MemoryBlock mb; p.getStateInformation (mb); Processor q; q.setStateInformation (mb.getData(), (int) mb.getSize()); std::printf ("stato: %s -> %s, primo %s, legami m1 %d\n", p.presetName.toRawUTF8(), q.presetName.toRawUTF8(), mod (q.slots[0].type.load()).name.toRawUTF8(), q.macros[0].n); }
     {   // INIT: uscita identica all'ingresso
         p.initChain(); juce::AudioBuffer<float> b (2, B), c (2, B); juce::MidiBuffer m; fill (b, 0, sr); c.makeCopyOf (b); p.processBlock (b, m); p.processBlock (b, m); fill (b, 0, sr); c.makeCopyOf (b); p.processBlock (b, m);
@@ -74,7 +79,7 @@ int main (int argc, char** argv)
     {
         p.loadPreset (juce::jmax (0, std::atoi (argv[2] ? argv[2] : "1"))); bool bad = false; runFor (p, ph, sr, B, 1.0, bad);
         Editor ed (p); ed.setSize (Editor::W, Editor::H); ed.sel = 1; p.scopeSlot = 1; runFor (p, ph, sr, B, 0.3, bad);
-        if (std::getenv ("JBROWSER")) { ed.showBrowser = true; ed.browserFor = 3; }
+        if (std::getenv ("JBROWSER")) { ed.showBrowser = true; ed.browserFor = 3; ed.browserCat = 2; } p.slots[1].chaos = 0.5f; runFor (p, ph, sr, B, 0.5, bad);
         auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
         juce::File f (argv[1]); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
     }

@@ -28,7 +28,7 @@ public:
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    const juce::String getName() const override { return "Jackpot Alchimia"; }
+    const juce::String getName() const override { return "Jackpot Alchimista"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 8; }
@@ -44,7 +44,8 @@ public:
     float pv (const char* id) const { return apvts.getRawParameterValue (id)->load(); }
 
     // ---- catena (le modifiche arrivano dal thread dei messaggi)
-    struct Slot { std::atomic<int> type { 0 }; std::atomic<bool> on { true }, par { false }; std::atomic<float> mix { 1 }; std::atomic<float> p[kP]; };
+    struct Slot { std::atomic<int> type { 0 }; std::atomic<bool> on { true }, par { false }; std::atomic<float> mix { 1 }; std::atomic<float> p[kP]; std::atomic<int> xP { -1 }, yP { -1 }, chaosRate { 2 }; std::atomic<float> chaos { 0 }; };
+    float chaosOff[kSlots][kP] {};   // per la grafica: quanto il CAOS sta spostando ogni comando
     Slot slots[kSlots];
     void setModule (int s, int type, bool resetParams = true);
     void setParam (int s, int i, float v01) { slots[s].p[i] = juce::jlimit (0.0f, 1.0f, v01); dirty = true; }
@@ -54,6 +55,14 @@ public:
     void randomizeSlot (int s);
     void randomChain();
     void loadPreset (int i);
+    // preset dell'utente: file .alch in ~/Music/Jackpot Alchimista/Preset
+    static juce::File userDir();
+    juce::Array<juce::File> userPresets() const;
+    bool saveUserPreset (const juce::String& name);
+    void loadUserPreset (const juce::File&);
+    juce::ValueTree chainTree();
+    void applyChainTree (const juce::ValueTree& ch, const juce::ValueTree& ms);
+    static const std::vector<int>& quickChains();
     void initChain();
     float effective (int s, int i) const;   // valore con le macro applicate (per la grafica)
     // ---- macro
@@ -79,7 +88,7 @@ private:
     Dly dryD[kSlots], padD[kSlots], globD;
     std::vector<float> gInL, gInR, accL, accR, wkL, wkR, dL, dR, glL, glR, monoR;
     float act[kSlots] {}, mixS[kSlots] {}, vS[kSlots][kP] {}; bool vInit[kSlots] {}; int lastType[kSlots] {};
-    float gIn = 1, gOut = 1, gMix = 1; unsigned vPh = 0;
+    float gIn = 1, gOut = 1, gMix = 1; unsigned vPh = 0; double intBeat = 0; double chStep[kSlots] {}; float chT[kSlots][kP] {}; juce::Random chRnd { 77 };
     int latS[kSlots] {}; std::atomic<int> totalLat { 0 };
     LinkSet macroCopy[kMacros];
     void processChain (float* l, float* r, int n, const jmx::Ctx& ctx);
