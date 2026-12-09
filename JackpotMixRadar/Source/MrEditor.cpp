@@ -46,6 +46,7 @@ void Editor::resized()
     for (int f = 0; f < NF; ++f) fasciaR[f] = { 40.0f + f * 106, 416, 100, 170 };
     chartR = { 70, 112, 696, 236 };
     sizeChip.setBounds (W - 76, H - 18, 58, 15);
+    lv.layout ({ 796, 76, 360, 636 });
     bg = {};
     jlook::scaleChildren (*this, s);
 }
@@ -261,8 +262,12 @@ void Editor::paintMaster (juce::Graphics& g)
             g.setFont (f (8.5f)); g.setColour (K::sub); g.drawText (info, juce::Rectangle<float> (300, 614, 470, 12), juce::Justification::centredRight);
         }
     }
-    // ---------------- consigli
-    advHits.clear();
+    // ---------------- consigli (ADESSO) o report (tutto quello che il radar ha visto)
+    advHits.clear(); showR = {};
+    lv.tabs (g, proc.log, K::red);
+    if (lv.tab == 1)
+        lv.paintReport (g, proc.log, { 810, 104, 334, 604 }, [] (const radarlog::Item& i) { return i.sevMax > 2 ? K::red : i.sevMax > 1.3f ? K::amber : (i.group >= 0 ? fasciaCol (i.group) : K::cyan); });
+    else {
     float yy = 104;
     g.setFont (f (10.5f, 1)); g.setColour (K::ink);
     const juce::String sum = R.ready ? R.summary : U ("Il radar ascolta il master: equilibrio per fasce, risonanze, stereo e mono, punch dei bassi, dinamica e loudness rispetto al genere o a una tua traccia di riferimento.");
@@ -290,12 +295,15 @@ void Editor::paintMaster (juce::Graphics& g)
         advHits.push_back ({ card, juce::Rectangle<float> (card.getRight() - 64, yy, 64, 18), a.key(), a.fascia, a.hz });
         yy += h; ++shown;
     }
+    for (auto& i : proc.log.items)
+        if (proc.log.fading (i) && proc.dismissed.count (i.key) == 0 && yy + 26 <= 690)
+            yy += radarlog::View::fadingCard (g, i, 810, yy, 334, i.group >= 0 ? fasciaCol (i.group) : K::cyan);
     juce::String foot;
     const int notShown = (int) R.advice.size() - shown - (showHidden ? 0 : hidden);
     if (notShown > 0) foot << "+ " << notShown << U (" consigli minori   ");
-    showR = {};
     if (hidden > 0) { foot << hidden << U (" segnati fatti  -  ") << (showHidden ? U ("nascondi") : U ("mostra")); showR = { 814, 692, 326, 14 }; }
     if (foot.isNotEmpty()) { g.setFont (f (9.0f)); g.setColour (K::faint); g.drawText (foot, juce::Rectangle<float> (814, 692, 326, 14), juce::Justification::centredLeft); }
+    }
     // ---------------- master: misure
     auto meter = [&] (float x, const juce::String& lab, const juce::String& val, juce::Colour c, const juce::String& note)
     {
@@ -450,6 +458,12 @@ void Editor::mouseDown (const juce::MouseEvent& e)
         for (int i = 0; i < 2; ++i) if (viewR[i].contains (p)) { view = i; bg = {}; repaint(); return; }
         if (view == 0)
         {
+            for (int t = 0; t < 2; ++t) if (lv.tabR[t].contains (p)) { lv.tab = t; repaint(); return; }
+            if (lv.tab == 1)
+            {
+                if (lv.copyR.contains (p)) { juce::SystemClipboard::copyTextToClipboard (proc.reportText()); lv.toast = U ("Copiato: incollalo dove vuoi."); lv.toastAt = juce::Time::getMillisecondCounter(); repaint(); return; }
+                if (lv.saveR.contains (p)) { const auto fl = proc.log.save ("Jackpot Mix Radar", "Mix Radar", proc.reportText()); lv.toast = U ("Salvato in Musica/Jackpot Mix Radar/Report: ") + fl.getFileName(); lv.toastAt = juce::Time::getMillisecondCounter(); repaint(); return; }
+            }
             for (int r = 0; r < kRefs; ++r) if (refR[r].contains (p)) { proc.setV ("ref", (float) r); proc.useTrack = false; repaint(); return; }
             const int rs = proc.refState.load();
             if (trackR.contains (p)) { if (rs == 2) proc.useTrack = true; else if (rs != 1) chooseReference(); repaint(); return; }
@@ -488,6 +502,7 @@ void Editor::mouseMove (const juce::MouseEvent& e)
         for (auto& r : refR) hand |= r.contains (p); for (auto& r : spanR) hand |= r.contains (p); for (auto& r : fasciaR) hand |= r.contains (p);
         hand |= chartR.contains (p) || trackR.contains (p) || loadR.contains (p) || abR.contains (p) || monoR.contains (p) || showR.contains (p);
         for (auto& a : advHits) hand |= a.card.contains (p);
+        hand |= lv.tabR[0].contains (p) || lv.tabR[1].contains (p) || (lv.tab == 1 && (lv.copyR.contains (p) || lv.saveR.contains (p)));
         int hb = -1; const auto& R = proc.rep;
         if (timeR.expanded (0, 4).contains (p) && R.barLoud.size() >= 2)
         { int b0 = R.barLoud.front().first, b1 = R.barLoud.back().first; if (b1 - b0 + 1 > 256) b0 = b1 - 255; hb = b0 + (int) ((p.x - timeR.getX()) / timeR.getWidth() * (b1 - b0 + 1)); }
@@ -510,6 +525,7 @@ void Editor::filesDropped (const juce::StringArray& files, int, int)
     for (auto& x : files) if (isAudio (x)) { proc.loadReference (juce::File (x)); view = 0; bg = {}; break; }
     repaint();
 }
+void Editor::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) { if (proc.radar() && view == 0 && lv.wheel (e.position / scaler.s, w.deltaY)) repaint(); }
 void Editor::timerCallback()
 {
     if (bgTheme != skin::cur() && bgTheme >= 0) { skin::apply(); bg = {}; }

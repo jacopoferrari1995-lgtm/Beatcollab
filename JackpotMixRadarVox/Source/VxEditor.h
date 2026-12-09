@@ -3,6 +3,7 @@
 #include "Skin.h"
 #include "JackpotScale.h"
 #include "Neo.h"
+#include "RadarLogView.h"
 
 namespace vx
 {
@@ -16,6 +17,8 @@ public:
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    radarlog::View lv;
     void parentHierarchyChanged() override { jlook::preferFastRenderer (*this); }
     static constexpr int W = 1180, H = 860;
     juce::SharedResourcePointer<jlook::Resources> keepLook; neo::KeepFonts keepFonts;

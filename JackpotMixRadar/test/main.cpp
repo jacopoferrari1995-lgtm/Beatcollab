@@ -76,15 +76,28 @@ static void masterTest (int variant)
     {
         rad.rep = variant == 1 ? rad.makeReport() : R; if (variant == 1) { rad.dismissed.insert ("Risonanza a 3.2 kHz"); rad.monoOn = true; } if (! std::getenv ("JSOLO")) rad.setV ("solo", 0);
         if (auto* t = std::getenv ("JTHEME")) skin::cur() = std::atoi (t);
-        Editor ed (rad); ed.setSize (Editor::W, Editor::H); auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
+        Editor ed (rad); ed.setSize (Editor::W, Editor::H); if (std::getenv ("JTAB")) ed.lv.tab = 1; auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
         juce::File fo (juce::String (sn) + juce::String (variant) + ".png"); fo.deleteFile(); juce::FileOutputStream os (fo); juce::PNGImageFormat().writeImageToStream (img, os);
     }
+    rad.setPlayHead (nullptr);
+}
+static void fileTest (const char* path)
+{
+    juce::AudioFormatManager fm; fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (juce::File (path))); if (! rd) { std::printf ("non leggo %s\n", path); return; }
+    const double sr = rd->sampleRate; const int B = 512; Processor rad; rad.setV ("mode", 1); rad.setV ("ref", R_TRAP); rad.setV ("span", 1); PH ph; rad.setPlayHead (&ph); rad.prepareToPlay (sr, B);
+    juce::AudioBuffer<float> b (2, B); juce::MidiBuffer m;
+    for (juce::int64 k = 0; k + B <= rd->lengthInSamples; k += B) { rd->read (&b, 0, B, k, true, true); ph.ppq = k / sr * 140 / 60; rad.processBlock (b, m); if ((k / B) % 5 == 0) rad.timerCallbackForTest(); }
+    rad.rep = rad.makeReport();
+    std::printf ("\n##### %s\n%s\n", path, rad.reportText().toRawUTF8());
+    if (auto* sn = std::getenv ("JSNAP")) { Editor ed (rad); ed.setSize (Editor::W, Editor::H); if (std::getenv ("JTAB")) ed.lv.tab = 1; auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f); juce::File fo (juce::String (sn) + "file.png"); fo.deleteFile(); juce::FileOutputStream os (fo); juce::PNGImageFormat().writeImageToStream (img, os); }
     rad.setPlayHead (nullptr);
 }
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gi;
     if (argc > 1 && juce::String (argv[1]) == "master") { masterTest (0); masterTest (1); return 0; }
+    if (argc > 2 && juce::String (argv[1]) == "file") { for (int i = 2; i < argc; ++i) fileTest (argv[i]); return 0; }
     const double sr = 48000; const int B = 512;
     Processor kick, bass, voice, mel, rad;
     kick.setV ("role", KICK); bass.setV ("role", BASS); voice.setV ("role", VOICE); mel.setV ("role", MELODY); rad.setV ("mode", 1);

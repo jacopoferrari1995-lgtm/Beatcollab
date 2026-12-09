@@ -1,5 +1,6 @@
 #pragma once
 #include "VxAnalysis.h"
+#include "RadarLog.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <set>
 
@@ -34,9 +35,11 @@ public:
     void setV (const char* id, float real) { if (auto* p = apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (real)); }
     int soloNow() const { return juce::roundToInt (v ("solo")); }
 
-    Analyzer ana; Report rep; std::set<juce::String> dismissed;
+    Analyzer ana; Report rep; std::set<juce::String> dismissed; radarlog::Log log;
     std::atomic<float> lvlNow { -120 }, pkNow { -120 }, soloHz { 0 }; std::atomic<bool> playing { false }; std::atomic<int> barNow { 0 };
-    void clearAll() { ana.requestReset(); rep = {}; dismissed.clear(); }
+    void clearAll() { ana.requestReset(); rep = {}; dismissed.clear(); log.clear(); }
+    void logReport() { if (rep.ready) log.merge (rep.advice, rep.seconds, playing.load() ? barNow.load() : 0, [] (const Advice& a) { return a.zone; }); }
+    juce::String reportText() const;
     Report makeReport() { ana.pump(); return ana.analyse (juce::roundToInt (v ("style")), juce::roundToInt (v ("key"))); }
     void timerCallbackForTest() { timerCallback(); }
 private:

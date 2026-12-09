@@ -1,6 +1,7 @@
 #pragma once
 #include "MrHub.h"
 #include "MrMaster.h"
+#include "RadarLog.h"
 #include <map>
 #include <set>
 
@@ -48,7 +49,8 @@ public:
     std::atomic<float> mBands[NB], lufsM { -70 }, lufsS { -70 }, mPeak { -120 }, corr { 1 }, lowMid { 0 };
     std::atomic<double> ppq { 0 }, bpm { 120 }; std::atomic<int> beatsPerBar { 4 }; std::atomic<bool> playing { false };
     juce::CriticalSection issueLock; std::map<juce::String, Issue> issues; std::map<int, int> barFlags; int lastBar = 0;
-    void clearIssues() { { const juce::ScopedLock l (issueLock); issues.clear(); barFlags.clear(); } scan.requestReset(); songPeak = -120; rep = {}; hist.clear(); tpSong = -120; punchReset = true; dismissed.clear(); refPos = 0; }
+    void clearIssues() { { const juce::ScopedLock l (issueLock); issues.clear(); barFlags.clear(); } scan.requestReset(); songPeak = -120; rep = {}; hist.clear(); tpSong = -120; punchReset = true; dismissed.clear(); refPos = 0; log.clear(); }
+    radarlog::Log log; juce::String reportText() const;
     // analisi del master (anche senza sensori)
     Scan scan; Report rep; std::atomic<float> songPeak { -120 }; int anaTick = 0;
     LoudHist hist; std::atomic<float> tpSong { -120 }, tpNow { -120 }, punchV { 0 }; std::atomic<int> punchN { 0 }; std::atomic<float> corrSong { 1 };

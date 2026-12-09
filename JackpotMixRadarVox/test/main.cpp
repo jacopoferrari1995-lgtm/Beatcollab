@@ -1,3 +1,4 @@
+#include <juce_audio_formats/juce_audio_formats.h>
 #include "../Source/VxProcessor.h"
 #include "../Source/VxEditor.h"
 using namespace vx;
@@ -55,11 +56,12 @@ static void run (int variant)
     for (auto& x : R.res) std::printf ("risonanza %.0f Hz +%.1f\n", x.first, x.second);
     std::printf ("range %.1f crest %.1f comp %.2f (%d) respiri %.1f frasi %.1f | sib %.1f a %.0f Hz, plosive %d, clip %d, fondo %.0f snr %.0f side %.1f\n", R.range, R.crest, R.comp, R.compState, R.breath, R.phraseStd, R.sib, R.sibHz, R.plosives, R.clips, R.noise, R.snr, R.side);
     std::printf ("intonata %.0f%% %.0f-%.0f Hz cantato %d tight %.2f note %d fuori %d (%.0f cent) tonalita' %s conf %.2f fuori scala %d accordatura %.0f\n", R.voiced * 100, R.f0lo, R.f0hi, (int) R.sung, R.tight, R.notes, R.offNotes, R.offCents, R.key >= 0 ? keyName (R.key).toRawUTF8() : "-", R.keyConf, R.outScale, R.tuneOff);
+    std::printf ("REPORT:\n%s\n", pr.reportText().toRawUTF8());
     std::printf ("tempo: sillabe %d, %.1f ms (media %+.1f), a griglia %.0f%%\n%s\n", R.onsets, R.tAbs, R.tMean, R.tTight * 100, R.summary.toRawUTF8());
     for (auto& a : R.advice) std::printf (" [%.1f] %s\n      %s\n      -> %s\n", a.sev, a.title.toRawUTF8(), a.text.toRawUTF8(), a.fix.toRawUTF8());
     if (auto* sn = std::getenv ("JSNAP"))
     {
-        pr.rep = R; Editor ed (pr); ed.setSize (Editor::W, Editor::H); auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
+        pr.rep = R; Editor ed (pr); ed.setSize (Editor::W, Editor::H); if (std::getenv ("JTAB")) ed.lv.tab = 1; auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
         juce::File fo (juce::String (sn) + juce::String (variant) + ".png"); fo.deleteFile(); juce::FileOutputStream os (fo); juce::PNGImageFormat().writeImageToStream (img, os);
     }
     {   // passa intatto
@@ -68,9 +70,22 @@ static void run (int variant)
     }
     pr.setPlayHead (nullptr);
 }
-int main()
+static void runFile (const char* path)
+{
+    juce::AudioFormatManager fm; fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (juce::File (path))); if (! rd) { std::printf ("non leggo %s\n", path); return; }
+    const double sr = rd->sampleRate; const int B = 512; Processor pr; pr.setV ("style", S_RAP); PH ph; ph.bpm = 120; pr.setPlayHead (&ph); pr.prepareToPlay (sr, B);
+    juce::AudioBuffer<float> b (2, B); juce::MidiBuffer m; const juce::int64 n = rd->lengthInSamples;
+    for (juce::int64 k = 0; k + B <= n; k += B) { rd->read (&b, 0, B, k, true, true); ph.ppq = k / sr * ph.bpm / 60; pr.processBlock (b, m); if ((k / B) % 8 == 0) pr.timerCallbackForTest(); }
+    pr.rep = pr.makeReport(); pr.logReport();
+    std::printf ("\n##### %s\n%s\n", path, pr.reportText().toRawUTF8());
+    if (auto* sn = std::getenv ("JSNAP")) { Editor ed (pr); ed.setSize (Editor::W, Editor::H); if (std::getenv ("JTAB")) ed.lv.tab = 1; auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f); juce::File fo (juce::String (sn) + "file.png"); fo.deleteFile(); juce::FileOutputStream os (fo); juce::PNGImageFormat().writeImageToStream (img, os); }
+    pr.setPlayHead (nullptr);
+}
+int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gi;
+    if (argc > 1) { for (int i = 1; i < argc; ++i) runFile (argv[i]); return 0; }
     run (0); run (1);
     return 0;
 }

@@ -22,18 +22,19 @@ inline const char* refName (int r) { static const char* n[kRefs] = { "TRAP", "DR
 // energia per ottava di ogni fascia rispetto ai medi (dB): medie indicative di mix commerciali del genere
 inline const float* refCurve (int r)
 {
+    // ricalibrate (dic 2026) su mix rap commerciali misurati: presenza e aria erano troppo alte
     static const float c[kRefs][NF] = {
-        { 6.0f, 5.0f, 1.0f, 0, -2.0f, -4.5f, -8.0f },   // trap
-        { 7.0f, 4.0f, 0.5f, 0, -1.5f, -4.0f, -7.5f },   // drill
-        { 2.5f, 5.0f, 2.0f, 0, -2.5f, -6.0f, -10.0f },  // boom bap
-        { 4.0f, 4.0f, 1.0f, 0, -1.5f, -4.0f, -7.5f },   // r&b
-        { 2.5f, 3.5f, 1.0f, 0, -1.0f, -3.5f, -7.0f },   // pop
-        { 2.0f, 4.5f, 2.5f, 0, -3.5f, -8.0f, -13.0f },  // lo-fi
-        { 0.0f, 3.0f, 1.5f, 0, 0.0f, -3.0f, -7.0f },    // rock
-        { 5.0f, 4.5f, 0.5f, 0, -1.5f, -3.5f, -6.5f } }; // elettronica
+        { 5.5f, 4.5f, 1.0f, 0, -4.5f, -4.5f, -10.5f },  // trap
+        { 6.5f, 4.0f, 0.5f, 0, -4.0f, -4.0f, -10.0f },  // drill
+        { 2.5f, 4.5f, 2.0f, 0, -5.0f, -6.5f, -12.5f },  // boom bap
+        { 4.0f, 4.0f, 1.0f, 0, -4.0f, -4.5f, -10.0f },  // r&b
+        { 2.5f, 3.5f, 1.0f, 0, -3.5f, -4.0f, -9.5f },   // pop
+        { 2.0f, 4.5f, 2.5f, 0, -6.0f, -9.0f, -15.5f },  // lo-fi
+        { 0.0f, 3.0f, 1.5f, 0, -2.5f, -4.0f, -9.5f },   // rock
+        { 5.0f, 4.5f, 0.5f, 0, -4.0f, -4.0f, -9.0f } }; // elettronica
     return c[juce::jlimit (0, kRefs - 1, r)];
 }
-inline float refTol (int i) { static const float t[NF] = { 3.5f, 2.5f, 2.5f, 2.0f, 2.5f, 3.0f, 4.0f }; return t[juce::jlimit (0, NF - 1, i)]; }
+inline float refTol (int i) { static const float t[NF] = { 4.0f, 2.5f, 2.5f, 2.0f, 3.0f, 3.5f, 4.5f }; return t[juce::jlimit (0, NF - 1, i)]; }
 inline float refLufs (int r) { static const float l[kRefs] = { -8, -8, -9, -10, -9, -12, -9, -8 }; return l[juce::jlimit (0, kRefs - 1, r)]; }
 
 // ---- misure condivise fra il master dal vivo e la traccia di riferimento (analizzata da file)
@@ -453,7 +454,7 @@ private:
                     for (int f = 0; f < NF; ++f) { const float d = (float) (10 * std::log10 ((share (kv.second, f) + 1e-20) / (mean[f] + 1e-20))); if (d > bv) { bv = d; best = f; } }
                     if (best >= 0) R.barJump[kv.first] = best;
                 }
-                if (bf >= 0) add (bd / 4.5f, bf, U ("Salto di ") + fasciaName (bf) + U (" in battuta ") + juce::String (bb0) + (bb1 > bb0 ? "-" + juce::String (bb1) : juce::String()),
+                if (bf >= 0) add (bd / 4.5f, bf, U ("Salto di ") + fasciaName (bf) + U ("  in battuta ") + juce::String (bb0) + (bb1 > bb0 ? "-" + juce::String (bb1) : juce::String()),
                                   fasciaName (bf) + U (" (") + fasciaRange (bf) + U (") sale di ") + dbT (bd) + U (" rispetto al resto del brano (a parita' di volume: cambia il colore del mix)."),
                                   U ("Controlla cosa entra in quelle battute (un 808 piu' lungo, un pad, un riser) e livellalo o automatizza l'EQ."));
             }

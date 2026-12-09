@@ -77,10 +77,27 @@ void Processor::setSolo (int z, float hz)
 void Processor::timerCallback()
 {
     ana.pump();
-    if (++tick % 20 == 0) rep = ana.analyse (juce::roundToInt (v ("style")), juce::roundToInt (v ("key")));
+    if (++tick % 20 == 0) { rep = ana.analyse (juce::roundToInt (v ("style")), juce::roundToInt (v ("key"))); logReport(); }
 }
 void Processor::getStateInformation (juce::MemoryBlock& d) { if (auto x = apvts.copyState().createXml()) copyXmlToBinary (*x, d); }
 void Processor::setStateInformation (const void* data, int size) { if (auto x = getXmlFromBinary (data, size)) { auto t = juce::ValueTree::fromXml (*x); if (t.isValid()) { apvts.replaceState (t); setV ("solo", 0); } } }
+juce::String Processor::reportText() const
+{
+    auto U = [] (const char* x) { return juce::String::fromUTF8 (x); };
+    const auto& R = rep; juce::String m;
+    if (R.ready)
+    {
+        m << U ("Stile: ") << styleName (R.style) << "\n" << R.summary << "\n\n" << U ("ZONE (dB rispetto al riferimento, tolleranza tra parentesi)") << "\n";
+        for (int z = 0; z < NZ; ++z) m << "  " << juce::String (zoneName (z)).paddedRight (' ', 10) << (R.dev[z] >= 0 ? "+" : "") << juce::String (R.dev[z], 1) << "  (" << juce::String (R.tol[z], 1) << ")  " << zoneRange (z) << "\n";
+        m << "\n" << U ("Compressione: ") << (R.compState > 0 ? U ("troppa") : R.compState < 0 ? U ("poca") : U ("giusta")) << U ("  -  piano/forte ") << juce::String (R.range, 1) << U (" dB, picchi ") << juce::String (R.crest, 1) << " dB\n";
+        if (R.sib > -59) m << U ("Sibilanti: ") << juce::String (R.sib, 1) << U (" dB sulle vocali") << (R.sibHz > 0 ? U (" a ") + juce::String (R.sibHz / 1000, 1) + " kHz" : juce::String()) << "\n";
+        m << U ("Plosive: ") << R.plosives << U ("  -  clip: ") << R.clips << U ("  -  fondo: ") << juce::roundToInt (R.noise) << " dB\n";
+        if (R.onsets >= 12) m << U ("Tempo: ") << juce::roundToInt (R.tAbs) << U (" ms dalla griglia, media ") << juce::roundToInt (R.tMean) << " ms\n";
+        if (R.sung) m << U ("Intonazione: ") << juce::roundToInt (R.tight * 100) << U ("% sulla nota, ") << R.offNotes << U (" note fuori") << (R.key >= 0 ? U (", tonalita' ") + keyName (R.key) : juce::String()) << "\n";
+        for (auto& r : R.res) m << U ("Risonanza: ") << juce::roundToInt (r.first) << " Hz +" << juce::String (r.second, 1) << " dB\n";
+    }
+    return log.asText (U ("JACKPOT MIX RADAR VOCE - report del ") + juce::Time::getCurrentTime().formatted ("%d/%m/%Y %H:%M"), m);
+}
 juce::AudioProcessorEditor* Processor::createEditor() { return new Editor (*this); }
 }
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new vx::Processor(); }

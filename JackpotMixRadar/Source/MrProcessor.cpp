@@ -258,7 +258,26 @@ void Processor::timerCallback()
         float refL = -14; { const juce::SpinLock::ScopedLockType l (refAudioLock); if (refAudio) refL = refAudio->lufs; }
         abGainDb = juce::jlimit (-30.0f, 24.0f, mixL - refL);
     }
-    if (++anaTick % 20 == 0) rep = makeReport();   // una volta al secondo un nuovo referto
+    if (++anaTick % 20 == 0)   // una volta al secondo un nuovo referto, e nel report resta tutto quello che si e' visto
+    {
+        rep = makeReport();
+        if (rep.ready) log.merge (rep.advice, rep.seconds, playing.load() ? (int) std::floor (ppq.load() / juce::jmax (1, beatsPerBar.load())) + 1 : 0, [] (const Advice& a) { return a.fascia; });
+    }
+}
+juce::String Processor::reportText() const
+{
+    auto U = [] (const char* x) { return juce::String::fromUTF8 (x); };
+    const auto& R = rep; juce::String m;
+    if (R.ready)
+    {
+        m << U ("Riferimento: ") << R.refLabel << "\n" << R.summary << "\n\n" << U ("FASCE (dB rispetto al riferimento, tolleranza tra parentesi, side %)") << "\n";
+        for (int f = 0; f < NF; ++f) m << "  " << juce::String (fasciaName (f)).paddedRight (' ', 9) << (R.dev[f] >= 0 ? "+" : "") << juce::String (R.dev[f], 1) << "  (" << juce::String (R.tol[f], 1) << ")  side " << juce::roundToInt (R.side[f]) << "%  " << fasciaRange (f) << "\n";
+        m << "\n";
+        if (R.lufsI > -60) m << U ("Loudness brano: ") << juce::String (R.lufsI, 1) << U (" LUFS (riferimento ") << juce::String (R.refL, 1) << U (")  -  LRA ") << juce::String (R.lra, 1) << U (" LU  -  true peak ") << juce::String (R.peak, 1) << U (" dBTP  -  PLR ") << juce::String (R.plr, 1) << " dB\n";
+        m << U ("Correlazione: ") << juce::String (R.corr, 2) << (R.punch > 0 ? U ("  -  punch dei bassi ") + juce::String (R.punch, 1) + " dB" : juce::String()) << "\n";
+        for (auto& r : R.res) m << U ("Risonanza: ") << juce::roundToInt (r.first) << " Hz +" << juce::String (r.second, 1) << " dB\n";
+    }
+    return log.asText (U ("JACKPOT MIX RADAR - report del ") + juce::Time::getCurrentTime().formatted ("%d/%m/%Y %H:%M"), m);
 }
 Report Processor::makeReport()
 {

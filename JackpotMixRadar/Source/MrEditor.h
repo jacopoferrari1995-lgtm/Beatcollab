@@ -3,6 +3,7 @@
 #include "Skin.h"
 #include "JackpotScale.h"
 #include "Neo.h"
+#include "RadarLogView.h"
 
 namespace mr
 {
@@ -33,6 +34,8 @@ public:
     void mouseExit (const juce::MouseEvent&) override { hoverBar = -1; }
     void paintMaster (juce::Graphics&);
     void mouseMove (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    radarlog::View lv;
     float smB[MAXS][NB] {}; float smM[NB] {};
     static juce::Colour roleCol (int r);
     juce::Image bg; float bgScale = 0; int bgMode = -1, bgTheme = -1; void paintStatic (juce::Graphics&);

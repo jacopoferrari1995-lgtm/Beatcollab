@@ -21,16 +21,18 @@ inline const char* styleName (int s) { static const char* n[kStyles] = { "RAP", 
 // energia per ottava rispetto alla zona NASALE (dB): curve indicative di voci finite nel genere
 inline const float* styleCurve (int s)
 {
+    // ricalibrate (dic 2026) su voci rap italiane finite (separate dai mix): la presenza era troppo alta,
+    // sibilanti e aria troppo basse, il corpo un po' alto
     static const float c[kStyles][NZ] = {
-        { -14.0f, 2.0f, 3.0f, 0, -2.0f, -7.0f, -13.0f },   // rap
-        { -15.0f, 1.0f, 2.5f, 0, -1.5f, -6.0f, -11.0f },   // trap melodica
-        { -13.0f, 2.0f, 3.0f, 0, -2.0f, -7.0f, -12.5f },   // drill
-        { -14.0f, 2.5f, 3.0f, 0, -2.0f, -6.5f, -11.0f },   // r&b / pop
-        { -12.0f, 3.0f, 3.5f, 0, -3.0f, -9.0f, -16.0f },   // boom bap
-        { -12.0f, 3.0f, 3.0f, 0, -3.0f, -8.0f, -15.0f } }; // parlato
+        { -14.0f, 0.5f, 3.0f, 0, -4.5f, -5.5f, -10.0f },   // rap
+        { -15.0f, -0.5f, 2.5f, 0, -4.0f, -4.5f, -8.0f },   // trap melodica
+        { -13.0f, 0.5f, 3.0f, 0, -4.5f, -5.5f, -9.5f },    // drill
+        { -14.0f, 1.0f, 3.0f, 0, -4.5f, -5.0f, -8.0f },    // r&b / pop
+        { -12.0f, 1.5f, 3.5f, 0, -5.5f, -7.5f, -13.0f },   // boom bap
+        { -12.0f, 1.5f, 3.0f, 0, -5.5f, -6.5f, -12.0f } }; // parlato
     return c[juce::jlimit (0, kStyles - 1, s)];
 }
-inline float zoneTol (int i) { static const float t[NZ] = { 6.0f, 3.5f, 2.5f, 2.0f, 2.5f, 3.0f, 4.0f }; return t[juce::jlimit (0, NZ - 1, i)]; }
+inline float zoneTol (int i) { static const float t[NZ] = { 6.0f, 3.5f, 3.0f, 2.5f, 3.0f, 3.5f, 4.5f }; return t[juce::jlimit (0, NZ - 1, i)]; }
 inline bool styleAutotune (int s) { return s == S_TRAPMEL; }
 inline juce::String noteName (int midi) { static const char* n[12] = { "Do", "Do#", "Re", "Re#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si" }; return juce::String (n[((midi % 12) + 12) % 12]) + juce::String (midi / 12 - 1); }
 inline juce::String keyName (int k) { static const char* n[12] = { "Do", "Do#", "Re", "Mib", "Mi", "Fa", "Fa#", "Sol", "Lab", "La", "Sib", "Si" }; return juce::String (n[k % 12]) + (k >= 12 ? juce::String::fromUTF8 (" minore") : juce::String::fromUTF8 (" maggiore")); }
@@ -70,7 +72,7 @@ struct Report
     int compState = 0;   // -1 poca, 0 giusta, 1 troppa
     float sib = -60, sibHz = 0; int plosives = 0, clips = 0, sibHits = 0;
     // intonazione
-    bool sung = false; float voiced = 0, f0lo = 0, f0hi = 0, tight = 0, tuneOff = 0, offRatio = 0, pitchPos = 0.5f, offCents = 0; int notes = 0, offNotes = 0, key = -1, outScale = 0; float keyConf = 0; bool keyAuto = true;
+    bool sung = false; float held = 0, voiced = 0, f0lo = 0, f0hi = 0, tight = 0, tuneOff = 0, offRatio = 0, pitchPos = 0.5f, offCents = 0; int notes = 0, offNotes = 0, key = -1, outScale = 0; float keyConf = 0; bool keyAuto = true;
     // tempo
     int onsets = 0; float tAbs = 0, tMean = 0, tTight = 0, timePos = 0.5f;
     std::map<int, int> barFlags; int lastBar = 0;
@@ -309,7 +311,11 @@ inline Report Analyzer::analyse (int style, int keyMode) const
                 if (brk) { flush (s0, i); s0 = i; }
             }
             int tot = 0; double offSum = 0; for (auto& n : nn) tot += n.len;
-            R.notes = (int) nn.size(); R.sung = tot > 0.3 * mids.size() && nn.size() >= 8;
+            R.notes = (int) nn.size();
+            // nel rap le note tenute sono poche e corte: l'intonazione si giudica solo se si canta davvero
+            const bool rapStyle = style == S_RAP || style == S_DRILL || style == S_LOFI || style == S_PARLATO;
+            R.held = mids.empty() ? 0 : (float) tot / mids.size();
+            R.sung = nn.size() >= 8 && R.held > (rapStyle ? 0.55f : 0.3f);
             std::array<double, 12> pcH {}; std::map<int, int> cnt;
             for (auto& n : nn)
             {
@@ -431,15 +437,15 @@ inline void Analyzer::advise (Report& R) const
     {
         if (R.compState == 1) add (1.0f + (R.comp - 0.72f) * 4, -1, U ("Troppo compressa"), U ("Fra parti piano e forti solo ") + dbT (R.range) + U (", picchi a ") + dbT (R.crest) + U (" sul corpo: voce schiacciata, respiri e rumori salgono e non c'e' piu' espressione."), U ("Alza la soglia o abbassa il ratio (Studio Comp): 4-6 dB di riduzione bastano; meglio due compressori leggeri in serie che uno forte."));
         else if (R.compState == -1) add (1.0f + (0.33f - R.comp) * 4, -1, U ("Poca compressione"), U ("La voce va da piano a forte in ") + dbT (R.range) + U (" e i picchi sporgono ") + dbT (R.crest) + U (": nel beat alcune parole spariscono e altre saltano fuori."), U ("Compressore veloce (FET 76) 4:1 con 5-8 dB sui picchi, poi uno lento (opto) 2-3 dB; prima ancora clip gain sulle parole fuori livello."));
-        if (R.breath > -16 && R.breath > -100) add (R.compState == 1 ? 1.4f : 1.0f, -1, U ("Respiri e rumori alti"), U ("Nelle pause dentro le frasi il livello resta a ") + dbT (R.breath) + U (" dalla voce: respiri, bocca e stanza si sentono quasi quanto le parole."), U ("Abbassa i respiri a mano (clip gain -6/-10 dB) o un expander leggero prima del compressore."));
+        if (R.breath > -12 && R.breath > -100) add (R.compState == 1 ? 1.4f : 1.0f, -1, U ("Respiri e rumori alti"), U ("Nelle pause dentro le frasi il livello resta a ") + dbT (R.breath) + U (" dalla voce: respiri, bocca e stanza si sentono quasi quanto le parole."), U ("Abbassa i respiri a mano (clip gain -6/-10 dB) o un expander leggero prima del compressore."));
         if (R.phraseStd > 5.0f && R.compState != -1) add (1.0f, -1, U ("Frasi a volumi diversi"), U ("Fra una frase e l'altra il volume cambia di ") + dbT (R.phraseStd) + U (" in media."), U ("Clip gain frase per frase prima della compressione, o automazione del volume."));
     }
-    if (R.sib > -1.0f) add (juce::jmin (2.5f, 1.0f + (R.sib + 1) / 4), 5, U ("Sibilanti forti"), U ("Le S arrivano a ") + (R.sib >= 0 ? "+" : "-") + dbT (R.sib) + U (" rispetto alle vocali") + (R.sibHz > 0 ? U (" (picco a ") + hzT (R.sibHz) + ")" : juce::String()) + bars (F_SIB) + ".",
+    if (R.sib > 0.5f) add (juce::jmin (2.5f, 1.0f + (R.sib - 0.5f) / 4), 5, U ("Sibilanti forti"), U ("Le S arrivano a ") + (R.sib >= 0 ? "+" : "-") + dbT (R.sib) + U (" rispetto alle vocali") + (R.sibHz > 0 ? U (" (picco a ") + hzT (R.sibHz) + ")" : juce::String()) + bars (F_SIB) + ".",
                              U ("De-esser a ") + hzT (R.sibHz > 0 ? R.sibHz : 6500) + U (" (Mixology DE-ESS), 3-6 dB solo sulle S; exciter e shelf alti vanno dopo il de-esser."), R.sibHz);
     if (R.plosives >= 2) add (juce::jmin (2.0f, 0.8f + R.plosives / 6.0f), 0, U ("Plosive (P, B)"), juce::String (R.plosives) + U (" colpi d'aria sotto i 100 Hz") + bars (F_PLOS) + ".", U ("Passa-alto a ") + hzT (hpf) + U (" e sui colpi peggiori abbassa i primi 50 ms nel clip; in ripresa pop filter e microfono un po' di lato."), 60);
     if (R.clips > 0) add (2.5f, -1, U ("Clipping"), U ("La voce tocca 0 dB in ") + juce::String (R.clips) + U (" punti") + bars (F_CLIP) + U (": se e' gia' nella registrazione, la distorsione resta."), U ("In ripresa tieni i picchi intorno a -6 dB; se succede dopo i plugin abbassa l'uscita della catena."));
-    if (R.noise > -60 && R.snr < 42) add (juce::jmin (2.0f, 1.0f + (42 - R.snr) / 12), -1, U ("Rumore di fondo"), U ("Fra le frasi resta un fondo a ") + juce::String (juce::roundToInt (R.noise)) + U (" dB (la voce sta a ") + juce::String (juce::roundToInt (R.level)) + U ("): soffio, stanza, ventola del computer."), U ("Gate o expander leggero, oppure denoise; in ripresa piu' vicino al microfono e lontano dal computer."));
-    if (R.side > 15) add (1.0f, -1, U ("Voce larga"), U ("Il ") + juce::String (juce::roundToInt (R.side)) + U ("% della voce e' side: una voce principale va al centro, in mono cambia."), U ("Voce principale mono; la larghezza mettila su doppie, ad-lib e riverbero (Space, Motion)."));
+    if (R.noise > -60 && R.snr < 36) add (juce::jmin (2.0f, 1.0f + (36 - R.snr) / 12), -1, U ("Rumore di fondo"), U ("Fra le frasi resta un fondo a ") + juce::String (juce::roundToInt (R.noise)) + U (" dB (la voce sta a ") + juce::String (juce::roundToInt (R.level)) + U ("): soffio, stanza, ventola del computer."), U ("Gate o expander leggero, oppure denoise; in ripresa piu' vicino al microfono e lontano dal computer."));
+    if (R.side > 20) add (1.0f, -1, U ("Voce larga"), U ("Il ") + juce::String (juce::roundToInt (R.side)) + U ("% della voce e' side: una voce principale va al centro, in mono cambia."), U ("Voce principale mono; la larghezza mettila su doppie, ad-lib e riverbero (Space, Motion)."));
     // ---------------- intonazione
     if (R.sung)
     {

@@ -35,6 +35,7 @@ void Editor::resized()
     for (int z = 0; z < NZ; ++z) zoneR[z] = { 40.0f + z * 106, 414, 100, 162 };
     chartR = { 70, 112, 696, 236 }; keyR = { 424, 782, 344, 16 };
     sizeChip.setBounds (W - 76, H - 18, 58, 15);
+    lv.layout ({ 796, 76, 360, 560 });
     bg = {};
     jlook::scaleChildren (*this, s);
 }
@@ -176,11 +177,11 @@ void Editor::paint (juce::Graphics& g)
     auto dbs = [] (float v, int dec = 1) { return (v >= 0 ? "+" : "") + juce::String (v, dec) + " dB"; };
     row (0, U ("Differenza piano / forte"), dynOk ? juce::String (R.range, 1) + " dB" : "--", dynOk && (R.range < 5 || R.range > 16));
     row (1, U ("Picchi sopra il corpo"), dynOk ? juce::String (R.crest, 1) + " dB" : "--", dynOk && (R.crest < 9 || R.crest > 19));
-    row (2, U ("Respiri e rumori nelle pause"), R.ready && R.breath > -100 && R.breath > -59 ? dbs (R.breath) : "--", R.ready && R.breath > -16);
-    row (3, U ("Sibilanti rispetto alle vocali"), R.ready && R.sib > -59 ? dbs (R.sib) + (R.sibHz > 0 ? "  a " + juce::String (R.sibHz / 1000, 1) + " kHz" : juce::String()) : "--", R.ready && R.sib > -1);
+    row (2, U ("Respiri e rumori nelle pause"), R.ready && R.breath > -100 && R.breath > -59 ? dbs (R.breath) : "--", R.ready && R.breath > -12);
+    row (3, U ("Sibilanti rispetto alle vocali"), R.ready && R.sib > -59 ? dbs (R.sib) + (R.sibHz > 0 ? "  a " + juce::String (R.sibHz / 1000, 1) + " kHz" : juce::String()) : "--", R.ready && R.sib > 0.5f);
     row (4, U ("Plosive (P, B)"), R.ready ? juce::String (R.plosives) : "--", R.ready && R.plosives >= 2);
     row (5, U ("Clip a 0 dB"), R.ready ? juce::String (R.clips) : "--", R.ready && R.clips > 0);
-    row (6, U ("Rumore di fondo"), R.ready ? juce::String (juce::roundToInt (R.noise)) + " dB  (voce +" + juce::String (juce::roundToInt (R.snr)) + ")" : "--", R.ready && R.noise > -60 && R.snr < 42);
+    row (6, U ("Rumore di fondo"), R.ready ? juce::String (juce::roundToInt (R.noise)) + " dB  (voce +" + juce::String (juce::roundToInt (R.snr)) + ")" : "--", R.ready && R.noise > -60 && R.snr < 36);
     { const float l = proc.lvlNow.load(), p = proc.pkNow.load(); row (7, U ("Livello adesso / picco"), (l < -90 ? juce::String ("--") : juce::String (l, 1)) + "  /  " + (p < -100 ? juce::String ("--") : juce::String (p, 1)) + " dB", p > -0.5f); }
     // ---------------- umanizzazione
     const bool tOk = R.ready && R.onsets >= 12, pOk = R.ready && R.sung, dOk = R.ready && R.phraseStd > 0;
@@ -197,8 +198,12 @@ void Editor::paint (juce::Graphics& g)
         g.setColour (K::faint); g.drawText (ext, juce::Rectangle<float> (424, 802, 344, 14), juce::Justification::centredLeft);
         g.drawText (R.ready && R.sung && std::abs (R.tuneOff) > 8 ? U ("Accordatura della voce: ") + (R.tuneOff > 0 ? "+" : "") + juce::String (juce::roundToInt (R.tuneOff)) + U (" cent dal La 440") : juce::String(), juce::Rectangle<float> (424, 818, 344, 14), juce::Justification::centredLeft);
     }
-    // ---------------- consigli
-    advHits.clear();
+    // ---------------- consigli (ADESSO) o report (tutto quello che il radar ha visto)
+    advHits.clear(); showR = {};
+    lv.tabs (g, proc.log, K::red);
+    if (lv.tab == 1)
+        lv.paintReport (g, proc.log, { 810, 104, 334, 526 }, [] (const radarlog::Item& i) { return i.sevMax > 2 ? K::red : i.sevMax > 1.3f ? K::amber : (i.group >= 0 ? zoneCol (i.group) : K::cyan); });
+    else {
     float yy = 104;
     g.setFont (f (10.5f, 1)); g.setColour (K::ink);
     g.drawFittedText (R.ready ? R.summary : U ("Mix Radar Voce ascolta la traccia: timbro, risonanze, compressione, sibilanti, plosive, intonazione e tempo, rispetto allo stile scelto."), juce::Rectangle<int> (814, (int) yy, 326, 30), juce::Justification::topLeft, 2); yy += 38;
@@ -224,11 +229,14 @@ void Editor::paint (juce::Graphics& g)
         advHits.push_back ({ card, juce::Rectangle<float> (card.getRight() - 64, yy, 64, 18), a.key(), a.zone, a.hz, a.title.startsWith (U ("Risonanza")) });
         yy += h; ++shown;
     }
+    for (auto& i : proc.log.items)
+        if (proc.log.fading (i) && proc.dismissed.count (i.key) == 0 && yy + 26 <= 614)
+            yy += radarlog::View::fadingCard (g, i, 810, yy, 334, i.group >= 0 ? zoneCol (i.group) : K::cyan);
     juce::String foot; const int notShown = (int) R.advice.size() - shown - (showHidden ? 0 : hidden);
     if (notShown > 0) foot << "+ " << notShown << U (" consigli minori   ");
-    showR = {};
     if (hidden > 0) { foot << hidden << U (" segnati fatti  -  ") << (showHidden ? U ("nascondi") : U ("mostra")); showR = { 814, 616, 326, 14 }; }
     if (foot.isNotEmpty()) { g.setFont (f (9.0f)); g.setColour (K::faint); g.drawText (foot, juce::Rectangle<float> (814, 616, 326, 14), juce::Justification::centredLeft); }
+    }
     // ---------------- battute
     {
         auto tl = juce::Rectangle<float> (892, 676, 252, 130);
@@ -266,6 +274,12 @@ void Editor::mouseDown (const juce::MouseEvent& e)
 {
     const auto p = e.position / scaler.s;
     if (themeR.contains (p)) { skin::cycle(); bg = {}; repaint(); return; }
+    for (int t = 0; t < 2; ++t) if (lv.tabR[t].contains (p)) { lv.tab = t; repaint(); return; }
+    if (lv.tab == 1)
+    {
+        if (lv.copyR.contains (p)) { juce::SystemClipboard::copyTextToClipboard (proc.reportText()); lv.toast = U ("Copiato: incollalo dove vuoi."); lv.toastAt = juce::Time::getMillisecondCounter(); repaint(); return; }
+        if (lv.saveR.contains (p)) { const auto fl = proc.log.save ("Jackpot Mix Radar", "Mix Radar Voce", proc.reportText()); lv.toast = U ("Salvato in Musica/Jackpot Mix Radar/Report: ") + fl.getFileName(); lv.toastAt = juce::Time::getMillisecondCounter(); repaint(); return; }
+    }
     if (clearR.contains (p)) { proc.clearAll(); selKey = {}; selHz = 0; proc.soloHz = 0; proc.setV ("solo", 0); repaint(); return; }
     for (int s = 0; s < kStyles; ++s) if (styleR[s].contains (p)) { proc.setV ("style", (float) s); proc.rep = proc.makeReport(); repaint(); return; }
     if (keyR.contains (p))
@@ -298,10 +312,11 @@ void Editor::mouseMove (const juce::MouseEvent& e)
 {
     const auto p = e.position / scaler.s; const bool h = themeR.contains (p);
     if (h != hoverTheme) { hoverTheme = h; repaint(); }
-    bool hand = h || clearR.contains (p) || keyR.contains (p) || showR.contains (p) || chartR.contains (p);
+    bool hand = h || clearR.contains (p) || keyR.contains (p) || showR.contains (p) || chartR.contains (p) || lv.tabR[0].contains (p) || lv.tabR[1].contains (p) || (lv.tab == 1 && (lv.copyR.contains (p) || lv.saveR.contains (p)));
     for (auto& r : styleR) hand |= r.contains (p); for (auto& r : zoneR) hand |= r.contains (p); for (auto& a : advHits) hand |= a.card.contains (p);
     setMouseCursor (hand ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
 }
+void Editor::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) { if (lv.wheel (e.position / scaler.s, w.deltaY)) repaint(); }
 void Editor::timerCallback()
 {
     if (bgTheme != skin::cur() && bgTheme >= 0) { skin::apply(); bg = {}; }
