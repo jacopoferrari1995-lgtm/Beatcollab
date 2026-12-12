@@ -89,12 +89,13 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     PadComp* padAt (const juce::MouseEvent&) const;
-    bool swapDrag = false; int swapTo = -1;
+    bool swapDrag = false, noPlay = false; int swapTo = -1;
     bool isInterestedInFileDrag (const juce::StringArray&) override { return true; }
     void filesDropped (const juce::StringArray&, int, int) override;
     void fileDragEnter (const juce::StringArray&, int, int) override { dragOver = true; repaint(); }
     void fileDragExit (const juce::StringArray&) override { dragOver = false; repaint(); }
     juce::Rectangle<float> body() const { return getLocalBounds().toFloat().reduced (8); }
+    juce::Rectangle<float> muteBox() const { auto b = body(); return { b.getRight() - 26, b.getBottom() - 24, 20, 15 }; }
     Editor& ed; int pad; bool held = false, dragOver = false; float glow = 0, flash = 0; juce::uint32 lastHit = 0; juce::Path dots;
 };
 

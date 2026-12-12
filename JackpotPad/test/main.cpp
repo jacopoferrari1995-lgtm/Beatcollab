@@ -535,6 +535,21 @@ int main (int argc, char** argv)
             return 0;
         }
         if (auto* jg = std::getenv ("JGEN")) { p.loadFactoryKit (3); p.patternBars = std::atoi (jg); ed.runGen (12345); if (std::getenv ("JVARY")) { p.varAmt = 0.8f; p.varWhere = 1; ed.doVary(); } ed.selectPad (0); for (int i = 0; i < 3; ++i) ed.screen.repaint(); }
+        if (std::getenv ("JSWAP"))
+        {   // trascina il pad 1 sul pad 6 con eventi del mouse veri
+            auto* a = ed.pads[0]; auto* b = ed.pads[5]; auto src = juce::Desktop::getInstance().getMainMouseSource();
+            auto ev = [&] (juce::Point<float> pos, bool drag) { const auto now = juce::Time::getCurrentTime();
+                return juce::MouseEvent (src, pos, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 0, 0, 0, 0, 0, a, a, now, a->getLocalBounds().getCentre().toFloat(), now, 1, drag); };
+            const auto n0 = p.getSample (0) ? p.getSample (0)->name : juce::String ("-"), n5 = p.getSample (5) ? p.getSample (5)->name : juce::String ("-");
+            size_t e0 = 0; for (auto& x : p.events) if (x.pad == 0) ++e0;
+            a->mouseDown (ev (a->getLocalBounds().getCentre().toFloat(), false));
+            const auto tgt = a->getLocalPoint (b, b->getLocalBounds().getCentre()).toFloat();
+            a->mouseDrag (ev (tgt * 0.5f + a->getLocalBounds().getCentre().toFloat() * 0.5f, true)); a->mouseDrag (ev (tgt, true)); a->mouseUp (ev (tgt, true));
+            size_t e5 = 0; for (auto& x : p.events) if (x.pad == 5) ++e5;
+            std::printf ("prima: pad1 %s pad6 %s | dopo: pad1 %s pad6 %s | note pad1 prima %zu, pad6 dopo %zu\n", n0.toRawUTF8(), n5.toRawUTF8(),
+                         p.getSample (0) ? p.getSample (0)->name.toRawUTF8() : "-", p.getSample (5) ? p.getSample (5)->name.toRawUTF8() : "-", e0, e5);
+        }
+        if (std::getenv ("JMUTE")) { p.pad[1].v[MUTE] = 1; p.pad[2].v[MUTE] = 1; }
         if (auto* jf = std::getenv ("JFADE")) { p.pad[0].v[FADEIN] = (float) std::atof (jf); p.pad[0].v[FADEOUT] = 900; }
         if (std::getenv ("JTICK")) { for (int i = 0; i < 20; ++i) ed.tickForTest(); std::printf ("timer ok\n"); }
         if (std::getenv ("JKITS")) ed.kitBrowser.open();

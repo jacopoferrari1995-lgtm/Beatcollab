@@ -165,12 +165,26 @@ void PadComp::paint (juce::Graphics& g)
     if (P.chordName[pad].isNotEmpty()) nm = P.chordName[pad];   // pad accordo: il nome dell'accordo
     g.setFont (neo::f (10.5f)); g.setColour (brightTxt ? juce::Colours::white : Col::text.withAlpha (s ? 0.85f : 0.4f));
     g.drawFittedText (nm, tb.withTrimmedBottom (4).withTrimmedTop (14).toNearestInt(), juce::Justification::bottomLeft, 2, 0.75f);
-    if (flash > 0.05f) { g.setFont (neo::num (8.5f)); g.setColour (Col::text.withAlpha (flash)); g.drawText (juce::String (P.lastVel[pad].load()), tb.withTrimmedBottom (4), juce::Justification::bottomRight); }
+    if (flash > 0.05f) { g.setFont (neo::num (8.5f)); g.setColour (Col::text.withAlpha (flash)); g.drawText (juce::String (P.lastVel[pad].load()), tb.withTrimmedBottom (4).withTrimmedRight (24), juce::Justification::bottomRight); }
+    // MUTE del pad: tasto M in basso a destra; spento, il pad si scurisce (non suona ne' a mano ne' dal sequencer)
+    {
+        const bool mu = P.pad[pad].get (MUTE) > 0.5f; auto mb = muteBox();
+        if (mu) { g.setColour (juce::Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (b, 8); }
+        g.setColour (mu ? Col::red : glass (0.10f)); g.fillRoundedRectangle (mb, 3);
+        g.setColour (mu ? juce::Colours::white : Col::dim); g.setFont (neo::num (9.0f)); g.drawText ("M", mb, juce::Justification::centred);
+    }
+    if (swapDrag && swapTo >= 0)
+    {   // trascinando: dove finisce il pad
+        g.setColour (neo::K::accent.withAlpha (0.9f)); g.fillRoundedRectangle (b.withHeight (18).withY (b.getCentreY() - 9).reduced (4, 0), 4);
+        g.setColour (juce::Colours::black); g.setFont (neo::num (9.0f)); g.drawText (juce::String::fromUTF8 ("\xe2\x86\x94 PAD ") + juce::String (swapTo + 1), b.withHeight (18).withY (b.getCentreY() - 9), juce::Justification::centred);
+    }
 }
 void PadComp::mouseDown (const juce::MouseEvent& e)
 {
     ed.selectPad (pad);
     if (e.mods.isPopupMenu()) { ed.padMenu (pad); return; }
+    if (muteBox().expanded (3).contains (e.position)) { auto& v = ed.proc.pad[pad].v[MUTE]; v = v.load() > 0.5f ? 0.0f : 1.0f; noPlay = true; repaint(); ed.pattern.repaint(); return; }
+    noPlay = false;
     // clic su un pad: si torna alla vista principale del pad (KIT, dove c'e' il campione). Nei SUONI si resta: li' il pad sceglie dove caricare
     if (ed.page != PG_KIT && ed.page != PG_BROWSE) ed.setPage (PG_KIT);
     auto b = body();
@@ -190,11 +204,12 @@ PadComp* PadComp::padAt (const juce::MouseEvent& e) const
 }
 void PadComp::mouseDrag (const juce::MouseEvent& e)
 {
+    if (noPlay) return;
     if (! swapDrag && e.getDistanceFromDragStart() > 14) { swapDrag = true; if (held) { held = false; ed.stopPad (pad); } }
     if (! swapDrag) return;
     auto* t = padAt (e); const int nt = (t != nullptr && t != this) ? t->pad : -1;
     if (nt != swapTo)
-    {
+    { repaint();
         if (auto* par = getParentComponent()) for (auto* c : par->getChildren()) if (auto* pc = dynamic_cast<PadComp*> (c)) { pc->dragOver = pc->pad == nt; pc->repaint(); }
         swapTo = nt;
     }
@@ -1603,8 +1618,15 @@ void PatternView::paint (juce::Graphics& g)
         const int pad = bank * 8 + (7 - r); auto smp = P.getSample (pad); const auto pc = padColour (P.pad[pad].colour.load());
         auto lr = juce::Rectangle<float> (6, gr.getY() + r * rh, 62, rh).reduced (0, 1);
         g.setColour (pad == ed.sel ? pc.withAlpha (0.3f) : Col::phos.withAlpha (0.04f)); g.fillRoundedRectangle (lr, 2);
-        g.setColour (pc); g.setFont (ft (10.0f, true, true));
-        g.drawText (juce::String (pad + 1) + " " + (smp ? smp->name.substring (0, 6) : juce::String ("-")), lr.reduced (3, 0), juce::Justification::centredLeft);
+        const bool mu = P.pad[pad].get (MUTE) > 0.5f;
+        g.setColour (mu ? pc.withAlpha (0.35f) : pc); g.setFont (ft (10.0f, true, true));
+        g.drawText (juce::String (pad + 1) + " " + (smp ? smp->name.substring (0, 5) : juce::String ("-")), lr.reduced (3, 0).withTrimmedRight (16), juce::Justification::centredLeft);
+        {   // M: muta il pad (anche dal sequencer)
+            auto mb = juce::Rectangle<float> (lr.getRight() - 16, lr.getCentreY() - 7, 14, 14);
+            g.setColour (mu ? Col::red : Col::phos.withAlpha (0.10f)); g.fillRoundedRectangle (mb, 2);
+            g.setColour (mu ? juce::Colours::white : Col::phos.withAlpha (0.55f)); g.setFont (ft (9.0f, true, true)); g.drawText ("M", mb, juce::Justification::centred);
+            heads.push_back ({ mb.expanded (1), [this, pad] { auto& v = ed.proc.pad[pad].v[MUTE]; v = v.load() > 0.5f ? 0.0f : 1.0f; if (auto* pc2 = ed.pads[pad]) pc2->repaint(); } });
+        }
         for (int c = 0; c < 16; ++c)
         {
             auto cr = juce::Rectangle<float> (gr.getX() + c * cw, gr.getY() + r * rh, cw, rh).reduced (1.2f);
@@ -1618,9 +1640,9 @@ void PatternView::paint (juce::Graphics& g)
           if (e.pad / 8 != bank || e.tick < t0 || e.tick >= t0 + kBar) continue;
           const double st = (e.tick - t0) / 24.0; const int c = (int) std::floor (st), r = 7 - e.pad % 8;
           auto cr = juce::Rectangle<float> (gr.getX() + c * cw, gr.getY() + r * rh, cw, rh).reduced (1.2f);
-          const auto pc = padColour (P.pad[e.pad].colour.load());
-          if (std::abs (st - c) > 0.01) { g.setColour (pc.withAlpha (0.9f)); g.fillRect (cr.withTrimmedLeft (cr.getWidth() * 0.55f).reduced (0, 2)); continue; }   // colpo fuori griglia (roll, terzine)
-          g.setColour (pc.withAlpha (0.25f + 0.75f * e.vel / 127.0f)); g.fillRoundedRectangle (cr, 2);
+          const auto pc = padColour (P.pad[e.pad].colour.load()); const float dm = P.pad[e.pad].get (MUTE) > 0.5f ? 0.25f : 1.0f;
+          if (std::abs (st - c) > 0.01) { g.setColour (pc.withAlpha (0.9f * dm)); g.fillRect (cr.withTrimmedLeft (cr.getWidth() * 0.55f).reduced (0, 2)); continue; }   // colpo fuori griglia (roll, terzine)
+          g.setColour (pc.withAlpha ((0.25f + 0.75f * e.vel / 127.0f) * dm)); g.fillRoundedRectangle (cr, 2);
           g.setColour (glass (0.25f)); g.fillRect (cr.withHeight (cr.getHeight() * (1 - e.vel / 127.0f)).withY (cr.getY()));
       } }
     if ((P.seqMute.load() >> bank) & 1)
