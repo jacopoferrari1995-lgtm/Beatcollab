@@ -1321,16 +1321,23 @@ Processor::Snap Processor::capture() const
 {
     Snap n;
     for (int p = 0; p < kPads; ++p) { for (int i = 0; i < kNumPadParams; ++i) n.v[p][i] = pad[p].get (i); n.col[p] = pad[p].colour.load(); n.s[p] = getSample (p); n.s2[p] = getLayer (p); }
-    n.kit = kitName; return n;
+    n.kit = kitName;
+    { const juce::SpinLock::ScopedLockType l (recLock); n.ev = events; } n.bars = patternBars.load();
+    for (int p = 0; p < kPads; ++p) { n.chN[p] = chordN[p].load(); for (int k = 0; k < 5; ++k) n.chIv[p][k] = chordIv[p][k].load(); n.chName[p] = chordName[p]; }
+    return n;
 }
 void Processor::restore (const Snap& n)
 {
     for (int p = 0; p < kPads; ++p) { for (int i = 0; i < kNumPadParams; ++i) pad[p].v[i] = n.v[p][i]; pad[p].colour = n.col[p]; setSample (p, n.s[p]); setLayer (p, n.s2[p]); }
     kitName = n.kit;
+    { const juce::SpinLock::ScopedLockType l (recLock); events = n.ev; } patternBars = juce::jlimit (1, 8, n.bars);
+    for (int p = 0; p < kPads; ++p) { for (int k = 0; k < 5; ++k) chordIv[p][k] = n.chIv[p][k]; chordN[p] = n.chN[p]; chordName[p] = n.chName[p]; }
 }
 bool Processor::same (const Snap& a, const Snap& b)
 {
-    if (a.kit != b.kit) return false;
+    if (a.kit != b.kit || a.bars != b.bars || a.ev.size() != b.ev.size()) return false;
+    for (size_t i = 0; i < a.ev.size(); ++i) if (a.ev[i].pad != b.ev[i].pad || a.ev[i].vel != b.ev[i].vel || std::abs (a.ev[i].tick - b.ev[i].tick) > 1e-6) return false;
+    for (int p = 0; p < kPads; ++p) if (a.chN[p] != b.chN[p] || a.chName[p] != b.chName[p]) return false;
     for (int p = 0; p < kPads; ++p)
     {
         if (a.col[p] != b.col[p] || a.s[p] != b.s[p] || a.s2[p] != b.s2[p]) return false;
@@ -1359,6 +1366,32 @@ bool Processor::redo()
     if (redoStack.empty()) return false;
     undoStack.push_back (std::move (committed)); committed = std::move (redoStack.back()); redoStack.pop_back();
     restore (committed); return true;
+}
+
+static bool sameEv (const std::vector<PatEv>& a, const std::vector<PatEv>& b)
+{
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) if (a[i].pad != b[i].pad || a[i].vel != b[i].vel || std::abs (a[i].tick - b[i].tick) > 1e-6) return false;
+    return true;
+}
+void Processor::patRemember (const juce::String& info)
+{
+    PatHist h; { const juce::SpinLock::ScopedLockType l (recLock); h.ev = events; } h.bars = patternBars.load(); h.style = genStyle; h.info = info;
+    if (patIdx >= 0 && patIdx < (int) patHist.size() && sameEv (patHist[(size_t) patIdx].ev, h.ev) && patHist[(size_t) patIdx].bars == h.bars)
+    { if (info.isNotEmpty()) patHist[(size_t) patIdx].info = info; return; }
+    if (h.ev.empty() && patHist.empty()) return;
+    patHist.erase (patHist.begin() + (patIdx + 1), patHist.end());   // da un punto vecchio si riparte: il futuro si perde, come in ogni annulla
+    patHist.push_back (std::move (h)); if (patHist.size() > 40) patHist.erase (patHist.begin());
+    patIdx = (int) patHist.size() - 1;
+}
+bool Processor::patStep (int dir)
+{
+    patRemember();   // se nel frattempo hai modificato a mano, anche quella versione resta in cronologia
+    const int to = patIdx + dir;
+    if (to < 0 || to >= (int) patHist.size()) return false;
+    patIdx = to; const auto& h = patHist[(size_t) to];
+    { const juce::SpinLock::ScopedLockType l (recLock); events = h.ev; } patternBars = h.bars;
+    return true;
 }
 
 bool Processor::loadFile (const juce::File& f, int p, bool analyse)
@@ -1580,7 +1613,7 @@ void Processor::getStateInformation (juce::MemoryBlock& dest)
     x.createNewChildElement ("PATTERN")->addTextElement (ev);
     x.setAttribute ("pattern", patternIndex); x.setAttribute ("genStyle", genStyle); x.setAttribute ("bars", patternBars.load()); x.setAttribute ("loopOn", loopOn.load() ? 1 : 0); x.setAttribute ("qFx", qFx.load() ? 1 : 0); x.setAttribute ("ctrlOn", ctrlOn.load() ? 1 : 0);
     { juce::String m; for (int k = 0; k < kFx; ++k) m << ccMap[k].load() << (k < kFx - 1 ? "," : ""); x.setAttribute ("ccMap", m); }
-    x.setAttribute ("uiTheme", uiTheme.load()); x.setAttribute ("seqMute", seqMute.load());
+    x.setAttribute ("uiTheme", uiTheme.load()); x.setAttribute ("seqMute", seqMute.load()); x.setAttribute ("varAmt", (double) varAmt.load()); x.setAttribute ("varWhere", varWhere.load());
     { juce::StringArray ch; for (int p = 0; p < kPads; ++p) { juce::String c; for (int k = 0; k < chordN[p].load(); ++k) c << (k ? " " : "") << chordIv[p][k].load(); ch.add (c); } x.setAttribute ("chords", ch.joinIntoString (",")); }
     copyXmlToBinary (x, dest);
 }
@@ -1589,6 +1622,7 @@ void Processor::setStateInformation (const void* data, int size)
     pendingRandom = false;
     auto x = getXmlFromBinary (data, size); if (x == nullptr || ! x->hasTagName ("JPAD")) return;
     uiTheme = x->getIntAttribute ("uiTheme", 3); seqMute = x->getIntAttribute ("seqMute", 0) & 3;
+    varAmt = (float) juce::jlimit (0.01, 1.0, x->getDoubleAttribute ("varAmt", 0.35)); varWhere = juce::jlimit (0, 2, x->getIntAttribute ("varWhere", 0));
     if (auto* ps = x->getChildByName (apvts.state.getType())) apvts.replaceState (juce::ValueTree::fromXml (*ps));
     if (auto* pads = x->getChildByName ("PADS")) padsFromXml (*pads);
     for (int p = 0; p < kPads; ++p) for (int k = 0; k < kAutoN; ++k) lastHost[p][k] = hpRaw[p][k]->load();   // i pad salvati vincono; il timer riallinea Ableton

@@ -23,6 +23,8 @@ std::vector<GenPreset> genPresets (int style);
 
 // scrive il pattern (e per MPC e PROGRESSIONI prepara i pad che servono). Ritorna una riga da mostrare.
 juce::String generate (Processor&, int style, juce::uint32 seed, int selectedPad);
+// VARIA: quantita 0..1, dove 0 = fine frase (4a/8a), 1 = seconda meta, 2 = ovunque. Riparte sempre dal pattern di base.
+juce::String vary (Processor&, float amt, int where, juce::uint32 seed);
 // rigenera solo le note di un pad, lasciando le altre righe come sono
 juce::String regenRow (Processor&, int style, juce::uint32 seed, int pad);
 // carica un loop della banca riportandolo sui ruoli del kit attuale

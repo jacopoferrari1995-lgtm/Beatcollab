@@ -178,9 +178,9 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
-    juce::Rectangle<float> grid() const { return getLocalBounds().toFloat().reduced (4).withTrimmedTop (40).withTrimmedLeft (52); }
-    juce::Rectangle<float> mini() const { return getLocalBounds().toFloat().reduced (4, 0).withY (23).withHeight (15).withTrimmedLeft (52); }
-    juce::Rectangle<float> labels() const { auto g = grid(); return { 4, g.getY(), 48, g.getHeight() }; }
+    juce::Rectangle<float> grid() const { return getLocalBounds().toFloat().reduced (4).withTrimmedTop (54).withTrimmedLeft (70); }
+    juce::Rectangle<float> mini() const { return getLocalBounds().toFloat().reduced (4, 0).withY (33).withHeight (17).withTrimmedLeft (70); }
+    juce::Rectangle<float> labels() const { auto g = grid(); return { 4, g.getY(), 64, g.getHeight() }; }
     bool cellAt (juce::Point<float>, int& pad, int& step) const;
     Editor& ed; int bank = 0, barPage = 0; int paintMode = -1; int lastCell = -1; bool follow = true;
     juce::String info; juce::uint32 infoT = 0;   // messaggio del generatore, per qualche secondo
@@ -308,7 +308,7 @@ public:
     void setPage (int pg);
     void playPad (int p, int vel) { proc.uiNoteOn (p, vel); }
     void stopPad (int p) { proc.uiNoteOff (p); }
-    static constexpr int W = 1400, H = 830, HL = 520;   // HL: altezza della vista LIVE (solo pad, manopole FX e sequencer)
+    static constexpr int W = 1400, H = 940, HL = 760;   // HL: altezza della vista LIVE (solo pad, manopole FX e sequencer)
     bool live = false; int curH() const { return live ? HL : H; }
     void toggleLive();
     void tickForTest() { timerCallback(); }
@@ -319,7 +319,9 @@ public:
     jlook::SizeChip sizeChip { scaler };
     int seenKit = 0;
     int sel = 0, page = PG_KIT, octave = 1, kbVel = 100, genre = 0, undoTick = 0, genPreset = 0;
-    void runGen (juce::uint32 seed);   // genera nello stile scelto e mostra cosa ha fatto
+    void runGen (juce::uint32 seed);
+    void doVary();
+    void patNote (const juce::String& s);   // genera nello stile scelto e mostra cosa ha fatto
     bool fullLevel = false, kbOn = false, exportSwing = false;
     std::set<int> keysDown;
     std::unique_ptr<juce::FileChooser> chooser;

@@ -877,19 +877,39 @@ void Screen::pageSample (juce::Graphics& g, juce::Rectangle<float> c)
         g.setColour (Col::amber.withAlpha (0.18f)); g.strokePath (env, juce::PathStrokeType (5.0f)); g.setColour (Col::amber.withAlpha (0.85f)); g.strokePath (env, juce::PathStrokeType (1.4f));
         {   // FADE IN / FADE OUT: rampe verdi sui bordi del pezzo che suona
             const float fi = pd.get (FADEIN), fo = pd.get (FADEOUT), lenMs = juce::jmax (1.0f, len);
-            if (fi > 0.5f) { const float fx = x0 + xw * juce::jmin (1.0f, fi / lenMs); juce::Path fp; fp.startNewSubPath (x0, w.getBottom()); fp.lineTo (fx, w.getY() + 4); g.setColour (Col::green.withAlpha (0.9f)); g.strokePath (fp, juce::PathStrokeType (1.8f)); glowText (g, "FADE IN", juce::Rectangle<float> (x0 + 4, w.getY() + 18, 80, 13), Col::green, ft (10.0f, true, true)); }
-            if (fo > 0.5f) { const float fx = x0 + xw - xw * juce::jmin (1.0f, fo / lenMs); juce::Path fp; fp.startNewSubPath (fx, w.getY() + 4); fp.lineTo (x0 + xw, w.getBottom()); g.setColour (Col::green.withAlpha (0.9f)); g.strokePath (fp, juce::PathStrokeType (1.8f)); glowText (g, "FADE OUT", juce::Rectangle<float> (x0 + xw - 84, w.getY() + 18, 80, 13), Col::green, ft (10.0f, true, true), juce::Justification::centredRight); }
+            if (fi > 0.5f) { const float fx = x0 + xw * juce::jmin (1.0f, fi / lenMs); juce::Path fp; fp.startNewSubPath (x0, w.getBottom()); fp.lineTo (fx, w.getY() + 4); g.setColour (Col::green.withAlpha (0.9f)); g.strokePath (fp, juce::PathStrokeType (1.8f)); glowText (g, "FADE IN", juce::Rectangle<float> (x0 + 4, w.getY() + 52, 80, 13), Col::green, ft (10.0f, true, true)); }
+            if (fo > 0.5f) { const float fx = x0 + xw - xw * juce::jmin (1.0f, fo / lenMs); juce::Path fp; fp.startNewSubPath (fx, w.getY() + 4); fp.lineTo (x0 + xw, w.getBottom()); g.setColour (Col::green.withAlpha (0.9f)); g.strokePath (fp, juce::PathStrokeType (1.8f)); glowText (g, "FADE OUT", juce::Rectangle<float> (x0 + xw - 84, w.getY() + 52, 80, 13), Col::green, ft (10.0f, true, true), juce::Justification::centredRight); }
+            if (chopMode == 0)
+            {   // maniglie dei fade dentro l'onda (come le clip di Ableton): si trascinano verso il centro
+                auto handle = [&] (float hx, bool act, const juce::String& v)
+                {
+                    auto hr = juce::Rectangle<float> (hx - 6, w.getY() + 22, 12, 12);
+                    g.setColour (Col::green.withAlpha (act ? 1.0f : 0.85f)); g.fillRect (hr);
+                    g.setColour (juce::Colours::black.withAlpha (0.5f)); g.drawRect (hr, 1.0f);
+                    if (act) glowText (g, v, juce::Rectangle<float> (hx - 50, w.getY() + 37, 100, 13), Col::green, ft (10.0f, true, true), juce::Justification::centred);
+                };
+                handle (juce::jmax (x0 + 8, x0 + xw * juce::jmin (1.0f, fi / lenMs)), sDrag == 4, "FADE IN " + juce::String (juce::roundToInt (fi)) + " ms");
+                handle (juce::jmin (x0 + xw - 8, x0 + xw - xw * juce::jmin (1.0f, fo / lenMs)), sDrag == 5, "FADE OUT " + juce::String (juce::roundToInt (fo)) + " ms");
+            }
         }
         glowText (g, juce::String (n / smp->sr, 2) + " s  " + juce::String (smp->sr / 1000.0, 1) + " kHz", w.withHeight (12), Col::phos.withAlpha (0.6f), ft (9.5f, false, true), juce::Justification::centredRight);
         if (chopMode == 0)
         {
             glowText (g, "GAIN " + formatPadParam (GAIN, pd.get (GAIN)), juce::Rectangle<float> (w.getX() + 8, w.getY() + 2, 160, 14), sDrag == 3 ? Col::amber : Col::phos.withAlpha (0.55f), ft (10.0f, true, true));
-            glowText (g, juce::String::fromUTF8 ("trascina su/giu sull'onda = volume  \xc2\xb7  trascina i marker = inizio/fine  \xc2\xb7  doppio clic = 0 dB"),
+            glowText (g, juce::String::fromUTF8 ("su/giu sull'onda = volume  \xc2\xb7  marker = inizio/fine  \xc2\xb7  quadratini verdi = fade in/out (alt+clic = zero)  \xc2\xb7  doppio clic = 0 dB"),
                       juce::Rectangle<float> (w.getX() + 8, w.getBottom() + 1, w.getWidth() - 16, 10), Col::phos.withAlpha (0.35f), ft (8.0f, false, true));
             auto down = [this, w] (const juce::MouseEvent& e)
             {
                 auto& PP = ed.proc.pad[ed.sel]; const float xs = w.getX() + PP.get (START) * w.getWidth(), xe = w.getX() + PP.get (END) * w.getWidth();
                 const float ds = std::abs (e.position.x - xs), de = std::abs (e.position.x - xe);
+                {   // maniglie dei fade (in alto, dentro il pezzo che suona)
+                    auto s = ed.proc.getSample (ed.sel);
+                    const float lenMs = s ? juce::jmax (1.0f, (float) (s->buf.getNumSamples() / s->sr * 1000.0) * (PP.get (END) - PP.get (START))) : 1.0f, xw = xe - xs;
+                    const float hi = juce::jmax (xs + 8, xs + xw * juce::jmin (1.0f, PP.get (FADEIN) / lenMs)), ho = juce::jmin (xe - 8, xe - xw * juce::jmin (1.0f, PP.get (FADEOUT) / lenMs));
+                    const bool nearY = std::abs (e.position.y - (w.getY() + 28)) < 10;
+                    if (nearY && std::abs (e.position.x - hi) < 9) { sDrag = 4; if (e.mods.isAltDown()) PP.v[FADEIN] = 0.0f; return; }
+                    if (nearY && std::abs (e.position.x - ho) < 9) { sDrag = 5; if (e.mods.isAltDown()) PP.v[FADEOUT] = 0.0f; return; }
+                }
                 if (e.mods.isRightButtonDown()) { sDrag = 2; PP.v[END] = juce::jmax (juce::jlimit (0.0f, 1.0f, (e.position.x - w.getX()) / w.getWidth()), PP.get (START) + 0.002f); return; }
                 if (juce::jmin (ds, de) < 10 || e.position.y < w.getY() + 4) sDrag = ds <= de ? 1 : 2;
                 else { sDrag = 3; sGain0 = PP.get (GAIN); }
@@ -897,6 +917,16 @@ void Screen::pageSample (juce::Graphics& g, juce::Rectangle<float> c)
             auto dragFn = [this, w] (const juce::MouseEvent& e)
             {
                 auto& PP = ed.proc.pad[ed.sel]; const float fx = juce::jlimit (0.0f, 1.0f, (e.position.x - w.getX()) / w.getWidth());
+                if (sDrag == 4 || sDrag == 5)
+                {
+                    if (e.mods.isAltDown()) return;
+                    auto s = ed.proc.getSample (ed.sel); if (s == nullptr) return;
+                    const float s0 = PP.get (START), s1 = PP.get (END), lenMs = juce::jmax (1.0f, (float) (s->buf.getNumSamples() / s->sr * 1000.0) * (s1 - s0));
+                    const float rel = juce::jlimit (0.0f, 1.0f, (fx - s0) / juce::jmax (0.0001f, s1 - s0));
+                    const float ms = juce::jlimit (0.0f, juce::jmin (2000.0f, lenMs * 0.98f), (sDrag == 4 ? rel : 1.0f - rel) * lenMs);
+                    PP.v[sDrag == 4 ? FADEIN : FADEOUT] = ms < 1.0f ? 0.0f : std::round (ms);
+                    return;
+                }
                 if (sDrag == 1) PP.v[START] = juce::jmin (fx, PP.get (END) - 0.002f);
                 else if (sDrag == 2) PP.v[END] = juce::jmax (fx, PP.get (START) + 0.002f);
                 else if (sDrag == 3)
@@ -1507,32 +1537,47 @@ void PatternView::paint (juce::Graphics& g)
     barPage = juce::jlimit (0, bars - 1, barPage);
     heads.clear();
     // intestazione: banco di pad, battuta, lunghezza, pulisci
-    auto hd = b.reduced (4, 0).withHeight (20).withY (1);
-    glowText (g, "SEQUENCER", hd.removeFromLeft (80), neo::cyber() ? Col::phos : Col::cyan, neo::cap (8.5f));
+    auto hd = b.reduced (4, 0).withHeight (28).withY (2);
+    glowText (g, "SEQUENCER", hd.removeFromLeft (92), neo::cyber() ? Col::phos : Col::cyan, neo::cap (10.0f));
     auto chipH = [&] (juce::Rectangle<float> r, const juce::String& t, bool on, juce::Colour c, std::function<void()> fn)
     {
-        neo::chip (g, r, t, on, c, 7.5f);
+        neo::chip (g, r, t, on, c, 9.5f);
         heads.push_back ({ r, std::move (fn) });
     };
-    chipH (hd.removeFromLeft (44).reduced (1, 2), "1-8", bank == 0, Col::magenta, [this] { bank = 0; }); 
-    chipH (hd.removeFromLeft (44).reduced (1, 2), "9-16", bank == 1, Col::magenta, [this] { bank = 1; });
-    hd.removeFromLeft (6);
+    chipH (hd.removeFromLeft (56).reduced (1, 2), "1-8", bank == 0, Col::magenta, [this] { bank = 0; }); 
+    chipH (hd.removeFromLeft (56).reduced (1, 2), "9-16", bank == 1, Col::magenta, [this] { bank = 1; });
+    hd.removeFromLeft (8);
     // spegne nel sequencer (e nel MIDI trascinato) metà dei pad: i pad restano suonabili a mano
     for (int k = 0; k < 2; ++k)
     {
         const bool off = (P.seqMute.load() >> k) & 1;
-        chipH (hd.removeFromLeft (58).reduced (1, 2), juce::String ("MUTE ") + (k ? "9-16" : "1-8"), off, Col::red,
+        chipH (hd.removeFromLeft (78).reduced (1, 2), juce::String ("MUTE ") + (k ? "9-16" : "1-8"), off, Col::red,
                [this, k] { ed.proc.seqMute ^= (1 << k); });
     }
-    hd.removeFromLeft (6);
-    for (int L : { 1, 2, 4, 8 }) chipH (hd.removeFromLeft (24).reduced (1, 2), juce::String (L), bars == L, Col::amber, [this, L] { extendPattern (ed.proc, L, juce::Random::getSystemRandom().nextInt()); barPage = juce::jmin (barPage, L - 1); });
-    chipH (hd.removeFromRight (56).reduced (1, 2), "PULISCI", false, Col::red, [this] { const juce::SpinLock::ScopedLockType l (ed.proc.recLock); ed.proc.events.clear(); });
-    chipH (hd.removeFromRight (50).reduced (1, 2), "SEGUI", follow, Col::green, [this] { follow = ! follow; });
+    hd.removeFromLeft (8);
+    // lunghezza: allungare ripete il giro con le variazioni di fine frase (4a e 8a battuta)
+    for (int L : { 1, 2, 4, 8 }) chipH (hd.removeFromLeft (34).reduced (1, 2), juce::String (L), bars == L, Col::amber, [this, L]
+    {
+        auto& PP = ed.proc; PP.patRemember();
+        extendPattern (PP, L, juce::Random::getSystemRandom().nextInt()); barPage = juce::jmin (barPage, L - 1);
+        PP.patRemember (juce::String (L) + (L == 1 ? " battuta" : " battute"));
+    });
+    hd.removeFromLeft (8);
+    // cronologia dei pattern: GENERA, VARIA, RANDOM, preset e lunghezze si possono sempre riprendere
+    {
+        const int n = (int) P.patHist.size(), i = P.patIdx;
+        chipH (hd.removeFromLeft (40).reduced (1, 2), juce::String::fromUTF8 ("\xe2\x97\x80"), false, Col::cyan, [this] { if (ed.proc.patStep (-1)) ed.patNote ("Pattern precedente"); });
+        auto tr = hd.removeFromLeft (52);
+        glowText (g, n > 0 ? juce::String (i + 1) + "/" + juce::String (n) : juce::String ("-"), tr, n > 1 ? Col::cyan : Col::dim, ft (10.0f, true, true), juce::Justification::centred);
+        chipH (hd.removeFromLeft (40).reduced (1, 2), juce::String::fromUTF8 ("\xe2\x96\xb6"), false, Col::cyan, [this] { if (ed.proc.patStep (1)) ed.patNote ("Pattern successivo"); });
+    }
+    chipH (hd.removeFromRight (74).reduced (1, 2), "PULISCI", false, Col::red, [this] { ed.proc.patRemember(); { const juce::SpinLock::ScopedLockType l (ed.proc.recLock); ed.proc.events.clear(); } ed.proc.patRemember ("Pulito"); });
+    chipH (hd.removeFromRight (64).reduced (1, 2), "SEGUI", follow, Col::green, [this] { follow = ! follow; });
     // panoramica di tutte le battute: colpi del banco visibile, pagina aperta e testina che scorre
     {
         auto mr = mini(); const float bw = mr.getWidth() / (float) bars;
-        g.setColour (Col::phos.withAlpha (0.6f)); g.setFont (ft (7.5f, true, true));
-        g.drawText (juce::String (barPage + 1) + "/" + juce::String (bars), juce::Rectangle<float> (6, mr.getY(), 46, mr.getHeight()), juce::Justification::centredLeft);
+        g.setColour (Col::phos.withAlpha (0.7f)); g.setFont (ft (10.0f, true, true));
+        g.drawText (juce::String (barPage + 1) + "/" + juce::String (bars), juce::Rectangle<float> (6, mr.getY(), 60, mr.getHeight()), juce::Justification::centredLeft);
         for (int k = 0; k < bars; ++k)
         {
             auto sr = juce::Rectangle<float> (mr.getX() + k * bw, mr.getY(), bw, mr.getHeight()).reduced (1, 0);
@@ -1552,14 +1597,14 @@ void PatternView::paint (juce::Graphics& g)
     }
     // griglia
     auto gr = grid(); const float rh = gr.getHeight() / 8, cw = gr.getWidth() / 16;
-    g.setColour (Col::lcd2); g.fillRoundedRectangle (b.withTrimmedTop (39), 5);
+    g.setColour (Col::lcd2); g.fillRoundedRectangle (b.withTrimmedTop (52), 5);
     for (int r = 0; r < 8; ++r)
     {
         const int pad = bank * 8 + (7 - r); auto smp = P.getSample (pad); const auto pc = padColour (P.pad[pad].colour.load());
-        auto lr = juce::Rectangle<float> (6, gr.getY() + r * rh, 46, rh).reduced (0, 1);
+        auto lr = juce::Rectangle<float> (6, gr.getY() + r * rh, 62, rh).reduced (0, 1);
         g.setColour (pad == ed.sel ? pc.withAlpha (0.3f) : Col::phos.withAlpha (0.04f)); g.fillRoundedRectangle (lr, 2);
-        g.setColour (pc); g.setFont (ft (8.0f, true, true));
-        g.drawText (juce::String (pad + 1) + " " + (smp ? smp->name.substring (0, 5) : juce::String ("-")), lr.reduced (3, 0), juce::Justification::centredLeft);
+        g.setColour (pc); g.setFont (ft (10.0f, true, true));
+        g.drawText (juce::String (pad + 1) + " " + (smp ? smp->name.substring (0, 6) : juce::String ("-")), lr.reduced (3, 0), juce::Justification::centredLeft);
         for (int c = 0; c < 16; ++c)
         {
             auto cr = juce::Rectangle<float> (gr.getX() + c * cw, gr.getY() + r * rh, cw, rh).reduced (1.2f);
@@ -1593,9 +1638,9 @@ void PatternView::paint (juce::Graphics& g)
 void PatternView::paintOverChildren (juce::Graphics& g)
 {
     if (info.isEmpty() || juce::Time::getMillisecondCounter() - infoT > 4500) return;
-    auto r = grid().removeFromBottom (18).reduced (2, 1);
-    g.setColour (veil (0.8f)); g.fillRoundedRectangle (r, 3);
-    g.setColour (Col::amber); g.setFont (ft (8.5f, true, true)); g.drawFittedText (info, r.reduced (4, 0).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+    auto r = grid().removeFromBottom (24).reduced (2, 1);
+    g.setColour (veil (0.85f)); g.fillRoundedRectangle (r, 3);
+    g.setColour (Col::amber); g.setFont (ft (10.5f, true, true)); g.drawFittedText (info, r.reduced (4, 0).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
 }
 void PatternView::mouseDown (const juce::MouseEvent& e)
 {
@@ -1731,17 +1776,17 @@ void KitBrowser::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheel
 void Root::paintStatic (juce::Graphics& g)
 {
     using namespace neo;
-    const float W = (float) Editor::W, H = (float) Editor::H;
+    const float W = (float) Editor::W, H = (float) Editor::H, CH = (float) ed.curH();
     if (skinned())
     {   // CBRPNK / HUD: fondo, testata e lastre dalla pelle (scritte leggibili anche fuori dai pannelli)
         cyberBackdrop (g, W, H);
         cyberHeader (g, W, 56, "SAMPLER", juce::String::fromUTF8 ("16 PAD  \xc2\xb7  SEQUENCER"));
         const float dy = ed.live ? 458.0f : 0.0f;
         plate (g, { 962, 78, 414, 416 }, K::pink);
-        if (! ed.live) plate (g, { 962, 504, 414, H - 520 }, K::violet);
+        plate (g, { 962, 504, 414, CH - 520 }, K::violet);
         plate (g, { 24, 536 - dy, 928, 94 }, K::accent);
         g.setFont (cap (8.0f)); g.setColour (K::sub); g.drawText ("Q-LINK", juce::Rectangle<float> (44, 546 - dy, 80, 12), juce::Justification::centredLeft);
-        plate (g, { 24, 640 - dy, 928, ed.live ? 312.0f : 182.0f }, K::cyan);
+        plate (g, { 24, 640 - dy, 928, CH - (640 - dy) - 10 }, K::cyan);
         return;
     }
     if (cyber())
@@ -1773,11 +1818,12 @@ void Root::paintStatic (juce::Graphics& g)
         g.setFont (jlook::mono (8.5f)); g.setColour (K::faint); g.drawText ("SAMPLER // SEQUENCER // PROGRESSIONI", juce::Rectangle<float> (60, 35, 320, 12), juce::Justification::centredLeft);
         const float dy = ed.live ? 458.0f : 0.0f;
         plate (g, { 962, 78, 414, 416 }, K::pink);
+        plate (g, { 962, 504, 414, CH - 520 }, K::violet);
         plate (g, { 24, 536 - dy, 928, 94 }, K::accent);
         g.setFont (cap (8.0f)); g.setColour (K::sub); g.drawText ("Q-LINK", juce::Rectangle<float> (44, 546 - dy, 80, 12), juce::Justification::centredLeft);
-        plate (g, { 24, 640 - dy, 928, ed.live ? 312.0f : 182.0f }, K::cyan);
+        plate (g, { 24, 640 - dy, 928, CH - (640 - dy) - 10 }, K::cyan);
         g.setColour (K::faint); g.setFont (f (9.0f));
-        if (! ed.live) g.drawFittedText ("per suonare dalla tastiera del Mac: in Ableton premi M", juce::Rectangle<int> (962, 800, 240, 14), juce::Justification::centredLeft, 1, 0.8f);
+        if (! ed.live) g.drawFittedText ("per suonare dalla tastiera del Mac: in Ableton premi M", juce::Rectangle<int> (970, (int) CH - 32, 300, 14), juce::Justification::centredLeft, 1, 0.8f);
         return;
     }
     juce::ColourGradient base (K::bg1, 0, 0, K::bg0, 0, H, false); g.setGradientFill (base); g.fillAll();
@@ -1799,11 +1845,12 @@ void Root::paintStatic (juce::Graphics& g)
     // pannelli
     const float dy = ed.live ? 458.0f : 0.0f;
     slab (g, { 962, 78, 414, 416 }, 18);
+    slab (g, { 962, 504, 414, CH - 520 }, 16);
     slab (g, { 24, 536 - dy, 928, 94 }, 16);
     g.setFont (cap (8.0f)); g.setColour (K::sub); g.drawText ("Q-LINK", juce::Rectangle<float> (40, 546 - dy, 80, 12), juce::Justification::centredLeft);
-    slab (g, { 24, 640 - dy, 928, ed.live ? 312.0f : 182.0f }, 16);
+    slab (g, { 24, 640 - dy, 928, CH - (640 - dy) - 10 }, 16);
     g.setColour (K::faint); g.setFont (f (9.0f));
-    if (! ed.live) g.drawFittedText ("per suonare dalla tastiera del Mac: in Ableton premi M", juce::Rectangle<int> (962, 800, 240, 14), juce::Justification::centredLeft, 1, 0.8f);
+    if (! ed.live) g.drawFittedText ("per suonare dalla tastiera del Mac: in Ableton premi M", juce::Rectangle<int> (970, (int) CH - 32, 300, 14), juce::Justification::centredLeft, 1, 0.8f);
 }
 void Root::mouseDown (const juce::MouseEvent& e)
 {
@@ -1836,7 +1883,7 @@ void Root::paint (juce::Graphics& g)
     const float m[2] = { ed.proc.meterL.load(), ed.proc.meterR.load() };
     for (int c = 0; c < (ed.live ? 0 : 2); ++c)
     {
-        auto mb = juce::Rectangle<float> (1210, 712.0f + c * 9, 150, 6);
+        auto mb = juce::Rectangle<float> (972, 618.0f + c * 9, 120, 6);
         const float db = juce::Decibels::gainToDecibels (m[c], -48.0f), n = juce::jlimit (0.0f, 1.0f, (db + 48) / 51);
         for (int k = 0; k < 19; ++k) { const float t = k / 19.0f; g.setColour (t <= n ? (t > 0.9f ? Col::red : t > 0.75f ? Col::amber : Col::green) : glass (0.05f)); g.fillRect (mb.getX() + k * 6.0f, mb.getY(), 4.5f, mb.getHeight()); }
     }
@@ -2405,7 +2452,7 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (&p), proc (p)
         {
             const auto ps = jp::genPresets (proc.genStyle); if (ps.empty()) return;
             genPreset = juce::jlimit (0, (int) ps.size() - 1, v); const auto& pr = ps[(size_t) genPreset];
-            if (pr.bankIndex >= 0) { jp::loadBankByRoles (proc, pr.bankIndex); proc.loopOn = true; pattern.info = pr.name; pattern.infoT = juce::Time::getMillisecondCounter(); pattern.repaint(); }
+            if (pr.bankIndex >= 0) { proc.patRemember(); jp::loadBankByRoles (proc, pr.bankIndex); proc.loopOn = true; pattern.info = pr.name; pattern.infoT = juce::Time::getMillisecondCounter(); proc.patRemember (pr.name); pattern.repaint(); }
             else runGen (pr.seed);
         };
         s->get = [this] { return genPreset; };
@@ -2434,6 +2481,22 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (&p), proc (p)
     paramKnob ("human", "HUMANIZE", Col::cyan, [] (float v) { return juce::String (juce::roundToInt (v * 100)) + "%"; });
     paramKnob ("bpm", "BPM INT", Col::amber, [] (float v) { return juce::String (v, 1); });
     paramKnob ("out", "OUTPUT", Col::cyan, [] (float v) { return juce::String (v, 1) + " dB"; });
+    {   // quanto cambia VARIA (1-100%): poco = dinamiche e qualche ghost, tanto = casse spostate, rulli, fill lunghi
+        auto* k = globalKnobs.add (new Knob ("VARIA", Col::amber));
+        k->get = [this] { return (proc.varAmt.load() - 0.01f) / 0.99f; };
+        k->set = [this] (float v) { proc.varAmt = 0.01f + 0.99f * v; };
+        k->reset = [this] { proc.varAmt = 0.35f; };
+        k->text = [this] { return juce::String (juce::roundToInt (proc.varAmt.load() * 100)) + "%"; };
+        root.addAndMakeVisible (k);
+    }
+    {
+        auto* s = selectors.add (new Selector ("VARIA SU")); s->setName ("varWhere"); s->col = Col::amber;
+        s->get = [this] { return proc.varWhere.load(); };
+        s->set = [this] (int v) { proc.varWhere = v; };
+        s->count = [] { return 3; };
+        s->name = [] (int v) { static const char* n[] = { "FINE FRASE", "2a META", "OVUNQUE" }; return juce::String (n[juce::jlimit (0, 2, v)]); };
+        root.addAndMakeVisible (s);
+    }
 
     auto btn = [this] (const juce::String& t, juce::Colour c, std::function<bool()> lit, std::function<void()> click)
     { auto* b = btns.add (new Btn (t, c)); b->lit = std::move (lit); b->click = std::move (click); root.addAndMakeVisible (b); return b; };
@@ -2445,7 +2508,7 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (&p), proc (p)
         std::vector<int> ids; jp::stylesInCat (c, ids); proc.genStyle = ids[(size_t) r.nextInt ((int) ids.size())]; genPreset = 0;
         runGen (r.nextInt() | 1); for (auto* sl : selectors) sl->repaint();
     })->setName ("rnd");
-    btn ("VARIA", Col::amber, [] { return false; }, [this] { proc.varyPattern(); })->setName ("vary");
+    btn ("VARIA", Col::amber, [] { return false; }, [this] { doVary(); })->setName ("vary");
     btn ("PLAY", Col::green, [this] { return proc.uiRunning.load(); }, [this] { proc.requestPlay (! proc.intPlay.load()); })->setName ("play");
     btn ("SWING DAW", Col::magenta, [this] { return proc.apvts.getRawParameterValue ("swMidi")->load() > 0.5f; },
          [this] { auto* pr = proc.apvts.getParameter ("swMidi"); pr->setValueNotifyingHost (pr->getValue() > 0.5f ? 0.0f : 1.0f); })->setName ("swmidi");
@@ -2470,10 +2533,19 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (&p), proc (p)
 
 void Editor::runGen (juce::uint32 seed)
 {
+    proc.commitIfChanged(); proc.patRemember();   // il pattern di prima resta in cronologia e in ANNULLA
     proc.genSeed = seed;
     pattern.info = jp::generate (proc, proc.genStyle, seed, sel); pattern.infoT = juce::Time::getMillisecondCounter();
+    proc.patRemember (pattern.info); proc.commitIfChanged();
     proc.loopOn = true; pattern.repaint(); for (auto* pd : pads) pd->repaint();
 }
+void Editor::doVary()
+{
+    proc.commitIfChanged(); proc.patRemember();
+    patNote (jp::vary (proc, proc.varAmt.load(), proc.varWhere.load(), (juce::uint32) juce::Random::getSystemRandom().nextInt() | 1u));
+    proc.patRemember (pattern.info); proc.commitIfChanged();
+}
+void Editor::patNote (const juce::String& s) { pattern.info = s; pattern.infoT = juce::Time::getMillisecondCounter(); pattern.repaint(); }
 
 static juce::Component* named (juce::Component& parent, const char* n) { for (auto* c : parent.getChildren()) if (c->getName() == n) return c; return nullptr; }
 
@@ -2496,22 +2568,26 @@ void Editor::resized()
     for (int i = 0; i < 8; ++i) qlinks[i]->setBounds (66 + i * 104, 540 - dy, 88, 88);
     named (root, "qfx")->setBounds (898, 550 - dy, 46, 68);
     for (int i = 0; i < kPads; ++i) { const int r = 3 - i / 4, c = i % 4; pads[i]->setBounds (969 + c * 100, 86 + r * 100, 100, 100); }
-    named (root, "curve")->setBounds (962, 512, 140, 40);
-    named (root, "full")->setBounds (1106, 522, 86, 30);
-    named (root, "load")->setBounds (1196, 522, 56, 30);
-    named (root, "root")->setBounds (1256, 512, 120, 40);
-    named (root, "nr")->setBounds (962, 572, 130, 34);
-    named (root, "nrRate")->setBounds (1100, 566, 96, 44);
-    globalKnobs[3]->setBounds (1210, 616, 92, 84);
-    named (root, "genre")->setBounds (646, 648 - dy, 146, 40);
-    named (root, "pattern")->setBounds (798, 648 - dy, 148, 40);
+    named (root, "curve")->setBounds (970, 510, 140, 40);
+    named (root, "full")->setBounds (1114, 520, 86, 30);
+    named (root, "load")->setBounds (1204, 520, 56, 30);
+    named (root, "root")->setBounds (1264, 510, 106, 40);
+    named (root, "nr")->setBounds (970, 572, 130, 34);
+    named (root, "nrRate")->setBounds (1108, 566, 96, 44);
+    globalKnobs[3]->setBounds (1290, 556, 80, 80);
+    // generatore: colonna a destra sotto i pad (in LIVE sale sotto i pad), cosi' il sequencer prende tutta la larghezza
+    const int gy = L ? 512 : 652;
+    named (root, "genre")->setBounds (970, gy, 198, 42);
+    named (root, "pattern")->setBounds (1172, gy, 198, 42);
     const char* tb[] = { "loop", "random", "rnd", "vary", "play" };
-    for (int i = 0; i < 5; ++i) named (root, tb[i])->setBounds (646 + i * 60, 692 - dy, 57, 30);
-    named (root, "swGrid")->setBounds (820, 730 - dy, 60, 40);
-    named (root, "swmidi")->setBounds (884, 734 - dy, 62, 32);
-    pattern.setBounds (30, 642 - dy, 610, L ? 308 : 178);
-    globalKnobs[0]->setBounds (664, 726 - dy, 62, 70); globalKnobs[1]->setBounds (744, 726 - dy, 62, 70); globalKnobs[2]->setVisible (false);   // BPM interno: in Ableton comanda il tempo della DAW
-    drag.setBounds (884, 772 - dy, 62, 40);
+    for (int i = 0; i < 5; ++i) named (root, tb[i])->setBounds (970 + i * 80, gy + 50, 76, 38);
+    named (root, "varWhere")->setBounds (970, gy + 96, 150, 42);
+    named (root, "swGrid")->setBounds (1126, gy + 96, 86, 42);
+    named (root, "swmidi")->setBounds (1218, gy + 100, 152, 36);
+    globalKnobs[0]->setBounds (970, gy + 146, 76, 80); globalKnobs[1]->setBounds (1050, gy + 146, 76, 80); globalKnobs[4]->setBounds (1130, gy + 146, 76, 80);
+    globalKnobs[2]->setVisible (false);   // BPM interno: in Ableton comanda il tempo della DAW
+    drag.setBounds (1218, gy + 156, 152, 62);
+    pattern.setBounds (30, 642 - dy, 916, CH - (642 - dy) - 16);
 }
 
 void Editor::toggleLive()

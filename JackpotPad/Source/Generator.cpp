@@ -117,6 +117,7 @@ struct DStyle
     int hatMode;             // 0 righe, 1 trap (rulli), 2 drill (terzine)
     float roll, swing;       // rulli, swing (-1 = non toccare)
     int bars; float mel; bool vinyl; int late;   // battute, stab melodico, vinile, ritardo del rullante (tick)
+    float drift = 0, drop = 0, glitch = 0;       // fuori griglia (tick), buchi (probabilita), raffiche e stacchi (probabilita per battuta)
 };
 const std::vector<DStyle>& dstyles()
 {
@@ -315,7 +316,32 @@ const std::vector<DStyle>& dstyles()
           2, 0.0f, 0.0f, 0, {}, 0, 0.0f, 58, 4, 0.5f, false, 0 },
         { "Drill Terzine", "Drill con rullanti e hat a terzine, 808 che scivola", "Drill",
           { "X.........X.....", "X.......X.....X." }, { "........X.......", "........X..x...." }, {}, { "" }, { "" },
-          0, 0.2f, 0.3f, 2, { "X.........X.....", "X.......X.X....." }, 2, 0.8f, -1, 4, 0.1f, false, 0 } };
+          0, 0.2f, 0.3f, 2, { "X.........X.....", "X.......X.X....." }, 2, 0.8f, -1, 4, 0.1f, false, 0 },
+        // ---- alternativi
+        { "Sperimentale Estremo", "Griglia rotta: colpi fuori tempo, buchi improvvisi, cassa che sparisce e torna", "Lo-fi",
+          { "X.....x....X....", "X..x.......x..x.", "X.......x.....X.", "X...x.....x....." }, { ".....X.......X..", "...X......X.X...", "......X..X......" },
+          { "x.xx...x..x.xx..", "..x.x..xx...x..x", "x......xxx......" }, { "", ".........x......" }, { ".x...x.x....x...", "x...x.....xx...x", "...x.x.....x.x.." },
+          2, 0.0f, 0.3f, 2, { "X.........x.....", "X...X.......X..." }, 0, 0.0f, 55, 4, 0.3f, false, 7, 10.0f, 0.18f, 0.35f },
+        { "Cyberpunk Soffuso", "Notturno e trattenuto: cassa morbida a meta tempo, rim lontano, hat che sfarfallano piano", "Lo-fi",
+          { "X.........x.....", "X.......x.......", "X..........x...." }, { "........X......." },
+          { "x...x.x.x...x.x.", "x.....x.x.....x.", "..x...x...x..x.." }, { "" }, { "......x.......o.", "...o.......o....", "" },
+          2, 0.15f, 0.25f, 2, { "X...............", "X.........X.....", "X.......x......." }, 0, 0.25f, 54, 4, 0.35f, false, 4, 4.0f, 0.1f, 0.2f },
+        { "Trap Spaziosa", "Trap con tanto vuoto: cassa e 808 radi, clap sul 3, hat a quarti con un rullo ogni tanto", "Trap",
+          { "X...............", "X.........X.....", "X.............X.", "X......X........" }, { "........X......." },
+          { "x...x...x...x...", "x.......x...x...", "....x.......x..." }, { "", "..............x." }, { "" },
+          1, 0.2f, 0.0f, 2, { "X...............", "X.........X.....", "X.............X.", "X......X........" }, 0, 0.35f, -1, 4, 0.2f, false, 0, 0.0f, 0.12f, 0.0f },
+        { "R&B Moderno", "Snap a meta tempo, cassa sincopata morbida, hat in sedicesimi con terzine leggere, sub che canta", "R&B",
+          { "X......x..x.....", "X.........x..x..", "X..x......x.....", "X.......x.x....." }, { "........X.......", "........X.....o." },
+          {}, { "" }, { "......o.......o.", "", "...x.......x...." },
+          1, 0.25f, 0.35f, 2, { "X......x..x.....", "X.........x..x..", "X..x......x....." }, 1, 0.3f, 55, 4, 0.3f, false, 4, 2.0f, 0.0f, 0.0f },
+        { "Trip Hop Notturno", "Lento e pesante, rullante largo in ritardo, hat polverosi, molto spazio", "Lo-fi",
+          { "X.......x.x.....", "X......x...x....", "X.........x....x" }, { "....X.......X..." },
+          { "x.x.x.x.x.x.x.x.", "x...x.x.x...x.x." }, { "" }, { "..o.......o.....", "" },
+          0, 0.0f, 0.4f, 0, {}, 0, 0.1f, 58, 4, 0.35f, true, 8, 3.0f, 0.06f, 0.0f },
+        { "Cyber Glitch", "Macchina che si inceppa: raffiche di colpi, stacchi improvvisi, rullante che si spezza", "Trap",
+          { "X.X.......X..X..", "XX......X..X....", "X...X.X.......X." }, { "....X.......X...", "....X..X.X..X..." },
+          { "xxxx....x.x.xxxx", "x.x.xxxx....x.x.", "xx..xx..xx..x.x." }, { "" }, { "....xx......x.x.", "x.......xxx....." },
+          1, 0.4f, 0.2f, 1, {}, 0, 0.6f, -1, 4, 0.15f, false, 0, 0.0f, 0.15f, 0.7f } };
     return S;
 }
 struct MStyle { const char* name; const char* desc; int drum; };
@@ -327,7 +353,14 @@ const std::vector<MStyle>& mstyles()
         { "Stab", "Lo stesso pezzetto ripetuto a colpi corti", 1 },
         { "Riff AAAB", "Tre battute uguali e la quarta che risponde", 0 },
         { "Lo-fi chop", "Chop lunghi a meta battuta, vinile sotto", 3 },
-        { "Chop trap", "Chop lenti sopra batteria trap", 4 } };
+        { "Chop trap", "Chop lenti sopra batteria trap", 4 },
+        { "Chop a terzine", "Chop sulla griglia a terzine sopra una batteria a meta tempo", 5 },
+        { "Domanda e risposta", "Le battute dispari dicono la frase, le pari rispondono con altri chop", 6 },
+        { "Stutter", "Il chop si inceppa a fine battuta e riparte, come col note repeat", 7 },
+        { "In ordine", "Il campione rimontato quasi com'era, con un chop scambiato per battuta", 0 },
+        { "Cyber chop", "Chop corti e raffiche a trentaduesimi su batteria cyber soffusa", 8 },
+        { "Mezzo tempo soul", "Un chop lungo per battuta e un richiamo prima della successiva, batteria a meta tempo", 9 },
+        { "Spezzato sperimentale", "Chop fuori griglia e silenzi: niente e' dove te lo aspetti", 10 } };
     return M;
 }
 struct PStyle { const char* name; const char* desc; };
@@ -444,7 +477,15 @@ void drums (Ctx& c, const DStyle& S, bool allowMel = true)
         // hat
         if (hat >= 0)
         {
-            if (S.hatMode == 0 && ht != nullptr) c.lane (hat, ht, b, 0.85f);
+            if (S.hatMode == 0 && ht != nullptr)
+            {
+                c.lane (hat, ht, b, 0.85f);
+                if (S.roll > 0 && r.nextFloat() < S.roll * 0.5f)
+                {   // ogni tanto un rullo anche sugli hat a righe (terzine o trentaduesimi su un movimento)
+                    const int beat = r.nextInt (4); const bool trip = r.nextBool(); const double b0 = b * kBar + beat * 96.0 + (r.nextBool() ? 48.0 : 0.0);
+                    for (int q = 0; q < (trip ? 3 : 4); ++q) c.hit (hat, b0 + q * (trip ? 16.0 : 12.0), 56 + q * 12);
+                }
+            }
             else if (S.hatMode == 1)
             {   // trap: base in ottavi o sedicesimi, con rulli in terzine o trentaduesimi
                 const bool sixteen = r.nextFloat() < 0.45f;
@@ -505,6 +546,38 @@ void drums (Ctx& c, const DStyle& S, bool allowMel = true)
             else if (hat >= 0) for (int q = 0; q < 4; ++q) c.hit (hat, t + 24 + q * 6.0, 50 + q * 8);
         }
     }
+    // stili sperimentali: buchi, colpi fuori griglia, raffiche e stacchi (implosioni ed esplosioni)
+    if (S.drop > 0 || S.drift > 0 || S.glitch > 0)
+    {
+        auto isDrumPad = [&] (int p) { const int ro = padRole (c.P, p); return (ro >= R_KICK && ro <= R_CYM) || ro == R_808; };
+        std::vector<PatEv> out;
+        for (auto e : c.ev)
+        {
+            const bool down = std::fmod (e.tick, (double) kBar) < 1.0;
+            const bool mainBack = e.pad == back && e.vel >= 110;
+            if (! down && ! mainBack && isDrumPad (e.pad) && r.nextFloat() < S.drop) continue;
+            if (! down && S.drift > 0 && isDrumPad (e.pad)) e.tick = juce::jmax (0.0, e.tick + r.nextInt ({ -(int) S.drift, (int) S.drift + 1 }));
+            out.push_back (e);
+        }
+        c.ev = out;
+        for (int b = 0; b < c.bars; ++b)
+        {
+            if (r.nextFloat() < S.glitch)
+            {   // raffica: un colpo che si ripete veloce e cala (o cresce)
+                std::vector<PatEv> cand; for (auto& e : c.ev) if (e.tick >= b * kBar && e.tick < (b + 1) * kBar && isDrumPad (e.pad) && e.pad != p808) cand.push_back (e);
+                if (! cand.empty())
+                {
+                    const auto e = cand[(size_t) r.nextInt ((int) cand.size())]; const int nn = 3 + r.nextInt (4); const double sp = r.nextBool() ? 12.0 : 6.0; const bool up = r.nextBool();
+                    for (int q = 1; q <= nn; ++q) c.hit (e.pad, e.tick + q * sp, juce::jlimit (30, 120, up ? 50 + q * 12 : e.vel - q * 12));
+                }
+            }
+            if (r.nextFloat() < S.glitch * 0.5f)
+            {   // stacco: un movimento intero si svuota (mai il primo)
+                const double t0 = b * kBar + (1 + r.nextInt (3)) * 96.0;
+                c.ev.erase (std::remove_if (c.ev.begin(), c.ev.end(), [&] (const PatEv& e) { return e.tick >= t0 && e.tick < t0 + 96 && isDrumPad (e.pad); }), c.ev.end());
+            }
+        }
+    }
     // piatto all'inizio, una volta
     if (c.pad (R_CYM) >= 0 && c.bars >= 4 && r.nextFloat() < 0.35f) c.hit (c.pad (R_CYM), 0, 96);
     // vinile sotto, una volta ogni due battute
@@ -548,8 +621,10 @@ juce::String mpc (Processor& P, const MStyle& S, juce::uint32 seed, int sel)
     Ctx c (P, seed);
     for (auto& v : c.pads) v.erase (std::remove_if (v.begin(), v.end(), [&] (int p) { return std::find (chops.begin(), chops.end(), p) != chops.end(); }), v.end());
     c.bars = 4;
-    static const int drumStyle[] = { 0, 2, 1, 3, 4 };   // boom bap, jazz hop, dusty, lo-fi, trap
-    const auto& ds = dstyles()[(size_t) drumStyle[juce::jlimit (0, 4, S.drum)]];
+    static const char* drumStyle[] = { "Boom Bap", "Jazz Hop", "Boom Bap Dusty", "Lo-fi", "Trap", "Trap Half Time", "Golden Era", "Boom Bap Premier",
+                                       "Cyberpunk Soffuso", "Half Time Boom Bap", "Sperimentale Estremo" };
+    int dsx = 0; for (int i = 0; i < (int) dstyles().size(); ++i) if (juce::String (dstyles()[(size_t) i].name) == drumStyle[juce::jlimit (0, 10, S.drum)]) dsx = i;
+    const auto& ds = dstyles()[(size_t) dsx];
     drums (c, ds, false);
     auto& r = c.r; const int n = (int) chops.size();
     auto ch = [&] (int k) { return chops[(size_t) (((k % n) + n) % n)]; };
@@ -581,6 +656,62 @@ juce::String mpc (Processor& P, const MStyle& S, juce::uint32 seed, int sel)
             case 4:           // lo-fi: due chop lunghi per battuta
                 c.hit (ch (order[(size_t) ((b * 2) % n)]), b * kBar, 96); c.hit (ch (order[(size_t) ((b * 2 + 1) % n)]), b * kBar + 192.0, 90);
                 break;
+            case 6:           // terzine: ottavi in terzina (12 per battuta), chop che girano
+            {
+                static const int pos[] = { 0, 3, 5, 6, 9, 11 };
+                for (int q = 0; q < 6; ++q) if (q == 0 || r.nextFloat() < 0.7f) c.hit (ch (order[(size_t) ((b * 6 + q) % n)]), b * kBar + pos[q] * 32.0, q == 0 ? 104 : 90);
+                break;
+            }
+            case 7:           // domanda e risposta
+                if (b % 2 == 0) { for (int q = 0; q < 4; ++q) c.hit (ch (order[(size_t) (q % n)]), b * kBar + q * 96.0, 104); }
+                else
+                {
+                    static const int pos[] = { 2, 5, 8, 11, 14 };
+                    const bool lastAns = b == c.bars - 1;
+                    for (int q = 0; q < 5; ++q) if (q < 3 || r.nextFloat() < 0.6f) c.hit (ch (order[(size_t) ((lastAns ? 7 - q : 4 + q) % n)]), b * kBar + pos[q] * 24.0, 92);
+                }
+                break;
+            case 8:           // stutter: due chop, poi l'ultimo si inceppa e accelera
+            {
+                const int k = order[(size_t) (b % n)], k2 = order[(size_t) ((b + 1) % n)];
+                c.hit (ch (k), b * kBar, 104); c.hit (ch (k2), b * kBar + 6 * 24.0, 94);
+                const int from = r.nextBool() ? 12 : 14;
+                for (int s = from; s < 16; ++s) c.hit (ch (k2), b * kBar + s * 24.0, 70 + (s - from) * 8);
+                if (r.nextFloat() < 0.6f) for (int q = 0; q < 4; ++q) c.hit (ch (k2), b * kBar + 14 * 24.0 + q * 12.0, 80 + q * 8);
+                break;
+            }
+            case 9:           // in ordine: il loop rimontato a ottavi, un solo scambio per battuta
+            {
+                std::vector<int> seq; for (int k = 0; k < 8; ++k) seq.push_back (k % n);
+                const int a = r.nextInt (8), bb = r.nextInt (8); std::swap (seq[(size_t) a], seq[(size_t) bb]);
+                for (int q = 0; q < 8; ++q) c.hit (ch (seq[(size_t) q]), b * kBar + q * 48.0, q % 2 ? 90 : 102);
+                break;
+            }
+            case 10:          // cyber: chop corti e raffiche
+            {
+                static const int pos[] = { 0, 3, 6, 8, 11, 14 };
+                for (int q = 0; q < 6; ++q) if (q == 0 || r.nextFloat() < 0.65f) c.hit (ch (order[(size_t) ((b * 2 + q) % n)]), b * kBar + pos[q] * 24.0, 96);
+                for (int k = 0; k < 1 + r.nextInt (2); ++k)
+                {
+                    const double t = b * kBar + (r.nextInt (7) * 2 + 1) * 24.0; const int kk = order[(size_t) r.nextInt (n)];
+                    for (int q = 0; q < 4; ++q) c.hit (ch (kk), t + q * 12.0, 60 + q * 12);
+                }
+                break;
+            }
+            case 11:          // mezzo tempo soul: un chop lungo e un richiamo
+                c.hit (ch (order[(size_t) (b % n)]), b * kBar, 104);
+                if (b % 2 == 1 || r.nextFloat() < 0.4f) c.hit (ch (order[(size_t) ((b + 3) % n)]), b * kBar + 14 * 24.0, 82);
+                break;
+            case 12:          // spezzato: pochi colpi, fuori griglia, un movimento vuoto
+            {
+                const int hole = 1 + r.nextInt (3);
+                for (int s = 0; s < 16; ++s)
+                {
+                    if (s / 4 == hole) continue;
+                    if (s == 0 || r.nextFloat() < 0.28f) c.hit (ch (order[(size_t) ((b * 5 + s) % n)]), b * kBar + s * 24.0 + (s ? r.nextInt ({ -10, 11 }) : 0), s == 0 ? 104 : 84 + r.nextInt (20));
+                }
+                break;
+            }
             default:          // trap: un chop per battuta, lungo
                 c.hit (ch (order[(size_t) (b % n)]), b * kBar, 100); if (r.nextBool()) c.hit (ch (order[(size_t) ((b + 2) % n)]), b * kBar + 10 * 24.0, 88);
                 break;
@@ -837,7 +968,7 @@ std::vector<GenPreset> genPresets (int style)
     return v;
 }
 
-juce::String generate (Processor& P, int style, juce::uint32 seed, int sel)
+static juce::String generateBase (Processor& P, int style, juce::uint32 seed, int sel, int want)
 {
     const auto& st = genStyles()[(size_t) juce::jlimit (0, (int) genStyles().size() - 1, style)];
     if (st.cat == GC_MPC) return mpc (P, mstyles()[(size_t) st.idx], seed, sel);
@@ -845,7 +976,7 @@ juce::String generate (Processor& P, int style, juce::uint32 seed, int sel)
     if (st.cat == GC_PROGMPC) return progMpc (P, st.idx, seed, sel);
     const auto& ds = dstyles()[(size_t) st.idx];
     Ctx c (P, seed);
-    c.bars = c.r.nextFloat() < 0.2f ? 2 : ds.bars;
+    c.bars = juce::jlimit (1, ds.bars, want);   // il giro di base (con il suo fill) sta dentro la lunghezza scelta
     drums (c, ds);
     c.finish();
     { const juce::SpinLock::ScopedLockType l (P.recLock); P.events = c.ev; P.patternBars = c.bars; }
@@ -854,7 +985,139 @@ juce::String generate (Processor& P, int style, juce::uint32 seed, int sel)
     if (c.ev.empty()) return "Il kit e vuoto: carica dei suoni o un kit e riprova";
     if (c.pad (R_KICK) < 0 && c.pad (R_808) < 0) miss << " (nel kit manca una cassa)";
     if (c.pad (R_SNARE) < 0 && c.pad (R_CLAP) < 0) miss << " (manca rullante o clap)";
-    return st.name + ": " + juce::String (c.bars) + " battute" + miss;
+    return st.name + miss;
+}
+
+// GENERA rispetta la lunghezza scelta (1, 2, 4, 8): il giro di base si allunga con le variazioni sulle battute di fine frase
+juce::String generate (Processor& P, int style, juce::uint32 seed, int sel)
+{
+    const int want = juce::jlimit (1, 8, P.patternBars.load());
+    auto msg = generateBase (P, style, seed, sel, want);
+    if (msg.startsWith ("MPC: serve") || msg.startsWith ("Il kit")) return msg;   // non ha scritto niente: il pattern di prima resta com'era
+    const int got = P.patternBars.load();
+    if (want > got) extendPattern (P, want, seed * 2654435761u + 7);
+    else if (want < got) P.patternBars = want;
+    return msg + "  |  " + juce::String (P.patternBars.load()) + (P.patternBars.load() == 1 ? " battuta" : " battute");
+}
+
+// ----------------------------------------------------------------------- VARIA
+// Riparte sempre dal pattern di base (quello prima del primo VARIA), cosi' la quantita' si dosa davvero.
+// Cosa cambia, piu' la quantita' sale: dinamiche, ghost aggiunti o tolti, hat che si aprono in rulli o lasciano spazio,
+// casse spostate, aggiunte o tolte (l'808 che le segue va con loro), e il fill di fine frase sulle battute scelte.
+juce::String vary (Processor& P, float amt, int where, juce::uint32 seed)
+{
+    amt = juce::jlimit (0.01f, 1.0f, amt);
+    { const juce::SpinLock::ScopedLockType l (P.recLock);
+      auto same = [] (const std::vector<PatEv>& a, const std::vector<PatEv>& b)
+      { if (a.size() != b.size()) return false; for (size_t i = 0; i < a.size(); ++i) if (a[i].pad != b[i].pad || a[i].vel != b[i].vel || std::abs (a[i].tick - b[i].tick) > 1e-6) return false; return true; };
+      if (P.varBase.empty() || ! same (P.events, P.varOut) || P.varBaseBars != P.patternBars.load()) { P.varBase = P.events; P.varBaseBars = P.patternBars.load(); } }
+    const int bars = juce::jmax (1, P.varBaseBars);
+    std::vector<PatEv> ev = P.varBase;
+    if (ev.empty()) return "VARIA: il sequencer e' vuoto";
+    juce::Random r (mix (seed));
+    constexpr double st = kBar / 16.0;
+    int padOf[kRoles]; for (auto& x : padOf) x = -1;
+    for (int p = 0; p < kPads; ++p) { const int ro = padRole (P, p); if (padOf[ro] < 0) padOf[ro] = p; }
+    auto used = [&ev] (int p) { if (p < 0) return false; for (auto& e : ev) if (e.pad == p) return true; return false; };
+    const int snare = used (padOf[R_SNARE]) ? padOf[R_SNARE] : used (padOf[R_CLAP]) ? padOf[R_CLAP] : -1;
+    const int ghostPad = padOf[R_SNARE] >= 0 ? padOf[R_SNARE] : snare;
+    const int hat = used (padOf[R_HAT]) ? padOf[R_HAT] : -1, open = padOf[R_OPEN], kick = used (padOf[R_KICK]) ? padOf[R_KICK] : -1, b808 = padOf[R_808], tom = padOf[R_TOM], cym = padOf[R_CYM];
+    auto isDrum = [&] (int p) { const int ro = padRole (P, p); return ro >= R_KICK && ro <= R_CYM; };
+    // battute da toccare
+    std::vector<int> target;
+    for (int b = 0; b < bars; ++b)
+    {
+        const bool phraseEnd = b % 4 == 3 || b == bars - 1;
+        if (where == 0 ? phraseEnd : where == 1 ? (bars == 1 || b >= bars / 2) : true) target.push_back (b);
+    }
+    auto inBar = [] (const PatEv& e, int b) { return e.tick >= b * (double) kBar && e.tick < (b + 1) * (double) kBar; };
+    auto has = [&ev] (int p, double t) { for (auto& e : ev) if (e.pad == p && std::abs (e.tick - t) < 6) return true; return false; };
+    auto clear = [&ev] (double t0, double t1, std::function<bool (int)> which) { ev.erase (std::remove_if (ev.begin(), ev.end(), [&] (const PatEv& e) { return e.tick >= t0 && e.tick < t1 && which (e.pad); }), ev.end()); };
+    int changes = 0;
+    for (int b : target)
+    {
+        const double t0 = b * (double) kBar;
+        // 1) dinamiche
+        for (auto& e : ev) if (inBar (e, b) && isDrum (e.pad)) e.vel = juce::jlimit (25, 127, e.vel + r.nextInt ({ -(int) (3 + 12 * amt), (int) (3 + 8 * amt) + 1 }));
+        // 2) ghost: tolti o aggiunti sul rullante
+        if (ghostPad >= 0)
+        {
+            const size_t before = ev.size();
+            ev.erase (std::remove_if (ev.begin(), ev.end(), [&] (const PatEv& e) { return inBar (e, b) && e.pad == ghostPad && e.vel < 66 && r.nextFloat() < amt * 0.45f; }), ev.end());
+            changes += (int) (before - ev.size());
+            for (int s : { 3, 6, 7, 9, 10, 13, 15 }) if (r.nextFloat() < amt * 0.22f && ! has (ghostPad, t0 + s * st)) { ev.push_back ({ t0 + s * st, ghostPad, 30 + r.nextInt (22) }); ++changes; }
+        }
+        // 3) hat: un rullo su un movimento, oppure qualche colpo tolto per fare spazio
+        if (hat >= 0)
+        {
+            if (r.nextFloat() < amt * 0.7f)
+            {
+                const int beat = 1 + r.nextInt (3); const double b0 = t0 + beat * 96.0 + (r.nextBool() ? 48.0 : 0.0); const bool trip = r.nextBool();
+                clear (b0, b0 + 48, [hat] (int p) { return p == hat; });
+                for (int q = 0; q < (trip ? 3 : 4); ++q) ev.push_back ({ b0 + q * (trip ? 16.0 : 12.0), hat, 52 + q * 12 });
+                ++changes;
+            }
+            const size_t before = ev.size();
+            ev.erase (std::remove_if (ev.begin(), ev.end(), [&] (const PatEv& e) { return inBar (e, b) && e.pad == hat && std::fmod (e.tick, 96.0) > 1 && r.nextFloat() < amt * 0.18f; }), ev.end());
+            changes += (int) (before - ev.size());
+            if (open >= 0 && r.nextFloat() < amt * 0.3f && ! has (open, t0 + 14 * st)) { ev.push_back ({ t0 + 14 * st, open, 92 }); ++changes; }
+        }
+        // 4) cassa (e 808 che la segue): spostata, aggiunta o tolta, mai sull'uno
+        if (kick >= 0)
+        {
+            std::vector<size_t> ks; for (size_t i = 0; i < ev.size(); ++i) if (ev[i].pad == kick && inBar (ev[i], b) && ev[i].tick - t0 > 1) ks.push_back (i);
+            auto follow = [&] (double from, double to) { for (auto& e : ev) if (e.pad == b808 && std::abs (e.tick - from) < 6) e.tick = to; };
+            if (! ks.empty() && r.nextFloat() < amt * 0.5f)
+            {
+                auto& e = ev[ks[(size_t) r.nextInt ((int) ks.size())]]; const double old = e.tick;
+                const double nt = juce::jlimit (t0 + st, t0 + kBar - st, old + (r.nextBool() ? 1 : -1) * st * (1 + r.nextInt (2)));
+                if (! has (kick, nt)) { e.tick = nt; follow (old, nt); ++changes; }
+            }
+            if (r.nextFloat() < amt * 0.35f)
+            {
+                const double t = t0 + (8 + r.nextInt (4) * 2) * st;
+                if (! has (kick, t)) { ev.push_back ({ t, kick, 92 }); if (b808 >= 0 && used (b808) && r.nextBool()) ev.push_back ({ t, b808, 96 }); ++changes; }
+            }
+            if (! ks.empty() && r.nextFloat() < amt * 0.25f)
+            {
+                const double t = ev[ks.back()].tick; ev.erase (std::remove_if (ev.begin(), ev.end(), [&] (const PatEv& e) { return (e.pad == kick || e.pad == b808) && std::abs (e.tick - t) < 6; }), ev.end()); ++changes;
+            }
+        }
+        // 5) fill di fine frase (piu' lungo con la quantita' alta)
+        const bool phraseEnd = b % 4 == 3 || b == bars - 1;
+        if (phraseEnd && r.nextFloat() < 0.25f + amt * 0.75f)
+        {
+            const int from = amt > 0.66f ? 8 : amt > 0.33f ? 12 : 14;
+            int kind = r.nextInt (amt > 0.5f ? 5 : 3);
+            if (snare < 0 && (kind == 0 || kind == 4)) kind = 1;
+            if (hat < 0 && kind == 1) kind = 2;
+            switch (kind)
+            {
+                case 0: clear (t0 + from * st, t0 + kBar, [&] (int p) { return p == snare || p == hat; });
+                        for (int s = from; s < 16; ++s) ev.push_back ({ t0 + s * st, (tom >= 0 && amt > 0.6f && s % 3 == 2) ? tom : snare, juce::jlimit (40, 127, 60 + (s - from) * 9) });
+                        break;
+                case 1: clear (t0 + juce::jmax (from, 12) * st, t0 + kBar, [hat] (int p) { return p == hat; });
+                        for (int k = 0; k < (16 - juce::jmax (from, 12)) * 2; ++k) ev.push_back ({ t0 + juce::jmax (from, 12) * st + k * st * 0.5, hat, 48 + k * 6 });
+                        break;
+                case 2: clear (t0 + juce::jmax (from, 12) * st, t0 + kBar, [&] (int p) { return isDrum (p) || p == b808; });   // stacco
+                        if (snare >= 0) ev.push_back ({ t0 + 15 * st, snare, 96 });
+                        break;
+                case 3: clear (t0 + 8 * st, t0 + kBar, [&] (int p) { return p == kick || p == b808 || p == snare; });   // si svuota e riparte
+                        if (snare >= 0) for (int s : { 12, 13, 14, 15 }) ev.push_back ({ t0 + s * st, snare, 70 + (s - 12) * 15 });
+                        break;
+                default: if (snare >= 0) for (int q = 0; q < 6; ++q) ev.push_back ({ t0 + 8 * st + q * 32.0, snare, 64 + q * 10 });   // terzine di rullante
+                        break;
+            }
+            if (cym >= 0 && b + 1 < bars && amt > 0.5f) ev.push_back ({ (b + 1) * (double) kBar, cym, 96 });
+            ++changes;
+        }
+    }
+    // un colpo per pad e per istante
+    std::sort (ev.begin(), ev.end(), [] (const PatEv& a, const PatEv& b) { return a.tick < b.tick || (a.tick == b.tick && a.pad < b.pad); });
+    ev.erase (std::unique (ev.begin(), ev.end(), [] (const PatEv& a, const PatEv& b) { return a.pad == b.pad && std::abs (a.tick - b.tick) < 3; }), ev.end());
+    { const juce::SpinLock::ScopedLockType l (P.recLock); P.events = ev; P.varOut = ev; }
+    static const char* wn[] = { "fine frase (4a e 8a)", "seconda meta", "ovunque" };
+    return "VARIA " + juce::String (juce::roundToInt (amt * 100)) + "% su " + wn[juce::jlimit (0, 2, where)] + ": " + juce::String (changes) + (changes == 1 ? " cambio" : " cambi") + " (rifai VARIA per un'altra versione)";
 }
 
 juce::String regenRow (Processor& P, int style, juce::uint32 seed, int pad)

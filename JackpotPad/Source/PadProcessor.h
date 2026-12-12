@@ -120,7 +120,9 @@ public:
     void preview (SamplePtr s) { prevKeep = s; { const juce::SpinLock::ScopedLockType l (sLock); prevNext = std::move (s); } prevReq = prevReq.load() + 1; }
     SamplePtr prevKeep;   // l'ultimo ascolto resta vivo qui: il thread audio non e' mai l'ultimo a lasciarlo
     // annulla / ripeti: istantanee dei pad prese dall'editor quando cambia qualcosa
-    struct Snap { float v[kPads][kNumPadParams]; int col[kPads]; SamplePtr s[kPads], s2[kPads]; juce::String kit; };
+    // stato per ANNULLA / RIFAI: pad, suoni, kit e anche il pattern del sequencer (e gli accordi delle progressioni)
+    struct Snap { float v[kPads][kNumPadParams]; int col[kPads]; SamplePtr s[kPads], s2[kPads]; juce::String kit;
+                  std::vector<PatEv> ev; int bars = 2; int chN[kPads] {}; int chIv[kPads][5] {}; juce::String chName[kPads]; };
     Snap capture() const;
     void restore (const Snap&);
     static bool same (const Snap&, const Snap&);
@@ -183,7 +185,16 @@ public:
     void varyPattern();
     double swingTick (double tick) const;      // posizione con swing applicato
     juce::File writeMidi (bool withSwing);
-    std::atomic<int> patternBars { 2 };
+    std::atomic<int> patternBars { 4 };
+    // VARIA: quantita (0..1) e dove (0 fine frase 4a/8a, 1 seconda meta, 2 ovunque). Ogni VARIA riparte dal pattern di base,
+    // cosi' la manopola dosa davvero e non si accumulano variazioni su variazioni
+    std::atomic<float> varAmt { 0.35f }; std::atomic<int> varWhere { 0 };
+    std::vector<PatEv> varBase, varOut; int varBaseBars = 0;
+    // cronologia dei pattern (GENERA, VARIA, RANDOM, preset, lunghezza): si torna indietro con < e >
+    struct PatHist { std::vector<PatEv> ev; int bars = 2; int style = 0; juce::String info; };
+    std::vector<PatHist> patHist; int patIdx = -1;
+    void patRemember (const juce::String& info = {});   // aggiunge il pattern attuale alla cronologia (se e' cambiato)
+    bool patStep (int dir);                              // -1 indietro, +1 avanti
     std::atomic<int> seqMute { 0 };            // bit0 = pad 1-8 spenti nel sequencer, bit1 = pad 9-16
     bool seqMuted (int padIdx) const { return (seqMute.load() >> (padIdx / 8 & 1)) & 1; }
     int loopTicks() const { return patternBars.load() * kBar; }

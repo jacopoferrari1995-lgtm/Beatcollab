@@ -534,6 +534,8 @@ int main (int argc, char** argv)
               std::printf ("  16 pad accesi   %6.2f ms\n", (juce::Time::getMillisecondCounterHiRes() - t0) / 20); juce::ignoreUnused (r); }
             return 0;
         }
+        if (auto* jg = std::getenv ("JGEN")) { p.loadFactoryKit (3); p.patternBars = std::atoi (jg); ed.runGen (12345); if (std::getenv ("JVARY")) { p.varAmt = 0.8f; p.varWhere = 1; ed.doVary(); } ed.selectPad (0); for (int i = 0; i < 3; ++i) ed.screen.repaint(); }
+        if (auto* jf = std::getenv ("JFADE")) { p.pad[0].v[FADEIN] = (float) std::atof (jf); p.pad[0].v[FADEOUT] = 900; }
         if (std::getenv ("JTICK")) { for (int i = 0; i < 20; ++i) ed.tickForTest(); std::printf ("timer ok\n"); }
         if (std::getenv ("JKITS")) ed.kitBrowser.open();
         if (std::getenv ("JLIVE")) { ed.toggleLive(); for (int i = 0; i < 3; ++i) ed.screen.repaint(); }
@@ -542,6 +544,37 @@ int main (int argc, char** argv)
         return 0;
     }
     juce::ScopedJuceInitialiser_GUI gui;
+    if (argc > 1 && juce::String (argv[1]) == "gen2")
+    {   // lunghezza rispettata, MPC su un loop, VARIA a varie quantita', cronologia
+        Processor p; p.prepareToPlay (48000, 480); p.loadFactoryKit (3);
+        auto ascii = [&] (const char* title)
+        {
+            std::printf ("\n== %s  (%d battute)\n", title, p.patternBars.load());
+            for (int k = 0; k < kPads; ++k)
+            {
+                juce::String row; for (int st = 0; st < p.patternBars.load() * 16; ++st) { char c = '.'; for (auto& e : p.events) if (e.pad == k && e.tick >= st * 24.0 && e.tick < st * 24.0 + 24) c = e.vel > 100 ? 'X' : e.vel > 64 ? 'x' : 'o'; row << c << (st % 16 == 15 ? "|" : ""); }
+                if (row.containsAnyOf ("Xxo")) std::printf ("%2d %-9s %s\n", k + 1, roleName (padRole (p, k)), row.toRawUTF8());
+            }
+        };
+        int trap = 0; for (int i = 0; i < (int) genStyles().size(); ++i) if (genStyles()[(size_t) i].name == "Trap Spaziosa") trap = i;
+        for (int L : { 8, 2 }) { p.patternBars = L; generate (p, trap, 7, -1); ascii ("Trap Spaziosa"); }
+        p.patternBars = 8; generate (p, 0, 9, -1); ascii ("Boom Bap 8");
+        for (float a : { 0.05f, 0.5f, 1.0f }) { const auto m = vary (p, a, 0, 3); std::printf ("%s\n", m.toRawUTF8()); ascii ("varia fine frase"); }
+        { const auto m = vary (p, 0.7f, 1, 4); std::printf ("%s\n", m.toRawUTF8()); ascii ("varia seconda meta"); }
+        // MPC su un loop sintetico di 2 s
+        auto sd = std::make_shared<SampleData>(); sd->sr = 48000; sd->buf.setSize (2, 96000); juce::Random rr (3);
+        for (int i = 0; i < 96000; ++i) { const float v = 0.3f * (float) std::sin (i * 0.01 * (1 + (i / 12000))) * (rr.nextFloat() * 0.2f + 0.8f); sd->buf.setSample (0, i, v); sd->buf.setSample (1, i, v); }
+        sd->name = "Soul loop"; p.setSample (15, sd); p.padCat[15] = "LOOP";
+        for (int i = 0; i < (int) genStyles().size(); ++i) if (genStyles()[(size_t) i].cat == GC_MPC)
+        { p.loadFactoryKit (3); p.setSample (15, sd); p.padCat[15] = "LOOP"; p.patternBars = 4; const auto m = generate (p, i, 11, 15); std::printf ("\n%s\n", m.toRawUTF8()); ascii (genStyles()[(size_t) i].name.toRawUTF8()); }
+        // cronologia
+        p.patHist.clear(); p.patIdx = -1; p.patternBars = 4; generate (p, 0, 1, -1); p.patRemember ("a"); generate (p, 0, 2, -1); p.patRemember ("b");
+        const auto n1 = p.events.size(); p.patStep (-1); const auto n0 = p.events.size(); p.patStep (1);
+        std::printf ("\ncronologia: %d voci, indietro %zu -> %zu, avanti di nuovo %zu\n", (int) p.patHist.size(), n1, n0, p.events.size());
+        // annulla con il pattern
+        p.commitIfChanged(); generate (p, 0, 3, -1); p.commitIfChanged(); const auto nA = p.events.size(); p.undo(); std::printf ("annulla: %zu -> %zu\n", nA, p.events.size());
+        return 0;
+    }
     if (argc > 1 && juce::String (argv[1]) == "gen")
     {
         Processor p; p.prepareToPlay (48000, 480);
