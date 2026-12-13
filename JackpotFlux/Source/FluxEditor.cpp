@@ -130,7 +130,7 @@ void Editor::paintStatic (juce::Graphics& g)
     panel (g, { 916, 676, 340, 108 }, K::mint); title (g, { 916, 676, 340, 108 }, "SUONO INTERNO", K::mint);
     g.setFont (cap (6.5f)); g.setColour (K::faint);
     g.drawText ("SUONO", juce::Rectangle<float> (62, 182, 118, 10), juce::Justification::centredLeft);
-    { const char* hd[5] = { "M", "V", "NEW", "LOCK", "CH" }; const float hx[5] = { 174, 196, 218, 240, 262 }; const float hw[5] = { 20, 20, 20, 20, 26 };
+    { const char* hd[5] = { "SUONA", "V", "NEW", "LOCK", "CH" }; const float hx[5] = { 174, 196, 218, 240, 262 }; const float hw[5] = { 20, 20, 20, 20, 26 };
       for (int i = 0; i < 5; ++i) g.drawText (hd[i], juce::Rectangle<float> (hx[i] - 4, 182, hw[i] + 8, 10), juce::Justification::centred); }
     g.drawText (U ("SEZIONI  (macro e corsie di ognuna, il brano le usa)"), juce::Rectangle<float> (932, 334, 320, 12), juce::Justification::centredLeft);
     g.drawText (U ("MEMORIA  (clic richiama, shift + clic salva)"), juce::Rectangle<float> (932, 388, 320, 12), juce::Justification::centredLeft);
@@ -193,14 +193,14 @@ void Editor::paint (juce::Graphics& g)
     const bool drum1 = proc.v ("drum1") > 0.5f;
     for (int l = 0; l < NL; ++l)
     {
-        auto r = laneR[l]; const bool mu = S->mute[(size_t) l]; const auto c = laneCol (l).withMultipliedAlpha (mu ? 0.45f : 1.0f);
+        auto r = laneR[l]; const bool mu = proc.laneOff (l); const auto c = laneCol (l).withMultipliedAlpha (mu ? 0.45f : 1.0f);
         // nome e suono (clic = menu del suono)
         const auto nr = nameR[l];
         g.setColour (c.withAlpha (0.07f)); g.fillRoundedRectangle (nr, 5);
         g.setFont (f (10.0f, 1)); g.setColour (mu ? K::faint : K::ink); g.drawText (laneName (l), nr.withTrimmedLeft (8).withHeight (15).translated (0, 1), juce::Justification::centredLeft);
         { const auto& ls = (*snd)[(size_t) l]; g.setFont (f (7.5f)); g.setColour (c);
           g.drawText (soundLabel (l, ls).toUpperCase() + (std::abs (ls.gainDb) > 0.1f ? juce::String (" ") + (ls.gainDb > 0 ? "+" : "") + juce::String (juce::roundToInt (ls.gainDb)) : juce::String()) + "  v", nr.withTrimmedLeft (8).withTrimmedTop (15).withHeight (11), juce::Justification::centredLeft, true); }
-        chip (g, muteR[l], "M", mu, K::red, 7.0f); chip (g, varLR[l], "V", S->var[(size_t) l], K::amber, 7.0f); chip (g, diceR[l], U ("\xe2\x9f\xb3"), false, K::pink, 7.5f);
+        chip (g, muteR[l], mu ? "OFF" : "ON", ! mu, K::mint, 6.0f); chip (g, varLR[l], "V", S->var[(size_t) l], K::amber, 7.0f); chip (g, diceR[l], U ("\xe2\x9f\xb3"), false, K::pink, 7.5f);
         { const bool lk = proc.lockLane[(size_t) l]; if (lk) { g.setColour (K::cyan.withAlpha (0.15f)); g.fillRoundedRectangle (lockR[l], 4); } padlock (g, lockR[l], lk, K::cyan); }
         g.setFont (num (7.0f)); g.setColour (c); g.drawText (juce::String (drum1 && isDrum (l) ? 1 : l + 1), juce::Rectangle<float> (262, r.getY(), 26, r.getHeight()), juce::Justification::centred);
         // il rullo
@@ -221,11 +221,15 @@ void Editor::paint (juce::Graphics& g)
         if (S->lane[(size_t) l].empty()) { g.setFont (f (7.5f)); g.setColour (K::faint); g.drawText (U ("vuota: trascina un .mid o premi \xe2\x9f\xb3"), r.reduced (8, 0), juce::Justification::centredLeft); }
     }
     if (proc.uiPlaying.load()) { const float x = laneR[0].getX() + laneR[0].getWidth() * (float) std::fmod (ppq, (double) BARS * BPB) / (BARS * BPB); g.setColour (K::ink.withAlpha (0.7f)); g.fillRect (x, laneR[0].getY() - 4, 1.5f, laneR[NL - 1].getBottom() - laneR[0].getY() + 8); }
+    if (editLane >= 0) paintEditor (g);
+    else
+    {
     chip (g, drumR, drum1 ? "BATTERIA TUTTA SU CH 1" : "OGNI CORSIA SUL SUO CANALE", drum1, K::amber, 7.5f);
     chip (g, kitR, "KIT CASUALE", false, K::mint, 8.0f);
     g.setFont (f (7.5f)); g.setColour (K::faint);
     g.setColour (info.isNotEmpty() ? K::ink : K::faint);
-    g.drawText (info.isNotEmpty() ? info : U ("M muto  |  V varia con le macro  |  \xe2\x9f\xb3 parte nuova  |  lucchetto: resta  |  CH canale MIDI"), juce::Rectangle<float> (436, 630, 456, 22), juce::Justification::centredLeft, true);
+    g.drawText (info.isNotEmpty() ? info : U ("clic sul rullo = modifica note  |  ON/OFF suona  |  V varia  |  \xe2\x9f\xb3 parte nuova  |  lucchetto"), juce::Rectangle<float> (436, 630, 456, 22), juce::Justification::centredLeft, true);
+    }
     // ---------------- 4 fallo vivere
     chip (g, varR, "VARIATE", flash > 0, K::amber, 10.0f);
     chip (g, abR, proc.abOriginal.load() ? "ORIG." : "A / B", proc.abOriginal.load(), K::red, 8.0f);
@@ -363,7 +367,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
     if (ideaR.contains (p)) { proc.newIdea(); flashIdea = 8; repaint(); return; }
     if (prevR.contains (p)) { proc.histStep (-1); repaint(); return; }
     if (nextR.contains (p)) { proc.histStep (1); repaint(); return; }
-    if (kitR.contains (p)) { proc.randomKit (proc.kitSource); repaint(); return; }
+    if (kitR.contains (p) && editLane < 0) { proc.randomKit (proc.kitSource); repaint(); return; }
     if (fmtR.contains (p)) { proc.fmtWav = ! proc.fmtWav; repaint(); return; }
     if (playR.contains (p)) { proc.setV ("play", proc.v ("play") > 0.5f ? 0.0f : 1.0f); repaint(); return; }
     if (varR.contains (p)) { proc.variate(); flash = 8; repaint(); return; }
@@ -373,16 +377,32 @@ void Editor::mouseDown (const juce::MouseEvent& e)
     if (soundR.contains (p)) { proc.setV ("sound", proc.v ("sound") > 0.5f ? 0.0f : 1.0f); repaint(); return; }
     if (followR.contains (p)) { proc.setV ("follow", proc.v ("follow") > 0.5f ? 0.0f : 1.0f); repaint(); return; }
     if (volR.contains (p)) { volStart = proc.v ("vol"); if (e.getNumberOfClicks() > 1) proc.setV ("vol", -6); return; }
-    if (drumR.contains (p)) { proc.setV ("drum1", proc.v ("drum1") > 0.5f ? 0.0f : 1.0f); repaint(); return; }
+    if (drumR.contains (p) && editLane < 0) { proc.setV ("drum1", proc.v ("drum1") > 0.5f ? 0.0f : 1.0f); repaint(); return; }
+    downLane = -1;
+    if (editLane >= 0 && edR.contains (p)) { edMouseDown (e, p); return; }
+    for (int l = 0; l < NL; ++l) if (editLane < 0 && laneR[l].contains (p)) { downLane = l; return; }
+    if (editLane < 0 && (drumR.contains (p) || kitR.contains (p))) {}
     for (int l = 0; l < NL; ++l)
     {
+        if (editLane >= 0) break;
         if (nameR[l].contains (p)) { soundMenu (l); return; }
-        if (muteR[l].contains (p)) { proc.edit ([l] (Snap& s) { s.mute[(size_t) l] = ! s.mute[(size_t) l]; }); const int cs = juce::roundToInt (proc.v ("section")); proc.sections[(size_t) cs].mute = proc.snap()->mute; repaint(); return; }
+        if (muteR[l].contains (p))
+        {
+            proc.toggleLane (l);
+            info = juce::String (laneName (l)) + (proc.laneOff (l) ? " spenta" : " accesa") + (proc.v ("song") > 0.5f ? U (" nella sezione ") + secName (proc.shownSection()) + U (" del brano") : U (" (anche nella sezione ") + secName (juce::roundToInt (proc.v ("section"))) + ")");
+            repaint(); return;
+        }
         if (varLR[l].contains (p)) { proc.edit ([l] (Snap& s) { s.var[(size_t) l] = ! s.var[(size_t) l]; }); repaint(); return; }
         if (lockR[l].contains (p)) { proc.lockLane[(size_t) l] = ! proc.lockLane[(size_t) l]; repaint(); return; }
         if (diceR[l].contains (p)) { proc.rerollLane (l); info = juce::String (laneName (l)) + U (": parte nuova (< per tornare indietro)."); repaint(); return; }
     }
-    for (int s2 = 0; s2 < NSEC; ++s2) if (secR[s2].contains (p)) { proc.selectSection (s2); repaint(); return; }
+    for (int s2 = 0; s2 < NSEC; ++s2) if (secR[s2].contains (p))
+    {
+        proc.selectSection (s2);
+        juce::StringArray off; for (int l = 0; l < NL; ++l) if (proc.sections[(size_t) s2].mute[(size_t) l] && ! proc.snap()->lane[(size_t) l].empty()) off.add (laneName (l));
+        info = juce::String (secName (s2)) + (off.isEmpty() ? U (": suona tutto") : U (": spente ") + off.joinIntoString (", ")) + (proc.v ("song") > 0.5f ? U ("  (il brano sceglie da solo: spegni SEGUI IL BRANO per sentirla ferma)") : juce::String());
+        repaint(); return;
+    }
     for (int m = 0; m < 8; ++m) if (memR[m].contains (p)) { if (e.mods.isShiftDown()) proc.storeMem (m); else proc.recallMem (m); repaint(); return; }
     if (addR.contains (p)) { proc.edit ([] (Snap& s) { if (s.rules.size() < 7) s.rules.push_back ({ MEL, ARP, DIRADA, true }); }); repaint(); return; }
     juce::Component::SafePointer<Editor> sp (this);
@@ -408,11 +428,13 @@ void Editor::mouseDown (const juce::MouseEvent& e)
 void Editor::mouseDrag (const juce::MouseEvent& e)
 {
     const auto p = e.getMouseDownPosition().toFloat() / scaler.s;
+    if (editLane >= 0 && edR.contains (p)) { edMouseDrag (e, e.position / scaler.s); return; }
     if (volR.contains (p)) { proc.setV ("vol", juce::jlimit (-30.0f, 6.0f, volStart + e.getDistanceFromDragStartX() / scaler.s * 0.25f - e.getDistanceFromDragStartY() / scaler.s * 0.25f)); repaint(); return; }
     if (humR.contains (p)) { proc.setV ("human", juce::jlimit (0.0f, 1.0f, humStart + e.getDistanceFromDragStartX() / scaler.s / humR.getWidth())); repaint(); return; }
     if (fxR.contains (p)) { proc.setV ("fx", juce::jlimit (0.0f, 1.0f, fxStart + e.getDistanceFromDragStartX() / scaler.s / fxR.getWidth())); repaint(); return; }
     if (dragging || e.getDistanceFromDragStart() < 6) return;
-    int lane = -2; if (midiR.contains (p)) lane = -1; else if (songDragR.contains (p)) lane = -3; else for (int l = 0; l < NL; ++l) if (laneR[l].contains (p)) lane = l;
+    int lane = -2; if (midiR.contains (p)) lane = -1; else if (songDragR.contains (p)) lane = -3; else if (editLane < 0) for (int l = 0; l < NL; ++l) if (laneR[l].contains (p)) lane = l;
+    downLane = -1;
     if (lane < -1 && lane != -3) return;
     const bool whole = lane == -3;
     auto f = proc.fmtWav ? proc.exportWav (BARS, whole ? -1 : lane, whole) : proc.exportMidi (BARS, whole ? -1 : lane, whole); if (! f.existsAsFile()) return;
@@ -442,6 +464,8 @@ void Editor::soundMenu (int lane)
         m.addSubMenu ("Riverbero", rv); m.addSubMenu ("Delay (ottavo puntato)", dl);
     }
     m.addItem (80, U ("Nuova parte per questa corsia"));
+    m.addItem (81, U ("Modifica le note..."));
+    if (! isDrum (lane)) { m.addItem (82, U ("Tutta un'ottava su")); m.addItem (83, U ("Tutta un'ottava giu'")); }
     juce::PopupMenu src; static const char* sn[] = { "synth e cyber", "misto", "solo i miei campioni" };
     for (int s = 0; s < 3; ++s) src.addItem (70 + s, sn[s], true, proc.kitSource == s);
     m.addSubMenu (U ("KIT CASUALE pesca da"), src);
@@ -461,6 +485,8 @@ void Editor::soundMenu (int lane)
         else if (r >= 60 && r < 67) { s.gainDb = (float) (-12 + (r - 60) * 3); P.setSound (lane, s); }
         else if (r >= 70 && r < 73) P.kitSource = r - 70;
         else if (r == 80) P.rerollLane (lane);
+        else if (r == 81) sp->openEditor (lane);
+        else if (r == 82 || r == 83) P.octave (lane, r == 82 ? 1 : -1);
         else if (r >= 90 && r <= 99)
         {
             static const float am[4] = { 0.0f, 0.12f, 0.25f, 0.45f };
@@ -518,5 +544,216 @@ void Editor::timerCallback()
     for (size_t i = 0; i < ruleUI.size() && i < S->rules.size(); ++i) if (ruleUI[i].type.contains (mp)) ni = juce::String (ruleName (S->rules[i].type)) + ": " + U (ruleDesc (S->rules[i].type));
     if (ni.isNotEmpty()) info = ni; else if (info.startsWith ("DIRADA") || info.startsWith ("RISPONDE") || info.startsWith ("SEGUE") || info.startsWith ("ROLL")) info = {};
     repaint();
+}
+
+// ======================================================================================== modifica delle note
+static bool inScaleOf (const Snap& S, int n) { static const int mn[7] = { 0, 2, 3, 5, 7, 8, 10 }, mj[7] = { 0, 2, 4, 5, 7, 9, 11 }; const int pc = ((n - S.key) % 12 + 12) % 12; for (int x : S.minor ? mn : mj) if (x == pc) return true; return false; }
+static int snapScale (const Snap& S, int n, int dir) { if (inScaleOf (S, n)) return n; for (int d = 1; d < 3; ++d) { if (inScaleOf (S, n + (dir >= 0 ? d : -d))) return n + (dir >= 0 ? d : -d); if (inScaleOf (S, n - (dir >= 0 ? d : -d))) return n - (dir >= 0 ? d : -d); } return n; }
+void Editor::openEditor (int lane)
+{
+    editLane = lane; edNotes = proc.snap()->lane[(size_t) lane]; sel.clear(); edMode = 0; edChanged = false; edRange();
+    edDnR = { 300, 162, 84, 22 }; edUpR = { 388, 162, 84, 22 }; edGridChipR = { 476, 162, 92, 22 }; edScaleR = { 572, 162, 92, 22 }; edDelR = { 668, 162, 80, 22 }; edAllR = { 752, 162, 50, 22 }; edDoneR = { 806, 162, 86, 22 };
+    info = U ("Modifica: trascina per spostare, bordo destro per allungare, doppio clic per aggiungere, alt+clic per togliere, shift+trascina = di ottava");
+    grabKeyboardFocus(); repaint();
+}
+void Editor::closeEditor() { editLane = -1; sel.clear(); info = {}; repaint(); }
+void Editor::edRange()
+{
+    if (isDrum (editLane)) { edLo = 34; edHi = 52; return; }
+    int lo = 127, hi = 0; for (auto& n : edNotes) { lo = juce::jmin (lo, n.note); hi = juce::jmax (hi, n.note); }
+    if (lo > hi) { lo = editLane == BASS ? 28 : 55; hi = lo + 24; }
+    lo -= 4; hi += 4; while (hi - lo < 24) { --lo; ++hi; }
+    edLo = juce::jlimit (0, 100, lo); edHi = juce::jlimit (edLo + 12, 127, hi);
+}
+void Editor::edCommit()
+{
+    const int l = editLane; auto v = edNotes;
+    proc.edit ([l, v] (Snap& s) { s.lane[(size_t) l] = v; });
+    proc.remember(); edChanged = false;
+}
+int Editor::edNoteAt (juce::Point<float> p, bool& edge) const
+{
+    edge = false;
+    for (int i = (int) edNotes.size() - 1; i >= 0; --i)
+    {
+        const auto& n = edNotes[(size_t) i];
+        juce::Rectangle<float> r (edX (n.t), edY (n.note), juce::jmax (4.0f, edX (n.t + n.len) - edX (n.t)), edRowH());
+        if (r.expanded (1, 1).contains (p)) { edge = p.x > r.getRight() - juce::jmin (6.0f, r.getWidth() * 0.4f); return i; }
+    }
+    return -1;
+}
+void Editor::paintEditor (juce::Graphics& g)
+{
+    auto S = proc.snap(); const auto c = laneCol (editLane);
+    g.setColour (K::bg0); g.fillRoundedRectangle (edR, 14);
+    panel (g, edR, c, true);
+    g.setFont (cap (9.5f)); g.setColour (c); g.drawText (U ("MODIFICA  //  ") + laneName (editLane), juce::Rectangle<float> (42, 164, 250, 18), juce::Justification::centredLeft);
+    chip (g, edDnR, U ("OTTAVA -"), false, c, 7.5f); chip (g, edUpR, U ("OTTAVA +"), false, c, 7.5f);
+    chip (g, edGridChipR, edGrid > 0.4f ? "GRIGLIA 1/8" : edGrid > 0.2f ? "GRIGLIA 1/16" : edGrid > 0.15f ? "GRIGLIA 1/16T" : "GRIGLIA 1/32", false, K::sub, 7.0f);
+    chip (g, edScaleR, edScale ? "IN SCALA" : "LIBERO", edScale, K::cyan, 7.5f);
+    chip (g, edDelR, "CANCELLA", false, K::red, 7.5f); chip (g, edAllR, "TUTTE", false, K::sub, 7.0f);
+    chip (g, edDoneR, "FATTO", true, K::mint, 8.5f);
+    const auto G = edGridR; const float rh = edRowH();
+    // tastiera e righe
+    for (int p = edLo; p <= edHi; ++p)
+    {
+        const float y = edY (p); const int pc = p % 12; const bool black = pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
+        const bool sc = ! isDrum (editLane) && inScaleOf (*S, p);
+        g.setColour (sc ? c.withAlpha (0.07f) : K::hi.withAlpha (black ? 0.0f : 0.02f)); g.fillRect (G.getX(), y, G.getWidth(), rh);
+        g.setColour (black ? K::lo.withAlpha (0.6f) : K::hi.withAlpha (0.55f)); g.fillRect (40.0f, y + 0.5f, 40.0f, rh - 1);
+        if (pc == 0 || rh > 11 || (isDrum (editLane) && (p == 36 || p == 38 || p == 42 || p == 46)))
+        {
+            static const char* nn[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+            juce::String lab = isDrum (editLane) ? (p == 36 ? "KICK" : p == 38 ? "SNR" : p == 37 ? "RIM" : p == 39 ? "CLAP" : p == 42 ? "HAT" : p == 46 ? "OHAT" : p == 75 ? "CLV" : juce::String (p))
+                                                 : juce::String (nn[pc]) + juce::String (p / 12 - 2);
+            g.setFont (num (juce::jmin (8.0f, rh * 0.8f))); g.setColour (black ? K::sub : K::bg0); g.drawText (lab, juce::Rectangle<float> (42, y, 36, rh), juce::Justification::centredRight);
+        }
+    }
+    for (int s = 0; s <= BARS * BPB * 4; ++s)
+    {
+        const float x = edX (s * 0.25f); const bool bar = s % 16 == 0, beat = s % 4 == 0;
+        g.setColour (K::hi.withAlpha (bar ? 0.22f : beat ? 0.09f : 0.03f)); g.fillRect (x, G.getY(), bar ? 1.4f : 1.0f, G.getHeight());
+        if (bar && s < BARS * BPB * 4) { g.setFont (num (8.0f)); g.setColour (K::faint); g.drawText (juce::String (s / 16 + 1), juce::Rectangle<float> (x + 3, G.getY() - 13, 30, 11), juce::Justification::centredLeft); }
+    }
+    // note
+    for (int i = 0; i < (int) edNotes.size(); ++i)
+    {
+        const auto& n = edNotes[(size_t) i]; const bool s = std::find (sel.begin(), sel.end(), i) != sel.end();
+        juce::Rectangle<float> r (edX (n.t), edY (n.note) + 1, juce::jmax (3.0f, edX (n.t + n.len) - edX (n.t) - 1), juce::jmax (2.0f, rh - 2));
+        g.setColour (c.withAlpha (0.35f + 0.6f * n.vel / 127.0f)); g.fillRoundedRectangle (r, 2);
+        if (s) { g.setColour (K::ink); g.drawRoundedRectangle (r.expanded (0.5f), 2, 1.4f); }
+        const bool out = ! isDrum (editLane) && ! inScaleOf (*S, n.note);
+        if (out) { g.setColour (K::red); g.fillRect (r.getX(), r.getY(), 2.0f, r.getHeight()); }
+    }
+    if (edMode == 3) { g.setColour (K::ink.withAlpha (0.12f)); g.fillRect (band); g.setColour (K::ink.withAlpha (0.5f)); g.drawRect (band, 1.0f); }
+    if (proc.uiPlaying.load()) { const float x = edX ((float) std::fmod (proc.uiPpq.load(), (double) BARS * BPB)); g.setColour (K::ink.withAlpha (0.7f)); g.fillRect (x, G.getY(), 1.5f, G.getHeight()); }
+    g.setFont (f (7.5f)); g.setColour (K::faint);
+    g.drawText (U ("trascina = sposta  |  bordo destro = allunga  |  doppio clic = aggiungi  |  alt+clic = togli  |  shift+trascina o shift+frecce = ottava  |  esc = chiudi"),
+                juce::Rectangle<float> (42, 644, 850, 14), juce::Justification::centredLeft);
+}
+void Editor::edMouseDown (const juce::MouseEvent& e, juce::Point<float> p)
+{
+    auto pick = [this] (std::function<void()> fn) { proc.remember(); fn(); edRange(); edCommit(); repaint(); };
+    if (edDoneR.contains (p)) { closeEditor(); return; }
+    if (edDnR.contains (p) || edUpR.contains (p))
+    {
+        if (isDrum (editLane)) return;
+        const int d = edUpR.contains (p) ? 12 : -12;
+        pick ([this, d] { for (int i = 0; i < (int) edNotes.size(); ++i) if (sel.empty() || std::find (sel.begin(), sel.end(), i) != sel.end()) edNotes[(size_t) i].note = juce::jlimit (12, 115, edNotes[(size_t) i].note + d); });
+        return;
+    }
+    if (edGridChipR.contains (p)) { edGrid = edGrid > 0.4f ? 0.25f : edGrid > 0.2f ? 1.0f / 6.0f : edGrid > 0.15f ? 0.125f : 0.5f; repaint(); return; }
+    if (edScaleR.contains (p)) { edScale = ! edScale; repaint(); return; }
+    if (edAllR.contains (p)) { sel.clear(); for (int i = 0; i < (int) edNotes.size(); ++i) sel.push_back (i); repaint(); return; }
+    if (edDelR.contains (p))
+    {
+        if (sel.empty()) return;
+        pick ([this] { std::vector<Note> o; for (int i = 0; i < (int) edNotes.size(); ++i) if (std::find (sel.begin(), sel.end(), i) == sel.end()) o.push_back (edNotes[(size_t) i]); edNotes = o; sel.clear(); });
+        return;
+    }
+    if (! edGridR.expanded (0, 2).contains (p)) return;
+    bool edge = false; const int hit = edNoteAt (p, edge);
+    const auto S = proc.snap();
+    if (hit >= 0 && (e.mods.isAltDown() || e.mods.isPopupMenu()))
+    {   // togli
+        pick ([this, hit] { edNotes.erase (edNotes.begin() + hit); sel.clear(); });
+        return;
+    }
+    if (hit < 0 && e.getNumberOfClicks() > 1)
+    {   // aggiungi
+        const float t = juce::jlimit (0.0f, BARS * BPB - edGrid, std::floor (((p.x - edGridR.getX()) / edGridR.getWidth() * BARS * BPB) / edGrid) * edGrid);
+        int n = juce::jlimit (edLo, edHi, edLo + (int) std::floor ((edGridR.getBottom() - p.y) / edRowH()));
+        if (edScale && ! isDrum (editLane)) n = snapScale (*S, n, 0);
+        const float len = isDrum (editLane) ? 0.2f : juce::jmax (edGrid, 0.5f);
+        pick ([this, t, len, n] { edNotes.push_back ({ t, len, n, 96 }); sel = { (int) edNotes.size() - 1 }; });
+        return;
+    }
+    if (hit >= 0)
+    {
+        if (std::find (sel.begin(), sel.end(), hit) == sel.end()) { if (! e.mods.isShiftDown() && ! e.mods.isCommandDown()) sel.clear(); sel.push_back (hit); }
+        edMode = edge ? 2 : 1; edHit = hit; edDown = p; edOrig = edNotes; proc.remember();
+        // anteprima della nota
+        repaint(); return;
+    }
+    // area vuota: selezione a rettangolo
+    if (! e.mods.isShiftDown()) sel.clear();
+    edMode = 3; edDown = p; band = { p, p }; repaint();
+}
+void Editor::edMouseDrag (const juce::MouseEvent& e, juce::Point<float> p)
+{
+    if (edMode == 3)
+    {
+        band = juce::Rectangle<float> (edDown, p);
+        sel.clear();
+        for (int i = 0; i < (int) edNotes.size(); ++i) { const auto& n = edNotes[(size_t) i]; juce::Rectangle<float> r (edX (n.t), edY (n.note), juce::jmax (3.0f, edX (n.t + n.len) - edX (n.t)), edRowH()); if (band.intersects (r)) sel.push_back (i); }
+        repaint(); return;
+    }
+    if (edMode != 1 && edMode != 2) return;
+    const auto S = proc.snap(); const float beatW = edGridR.getWidth() / (BARS * BPB);
+    const float dt = std::round ((p.x - edDown.x) / beatW / edGrid) * edGrid;
+    int dp = (int) std::round ((edDown.y - p.y) / edRowH());
+    if (e.mods.isShiftDown() && ! isDrum (editLane)) dp = (int) std::round (dp / 12.0f) * 12;   // di ottava
+    edNotes = edOrig;
+    for (int i : sel)
+    {
+        if (i < 0 || i >= (int) edNotes.size()) continue;
+        auto& n = edNotes[(size_t) i]; const auto& o = edOrig[(size_t) i];
+        if (edMode == 1)
+        {
+            n.t = juce::jlimit (0.0f, BARS * BPB - 0.05f, o.t + dt);
+            int np = juce::jlimit (0, 127, o.note + dp);
+            if (edScale && ! isDrum (editLane) && ! e.mods.isShiftDown() && dp != 0) np = snapScale (*S, np, dp);
+            n.note = np;
+            n.len = juce::jmin (o.len, BARS * BPB - n.t);
+        }
+        else n.len = juce::jlimit (0.03f, BARS * BPB - o.t, o.len + dt);
+    }
+    edChanged = true; repaint();
+}
+void Editor::edMouseUp (juce::Point<float>)
+{
+    if ((edMode == 1 || edMode == 2) && edChanged) { edCommit(); edRange(); }
+    edMode = 0; repaint();
+}
+bool Editor::editKey (const juce::KeyPress& k)
+{
+    const auto S = proc.snap();
+    if (k == juce::KeyPress::escapeKey) { closeEditor(); return true; }
+    if (k.getModifiers().isCommandDown() && (k.getKeyCode() == 'z' || k.getKeyCode() == 'Z'))
+    { proc.histStep (k.getModifiers().isShiftDown() ? 1 : -1); edNotes = proc.snap()->lane[(size_t) editLane]; sel.clear(); edRange(); repaint(); return true; }
+    if (k.getModifiers().isCommandDown() && (k.getKeyCode() == 'a' || k.getKeyCode() == 'A')) { sel.clear(); for (int i = 0; i < (int) edNotes.size(); ++i) sel.push_back (i); repaint(); return true; }
+    if (sel.empty()) return false;
+    if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey)
+    {
+        proc.remember(); std::vector<Note> o; for (int i = 0; i < (int) edNotes.size(); ++i) if (std::find (sel.begin(), sel.end(), i) == sel.end()) o.push_back (edNotes[(size_t) i]);
+        edNotes = o; sel.clear(); edCommit(); repaint(); return true;
+    }
+    if ((k.getKeyCode() == juce::KeyPress::upKey || k.getKeyCode() == juce::KeyPress::downKey) && ! isDrum (editLane))
+    {
+        const int dir = k.getKeyCode() == juce::KeyPress::upKey ? 1 : -1; proc.remember();
+        for (int i : sel)
+        {
+            auto& n = edNotes[(size_t) i].note;
+            if (k.getModifiers().isShiftDown()) n += 12 * dir;
+            else if (edScale) { int m = n + dir; while (! inScaleOf (*S, m) && std::abs (m - n) < 3) m += dir; n = m; }
+            else n += dir;
+            n = juce::jlimit (0, 127, n);
+        }
+        edRange(); edCommit(); repaint(); return true;
+    }
+    if (k.getKeyCode() == juce::KeyPress::leftKey || k.getKeyCode() == juce::KeyPress::rightKey)
+    {
+        const float d = (k.getKeyCode() == juce::KeyPress::rightKey ? 1.0f : -1.0f) * edGrid; proc.remember();
+        for (int i : sel) edNotes[(size_t) i].t = juce::jlimit (0.0f, BARS * BPB - 0.05f, edNotes[(size_t) i].t + d);
+        edCommit(); repaint(); return true;
+    }
+    return false;
+}
+void Editor::mouseUp (const juce::MouseEvent& e)
+{
+    const auto p = e.position / scaler.s;
+    if (editLane >= 0 && edMode != 0) { edMouseUp (p); return; }
+    if (downLane >= 0 && ! dragging && e.getDistanceFromDragStart() < 6) { const int l = downLane; downLane = -1; openEditor (l); return; }
+    downLane = -1;
 }
 }

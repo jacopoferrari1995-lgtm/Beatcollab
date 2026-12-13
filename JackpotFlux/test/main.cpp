@@ -166,6 +166,11 @@ int main (int argc, char** argv)
         std::printf ("LUCCHETTI: groove %s, melodia %s\n", q.groove == g0 ? "uguale" : "CAMBIATO", same ? "uguale" : "CAMBIATA");
         // stato del brano
         juce::MemoryBlock mb; q.getStateInformation (mb); Processor r; r.setStateInformation (mb.getData(), (int) mb.getSize());
+        // ON/OFF: con il brano agisce sulla sezione, senza sul pattern; ottava
+        { q.setV ("song", 1); const int sec = q.shownSection(); const bool a = q.laneOff (ARP); q.toggleLane (ARP); const bool b = q.laneOff (ARP);
+          q.setV ("song", 0); const bool pat = q.snap()->mute[ARP]; q.toggleLane (ARP); const bool pat2 = q.snap()->mute[ARP];
+          const int n0 = q.snap()->lane[MEL].empty() ? 0 : q.snap()->lane[MEL][0].note; q.octave (MEL, 1); const int n1 = q.snap()->lane[MEL].empty() ? 0 : q.snap()->lane[MEL][0].note;
+          std::printf ("ON/OFF: brano sezione %d %s->%s | pattern %s->%s | ottava %d->%d\n", sec, a ? "off" : "on", b ? "off" : "on", pat ? "off" : "on", pat2 ? "off" : "on", n0, n1); }
         std::printf ("STATO brano %s, lucchetti %s\n", songBars (*r.song()) == tot ? "ok" : "DIVERSO", r.lockLane[MEL] && r.lockGroove ? "ok" : "PERSI");
     }
     if (std::getenv ("JLEV"))
@@ -190,7 +195,7 @@ int main (int argc, char** argv)
     {
         PH ph; ph.ppq = 5.3; p.setPlayHead (&ph); juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; p.processBlock (b, m);
         if (auto* t = std::getenv ("JTHEME")) skin::cur() = std::atoi (t);
-        Editor ed (p); if (auto* t = std::getenv ("JTHEME")) { skin::cur() = std::atoi (t); neo::K::theme = -1; skin::apply(); } auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
+        Editor ed (p); if (auto* t = std::getenv ("JTHEME")) { skin::cur() = std::atoi (t); neo::K::theme = -1; skin::apply(); } if (std::getenv ("JEDIT")) { ed.openEditor (MEL); ed.sel = { 0, 1, 2 }; } auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
         juce::File fo (argv[1]); fo.deleteFile(); juce::FileOutputStream os (fo); juce::PNGImageFormat().writeImageToStream (img, os);
         p.setPlayHead (nullptr);
     }

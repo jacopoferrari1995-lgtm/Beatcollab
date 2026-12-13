@@ -100,6 +100,19 @@ void Processor::newIdea()
     keepLocked (old, oldSnd);
     remember();
 }
+void Processor::toggleLane (int l)
+{
+    if (v ("song") > 0.5f) { auto& m = sections[(size_t) shownSection()].mute; m[(size_t) l] = ! m[(size_t) l]; ++snapGen; return; }
+    edit ([l] (Snap& s) { s.mute[(size_t) l] = ! s.mute[(size_t) l]; });
+    sections[(size_t) juce::roundToInt (v ("section"))].mute = snap()->mute;
+}
+void Processor::octave (int lane, int dir, const std::vector<int>* only)
+{
+    if (isDrum (lane)) return;
+    remember();
+    edit ([lane, dir, only] (Snap& s) { auto& v = s.lane[(size_t) lane]; for (int i = 0; i < (int) v.size(); ++i) if (only == nullptr || std::find (only->begin(), only->end(), i) != only->end()) v[(size_t) i].note = juce::jlimit (12, 115, v[(size_t) i].note + 12 * dir); });
+    remember();
+}
 void Processor::rerollLane (int lane)
 {
     remember();
@@ -330,7 +343,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     {
         Macros M; BarCtx bc; barFor (bar, M, bc); if (ab) { M = { 0.5f, 0.5f, 0.0f, 0.0f, 0.0f }; bc = {}; }
         juce::uint32 mk = 0; for (int l = 0; l < NL; ++l) mk = mk * 2u + (bc.mute[(size_t) l] ? 1u : 0u);
-        const juce::uint32 key = hsh (hsh ((juce::uint32) (size_t) S, sd, (juce::uint32) (M.density * 1000) ^ ((juce::uint32) (M.energy * 1000) << 10), (juce::uint32) (M.movement * 1000) ^ ((juce::uint32) (M.space * 1000) << 10)),
+        const juce::uint32 key = hsh (hsh (snapGen.load(), sd, (juce::uint32) (M.density * 1000) ^ ((juce::uint32) (M.energy * 1000) << 10), (juce::uint32) (M.movement * 1000) ^ ((juce::uint32) (M.space * 1000) << 10)),
                                       (juce::uint32) (M.human * 1000) + ((juce::uint32) bc.role << 12), mk + (bc.useMute ? 1u << 20 : 0u), sgk);
         const int ci = bar & 1;
         if (cacheBar[ci] != bar || cacheKey[ci] != key) { renderBar (*S, M, sd, bar, cache[ci], &bc); cacheBar[ci] = bar; cacheKey[ci] = key; }

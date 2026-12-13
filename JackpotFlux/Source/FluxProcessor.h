@@ -45,6 +45,12 @@ public:
     // lucchetti: CASUALE e NUOVA IDEA non toccano quello che e' bloccato
     bool lockGroove = false, lockGiro = false, lockKey = false; std::array<bool, NL> lockLane {};
     void loadPreset (int i); int curPreset = -1;
+    // la sezione che si sta guardando/ascoltando: quella che suona nel brano, altrimenti quella scelta
+    int shownSection() const { const auto sg = song(); const int pp = uiPart.load(); if (v ("song") > 0.5f && pp >= 0 && sg != nullptr && pp < (int) sg->size()) return (*sg)[(size_t) pp].sec; return juce::roundToInt (v ("section")); }
+    // corsia accesa o spenta: con il brano decide la sezione, altrimenti il pattern (e la sezione scelta lo ricorda)
+    bool laneOff (int l) const { return v ("song") > 0.5f ? sections[(size_t) shownSection()].mute[(size_t) l] : snap()->mute[(size_t) l]; }
+    void toggleLane (int l);
+    void octave (int lane, int dir, const std::vector<int>* only = nullptr);
 
     std::shared_ptr<const Snap> snap() const { return std::atomic_load (&snapPtr); }
     void edit (const std::function<void (Snap&)>& fn) { auto s = std::make_shared<Snap> (*snap()); fn (*s); publish (std::shared_ptr<const Snap> (s)); }
@@ -90,7 +96,8 @@ private:
     void keepLocked (const std::shared_ptr<const Snap>& old, const std::shared_ptr<const Sounds>& oldSnd);
     // i pattern sostituiti restano qui finche' l'audio non li usa piu': la memoria non si libera mai nel thread audio
     std::vector<std::shared_ptr<const Snap>> retired; juce::CriticalSection retiredLock;
-    void publish (std::shared_ptr<const Snap> s) { auto old = std::atomic_exchange (&snapPtr, std::move (s)); if (old != nullptr) { const juce::ScopedLock l (retiredLock); retired.push_back (std::move (old)); } }
+    std::atomic<juce::uint32> snapGen { 1 };
+    void publish (std::shared_ptr<const Snap> s) { ++snapGen; auto old = std::atomic_exchange (&snapPtr, std::move (s)); if (old != nullptr) { const juce::ScopedLock l (retiredLock); retired.push_back (std::move (old)); } }
     void timerCallback() override { const juce::ScopedLock l (retiredLock); retired.erase (std::remove_if (retired.begin(), retired.end(), [] (const std::shared_ptr<const Snap>& x) { return x.use_count() == 1; }), retired.end()); }
     double sr = 48000, ownPpq = 0, lastEnd = -1; int lastSection = -1; bool loadingSec = false;
     BarEvents cache[2]; int cacheBar[2] { -9999, -9999 }; juce::uint32 cacheKey[2] {};

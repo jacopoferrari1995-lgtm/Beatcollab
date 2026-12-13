@@ -18,6 +18,7 @@ public:
     ~Editor() override { stopTimer(); removeMouseListener (&undoMark); }
     bool keyPressed (const juce::KeyPress& k) override
     {
+        if (editLane >= 0 && editKey (k)) return true;
         if (k.getModifiers().isCommandDown() && (k.getKeyCode() == 'Z' || k.getKeyCode() == 'z')) { proc.undo.beginNewTransaction(); if (k.getModifiers().isShiftDown()) proc.undo.redo(); else proc.undo.undo(); repaint(); return true; }
         return false;
     }
@@ -31,7 +32,17 @@ public:
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
-    void mouseUp (const juce::MouseEvent&) override {}
+    void mouseUp (const juce::MouseEvent&) override;
+    // ---- modifica delle note (si apre con un clic sul rullo di una corsia)
+    int editLane = -1, downLane = -1; std::vector<Note> edNotes; std::vector<int> sel; float edGrid = 0.25f; bool edScale = true;
+    int edMode = 0, edHit = -1, edLo = 48, edHi = 84; juce::Point<float> edDown; std::vector<Note> edOrig; juce::Rectangle<float> band; bool edChanged = false;
+    juce::Rectangle<float> edR { 24, 152, 880, 512 }, edGridR { 84, 196, 808, 444 }, edDnR, edUpR, edGridChipR, edScaleR, edDelR, edAllR, edDoneR;
+    void openEditor (int lane); void closeEditor(); void edRange(); void edCommit(); bool editKey (const juce::KeyPress&);
+    void paintEditor (juce::Graphics&); void edMouseDown (const juce::MouseEvent&, juce::Point<float>); void edMouseDrag (const juce::MouseEvent&, juce::Point<float>); void edMouseUp (juce::Point<float>);
+    float edX (float t) const { return edGridR.getX() + edGridR.getWidth() * t / (BARS * BPB); }
+    float edRowH() const { return edGridR.getHeight() / (float) (edHi - edLo + 1); }
+    float edY (int p) const { return edGridR.getBottom() - (p - edLo + 1) * edRowH(); }
+    int edNoteAt (juce::Point<float> p, bool& edge) const;
     bool isInterestedInFileDrag (const juce::StringArray& f) override { for (auto& x : f) if (juce::File (x).hasFileExtension ("mid;midi;wav;aif;aiff;flac;mp3;ogg")) return true; return false; }
     void filesDropped (const juce::StringArray& f, int x, int y) override;
     void parentHierarchyChanged() override { jlook::preferFastRenderer (*this); }
