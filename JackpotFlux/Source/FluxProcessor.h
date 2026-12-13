@@ -91,6 +91,13 @@ public:
     juce::String kitFolder; std::array<std::vector<juce::File>, NL> kitPool;
     int setKitFolder (const juce::File& dir);                            // restituisce quanti suoni ha trovato
     void stepSound (int lane, int dir);                                  // suono precedente / successivo
+    // righe del sequencer di batteria: suono proprio (o quello della corsia)
+    std::shared_ptr<const DrumSounds> drumSounds() const { return eng.drumSounds(); }
+    void setDrumSound (int row, const LaneSound& s) { auto n = std::make_shared<DrumSounds> (*eng.drumSounds()); (*n)[(size_t) row] = s; eng.setDrumSounds (n); }
+    bool loadRowFile (int row, const juce::File&);
+    void stepRowSound (int row, int dir);
+    std::vector<juce::File> rowPool (int row) const;
+    void rerollDrums();                                                  // nuova batteria intera (cassa, rullante, hat, perc insieme)
     // parti salvate (MIDI) per corsia
     juce::File savePart (int lane);
     std::vector<juce::File> savedParts (int lane) const;

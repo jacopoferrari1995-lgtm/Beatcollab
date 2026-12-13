@@ -22,6 +22,22 @@ inline bool isPoly (int l) { return l == CHORDS || l == GUITAR || l == PAD; }
 enum Group { G_DRUM = 0, G_LOW, G_HARM, G_MEL, G_FX, kGroups };
 inline int groupOf (int l) { return l <= PERC ? G_DRUM : l == BASS ? G_LOW : l <= PAD ? G_HARM : l <= COUNTER ? G_MEL : G_FX; }
 inline const char* groupName (int g) { static const char* n[kGroups] = { "BATTERIA", "BASSO", "ARMONIA", "MELODIA", "FX" }; return n[juce::jlimit (0, kGroups - 1, g)]; }
+// ---- righe del sequencer di batteria: ogni riga e' (corsia, nota) e puo' avere il suo suono
+constexpr int kDR = 8;
+enum DRow { DR_KICK = 0, DR_SNARE, DR_CLAP, DR_RIM, DR_HAT, DR_OHAT, DR_PERC, DR_CRASH };
+inline const char* rowName (int r) { static const char* n[kDR] = { "CASSA", "RULLANTE", "CLAP", "RIM", "HAT", "HAT APERTO", "PERC", "CRASH" }; return n[juce::jlimit (0, kDR - 1, r)]; }
+inline int rowLane (int r) { static const int l[kDR] = { KICK, SNARE, SNARE, SNARE, HATS, PERC, PERC, PERC }; return l[juce::jlimit (0, kDR - 1, r)]; }
+inline int rowNote (int r) { static const int n[kDR] = { 36, 38, 39, 37, 42, 46, 75, 49 }; return n[juce::jlimit (0, kDR - 1, r)]; }
+inline int rowSynthLane (int r) { static const int l[kDR] = { KICK, SNARE, SNARE, SNARE, HATS, HATS, PERC, HATS }; return l[juce::jlimit (0, kDR - 1, r)]; }
+inline float rowLen (int r) { static const float l[kDR] = { 0.25f, 0.2f, 0.2f, 0.15f, 0.12f, 0.5f, 0.2f, 2.0f }; return l[juce::jlimit (0, kDR - 1, r)]; }
+inline int drumRowOf (int lane, int note)
+{
+    if (lane == KICK) return DR_KICK;
+    if (lane == SNARE) return note == 39 ? DR_CLAP : note == 37 ? DR_RIM : DR_SNARE;
+    if (lane == HATS) return DR_HAT;
+    if (lane == PERC) return note == 46 ? DR_OHAT : note == 49 || note == 57 || note == 51 ? DR_CRASH : note == 37 ? DR_RIM : DR_PERC;
+    return -1;
+}
 // sessioni salvate con le vecchie 8 corsie (cassa, rullante, hat, perc, 808, melodia, contro, chop)
 inline int fromOldLane (int l8) { static const int m[8] = { KICK, SNARE, HATS, PERC, BASS, MEL, COUNTER, CHOP }; return m[juce::jlimit (0, 7, l8)]; }
 enum RuleType { DIRADA = 0, RISPONDE, SEGUE, ROLL, kRuleTypes };
@@ -49,6 +65,7 @@ struct Snap
     std::vector<Rule> rules;
     std::array<bool, NL> var {}, mute {};
     int key = 9; bool minor = true; int fam = 0;
+    std::array<bool, kDR> rowMute {};   // righe del sequencer di batteria spente
 };
 struct Macros { float density = 0.5f, energy = 0.5f, movement = 0.3f, space = 0.0f, human = 0.5f; };
 // contesto di una battuta nel brano: mute della sezione e ruolo della battuta
@@ -374,6 +391,7 @@ inline void renderBar (const Snap& S, const Macros& M, juce::uint32 seed, int ab
         bool k0 = false; for (int q = 0; q < tmp.n; ++q) if (tmp.ev[q].lane == KICK && tmp.ev[q].t < 0.05f) { k0 = true; tmp.ev[q].vel = 124; }
         if (! k0 && ! mute[KICK]) tmp.add ({ KICK, 36, 124, 0.0f, 0.25f });
         for (int q = 0; q < tmp.n; ++q) if (tmp.ev[q].lane == BASS && tmp.ev[q].t < 0.05f) tmp.ev[q].vel = 124;
+        if (! mute[PERC]) tmp.add ({ PERC, 49, 108, 0.0f, 2.0f });   // crash sull'arrivo
     }
     // umanita': ogni genere ha il suo modo di stare sul tempo (la cassa resta il riferimento), piu' piccole oscillazioni
     if (M.human > 0.001f)
@@ -390,6 +408,7 @@ inline void renderBar (const Snap& S, const Macros& M, juce::uint32 seed, int ab
     for (int q = 0; q < tmp.n; ++q)
     {
         const auto& e = tmp.ev[q];
+        if (e.lane <= PERC) { const int row = drumRowOf (e.lane, e.note); if (row >= 0 && S.rowMute[(size_t) row]) continue; }
         if (M.space > 0.4f && phraseEnd && e.t >= 3.0f && e.lane != BASS) continue;
         if (e.t < 0 || e.t >= BPB) continue;
         out.add (e);

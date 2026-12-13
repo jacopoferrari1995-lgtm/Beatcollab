@@ -104,6 +104,19 @@ public:
     int editLane = -1, downLane = -1; std::vector<Note> edNotes; std::vector<int> sel; float edGrid = 0.25f; bool edScale = true;
     int edMode = 0, edHit = -1, edLo = 48, edHi = 84; juce::Point<float> edDown; std::vector<Note> edOrig; juce::Rectangle<float> band; bool edChanged = false;
     juce::Rectangle<float> edR { 24, 152, 880, 512 }, edGridR { 84, 196, 808, 444 }, edDnR, edUpR, edGridChipR, edScaleR, edDelR, edAllR, edDoneR;
+    // ---- sequencer della batteria (al posto delle 4 corsie di batteria)
+    int seqPage = 0, seqMode = 0, seqRow = -1, seqStepI = -1, seqLast = -1, seqStartVel = 100; juce::Point<float> seqDown; bool seqChanged = false;
+    juce::Rectangle<float> seqGridR { 290, 214, 600, 134 }, seqNameR[kDR], seqMuteR[kDR], seqPageR[4], seqCopyR, seqOnR, seqVarR, seqRifaiR, seqLockR, seqDragR;
+    juce::Rectangle<float> seqRowR (int r) const { return { seqGridR.getX(), seqGridR.getY() + r * 17.0f, seqGridR.getWidth(), 15.0f }; }
+    juce::Rectangle<float> seqStepR (int r, int i) const { const float sw = seqGridR.getWidth() / 32.0f; return { seqGridR.getX() + i * sw + 1, seqGridR.getY() + r * 17.0f, sw - 2, 15.0f }; }
+    juce::Rectangle<float> seqPrevR (int r) const { return { 138, seqGridR.getY() + r * 17.0f, 15, 15 }; }
+    juce::Rectangle<float> seqNextR (int r) const { return { 155, seqGridR.getY() + r * 17.0f, 15, 15 }; }
+    static juce::Colour rowCol (int r);
+    void paintSeq (juce::Graphics&, const BarEvents* be, int base);
+    bool seqMouseDown (const juce::MouseEvent&, juce::Point<float>); void seqMouseDrag (juce::Point<float>); void seqMouseUp();
+    std::vector<int> stepNotes (const Snap&, int row, int absStep) const;
+    void setStep (int row, int absStep, bool on, int vel); void setStepVel (int row, int absStep, int vel);
+    void stepMenu (int row, int absStep); void rowSoundMenu (int row);
     void openEditor (int lane); void closeEditor(); void edRange(); void edCommit(); bool editKey (const juce::KeyPress&);
     void paintEditor (juce::Graphics&);
     // ---- analisi di un file trascinato

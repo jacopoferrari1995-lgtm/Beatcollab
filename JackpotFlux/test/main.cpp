@@ -350,7 +350,16 @@ int main (int argc, char** argv)
     {
         PH ph; ph.ppq = 5.3; p.setPlayHead (&ph); juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; p.processBlock (b, m);
         if (auto* t = std::getenv ("JTHEME")) skin::cur() = std::atoi (t);
-        Editor ed (p); if (auto* t = std::getenv ("JTHEME")) { skin::cur() = std::atoi (t); neo::K::theme = -1; skin::apply(); } if (std::getenv ("JDROP")) { ed.dropHover = true; ed.dropPos = { 500, 300 }; }
+        Editor ed (p); if (auto* t = std::getenv ("JTHEME")) { skin::cur() = std::atoi (t); neo::K::theme = -1; skin::apply(); } if (std::getenv ("JSEQ"))
+        {   // sequencer: aggiungi, velocity, roll, riga spenta, suono proprio della riga
+            ed.setStep (DR_CLAP, 6, true, 100); ed.setStep (DR_CRASH, 0, true, 110); ed.setStepVel (DR_CLAP, 6, 60);
+            auto S = p.snap(); int clap = 0, crash = 0; for (auto& n : S->lane[SNARE]) if (n.note == 39 && std::abs (n.t - 1.5f) < 0.01f && n.vel == 60) ++clap; for (auto& n : S->lane[PERC]) if (n.note == 49 && n.t < 0.01f) ++crash;
+            p.edit ([] (Snap& s) { s.rowMute[DR_HAT] = true; }); BarEvents be; Macros M; renderBar (*p.snap(), M, 1, 0, be); int hats = 0; for (int k = 0; k < be.n; ++k) hats += be.ev[k].lane == HATS;
+            p.stepRowSound (DR_CLAP, 1); const auto cs = (*p.drumSounds())[DR_CLAP];
+            std::printf ("SEQUENCER: clap aggiunto con velocity %s, crash %s, hat spenti -> note hat %d, suono clap riga: tipo %d synth %d\n", clap == 1 ? "ok" : "NO", crash == 1 ? "ok" : "NO", hats, cs.kind, cs.synth);
+            p.edit ([] (Snap& s) { s.rowMute[DR_HAT] = false; });
+        }
+        if (std::getenv ("JDROP")) { ed.dropHover = true; ed.dropPos = { 500, 300 }; }
         if (std::getenv ("JMENU"))
         {   // anteprima del menu a tendina (disegnato con il look di Flux)
             juce::Image im (juce::Image::ARGB, 300 * 2, 400 * 2, true); juce::Graphics g (im); g.addTransform (juce::AffineTransform::scale (2.0f));

@@ -205,6 +205,62 @@ bool Processor::loadLaneFile (int lane, const juce::File& f, int forceRoot)
     if (forceRoot >= 0) ls.root = forceRoot;
     setSound (lane, ls); return true;
 }
+bool Processor::loadRowFile (int row, const juce::File& f)
+{
+    juce::AudioFormatManager fm; fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (f)); if (rd == nullptr) return false;
+    const int n = (int) juce::jmin<juce::int64> (rd->lengthInSamples, (juce::int64) (rd->sampleRate * 10)); if (n < 16) return false;
+    auto s = std::make_shared<joc::SampleData>(); s->sr = rd->sampleRate; s->name = f.getFileNameWithoutExtension(); s->path = f.getFullPathName();
+    s->buf.setSize (2, n); rd->read (&s->buf, 0, n, 0, true, true); if (rd->numChannels == 1) s->buf.copyFrom (1, 0, s->buf, 0, 0, n);
+    const float pk = s->buf.getMagnitude (0, n); if (pk > 1e-4f) s->buf.applyGain (0.5f / pk);
+    LaneSound ls = (*drumSounds())[(size_t) row]; ls.kind = 2; ls.smp = s; ls.path = f.getFullPathName(); ls.root = 60;
+    setDrumSound (row, ls); return true;
+}
+std::vector<juce::File> Processor::rowPool (int row) const
+{
+    // i tuoi suoni per quella riga: cartelle del Sampler, SCAN, e la cartella del kit
+    static const char* cats[kDR] = { "KICK", "SNARE", "CLAP / SNAP", "PERC", "HAT", "OPEN HAT", "PERC", "CYMBAL" };
+    std::vector<juce::File> out;
+    const auto base = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot Sampler").getChildFile ("Samples");
+    const juce::String cat (cats[row]);
+    auto dir = base.getChildFile (juce::File::createLegalFileName (cat.replace (" / ", " e ")));
+    if (dir.isDirectory()) for (auto& f : dir.findChildFiles (juce::File::findFiles, true, "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg")) out.push_back (f);
+    for (auto& e : sampleIndex->entries (cat)) if (e.dur <= 0 || e.dur <= (row == DR_CRASH ? 6.0f : 1.6f)) out.push_back (juce::File (e.path));
+    for (auto& f : kitPool[(size_t) rowLane (row)])
+    {
+        const auto nm = f.getFileName().toLowerCase();
+        const bool fits = row == DR_CLAP ? nm.contains ("clap") || nm.contains ("snap") : row == DR_RIM ? nm.contains ("rim") || nm.contains ("stick") : row == DR_OHAT ? nm.contains ("open") || nm.contains ("oh")
+                        : row == DR_CRASH ? nm.contains ("crash") || nm.contains ("cymbal") || nm.contains ("ride") : row == DR_SNARE ? ! nm.contains ("clap") : true;
+        if (fits) out.push_back (f);
+    }
+    return out;
+}
+void Processor::stepRowSound (int row, int dir)
+{
+    LaneSound s = (*drumSounds())[(size_t) row];
+    if (s.folder.isNotEmpty())
+    {
+        auto v = juce::File (s.folder).findChildFiles (juce::File::findFiles, true, "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
+        std::sort (v.begin(), v.end(), [] (const juce::File& a, const juce::File& b) { return a.getFullPathName().compareNatural (b.getFullPathName()) < 0; });
+        if (! v.isEmpty()) { int idx = v.indexOf (juce::File (s.path)); const int n = v.size(); idx = ((idx < 0 ? (dir > 0 ? -1 : 0) : idx) + dir + n) % n; if (loadRowFile (row, v[idx])) { auto t = (*drumSounds())[(size_t) row]; t.folder = s.folder; setDrumSound (row, t); } return; }
+    }
+    if (s.kind == 2)
+    {
+        auto pool = rowPool (row);
+        if (! pool.empty()) { int idx = -1; for (int i = 0; i < (int) pool.size(); ++i) if (pool[(size_t) i].getFullPathName() == s.path) idx = i; const int n = (int) pool.size(); idx = ((idx < 0 ? 0 : idx) + dir + n) % n; loadRowFile (row, pool[(size_t) idx]); return; }
+    }
+    // synth: le varianti della sua famiglia (dal suono della corsia si parte da quella attuale)
+    const int sl = rowSynthLane (row), n = synthCount (sl);
+    int cur = s.kind == 0 ? s.synth : row == DR_CLAP ? 1 : row == DR_RIM ? 2 : (*sounds())[(size_t) sl].synth;
+    s.kind = 0; s.smp = nullptr; s.synth = ((cur + dir) % n + n) % n; setDrumSound (row, s);
+}
+void Processor::rerollDrums()
+{
+    remember();
+    auto S = snap(); const auto other = makeFromGroove (groove, giro, S->key, S->minor, half, (juce::uint32) rng.nextInt() | 1u, fx());
+    edit ([&other] (Snap& s) { for (int l = KICK; l <= PERC; ++l) s.lane[(size_t) l] = other.lane[(size_t) l]; });
+    remember();
+}
 bool Processor::analyseFile (const juce::File& f)
 {
     const auto dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot").getChildFile ("Flux").getChildFile ("Fette");
@@ -370,7 +426,7 @@ juce::File Processor::exportMidi (int bars, int only, bool whole)
     juce::MidiMessageSequence tempo; tempo.addEvent (juce::MidiMessage::tempoMetaEvent ((int) (60000000.0 / juce::jmax (40.0, uiBpm.load()))), 0); mf.addTrack (tempo);
     for (int l = 0; l < NL; ++l)
     {
-        if (only >= 0 && l != only) continue;
+        if (only == -4 ? l > PERC : (only >= 0 && l != only)) continue;
         juce::MidiMessageSequence seq; auto nm = juce::MidiMessage::textMetaEvent (3, laneName (l)); seq.addEvent (nm, 0);
         BarEvents be;
         for (int b = 0; b < bars; ++b)
@@ -386,7 +442,7 @@ juce::File Processor::exportMidi (int bars, int only, bool whole)
         seq.updateMatchedPairs(); mf.addTrack (seq);
     }
     auto dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot").getChildFile ("Flux"); dir.createDirectory();
-    auto f = dir.getChildFile (juce::File::createLegalFileName ("Flux " + grooveName (groove) + (whole ? juce::String (" BRANO") : juce::String()) + (only >= 0 ? juce::String (" ") + laneName (only) : juce::String()) + " seme " + juce::String ((int) (seed.load() % 10000)) + ".mid"));
+    auto f = dir.getChildFile (juce::File::createLegalFileName ("Flux " + grooveName (groove) + (whole ? juce::String (" BRANO") : juce::String()) + (only == -4 ? juce::String (" BATTERIA") : only >= 0 ? juce::String (" ") + laneName (only) : juce::String()) + " seme " + juce::String ((int) (seed.load() % 10000)) + ".mid"));
     f.deleteFile(); juce::FileOutputStream os (f); if (os.openedOk()) mf.writeTo (os); return f;
 }
 
@@ -406,7 +462,7 @@ juce::File Processor::exportWav (int bars, int only, bool whole)
     for (auto& x : ev) { const auto at = juce::jlimit ((juce::int64) 0, (juce::int64) total, x.at); if (at > cur) { e.render (L + cur, R + cur, (int) (at - cur)); cur = at; } e.trigger (x.lane, x.note, x.vel, x.len); }
     if (cur < total) e.render (L + cur, R + cur, (int) (total - cur));
     auto dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot").getChildFile ("Flux"); dir.createDirectory();
-    auto f = dir.getChildFile (juce::File::createLegalFileName ("Flux " + grooveName (groove) + (whole ? juce::String (" BRANO") : juce::String()) + (only >= 0 ? juce::String (" ") + laneName (only) : juce::String()) + " " + juce::String (juce::roundToInt (bpm)) + " bpm.wav"));
+    auto f = dir.getChildFile (juce::File::createLegalFileName ("Flux " + grooveName (groove) + (whole ? juce::String (" BRANO") : juce::String()) + (only == -4 ? juce::String (" BATTERIA") : only >= 0 ? juce::String (" ") + laneName (only) : juce::String()) + " " + juce::String (juce::roundToInt (bpm)) + " bpm.wav"));
     f.deleteFile();
     juce::WavAudioFormat wav; std::unique_ptr<juce::FileOutputStream> os (f.createOutputStream());
     if (os != nullptr) if (auto* w = wav.createWriterFor (os.get(), wsr, 2, 24, {}, 0)) { os.release(); std::unique_ptr<juce::AudioFormatWriter> ww (w); ww->writeFromAudioSampleBuffer (out, 0, total); }
@@ -516,6 +572,11 @@ void Processor::getStateInformation (juce::MemoryBlock& d)
         }
         fl.appendChild (fx, nullptr);
     }
+    {
+        auto ds = drumSounds();
+        for (int r = 0; r < kDR; ++r) { const auto& s = (*ds)[(size_t) r]; juce::ValueTree t ("DSND"); t.setProperty ("kind", s.kind, nullptr); t.setProperty ("synth", s.synth, nullptr); t.setProperty ("path", s.path, nullptr); t.setProperty ("gain", s.gainDb, nullptr); t.setProperty ("folder", s.folder, nullptr); fl.appendChild (t, nullptr); }
+        juce::String rm; for (bool b : snap()->rowMute) rm << (b ? "1" : "0"); fl.setProperty ("rowMute", rm, nullptr);
+    }
     { juce::String lk; for (bool b : lockLane) lk << (b ? "1" : "0"); fl.setProperty ("lockLane", lk, nullptr); fl.setProperty ("locks", (lockGroove ? 1 : 0) + (lockGiro ? 2 : 0) + (lockKey ? 4 : 0), nullptr); fl.setProperty ("preset", curPreset, nullptr); }
     for (int l = 0; l < NL; ++l)
     {
@@ -584,6 +645,18 @@ void Processor::setStateInformation (const void* data, int size)
         Song sg; for (auto& tok : juce::StringArray::fromTokens (fl.getProperty ("song").toString(), ",", "")) { auto p = juce::StringArray::fromTokens (tok, ":", ""); if (p.size() == 2) sg.push_back ({ juce::jlimit (0, NSEC - 1, p[0].getIntValue()), juce::jlimit (1, 64, p[1].getIntValue()) }); }
         if (sg.empty()) sg = songForms()[0].parts; setSong (sg); songForm = fl.getProperty ("songForm", 0);
         const juce::String lk = fl.getProperty ("lockLane").toString(); for (int i = 0; i < NL && i < lk.length(); ++i) lockLane[(size_t) i] = lk[i] == '1';
+        {
+            auto d = std::make_shared<DrumSounds> (defaultDrumSounds()); int r = 0;
+            for (auto c2 : fl) if (c2.hasType ("DSND") && r < kDR)
+            {
+                auto& s = (*d)[(size_t) r]; s.kind = c2.getProperty ("kind", -1); s.synth = c2.getProperty ("synth", 0); s.path = c2.getProperty ("path").toString(); s.gainDb = (float) (double) c2.getProperty ("gain", 0.0); s.folder = c2.getProperty ("folder").toString();
+                ++r;
+            }
+            eng.setDrumSounds (d);
+            for (int k = 0; k < kDR; ++k) if ((*d)[(size_t) k].kind == 2) { const auto keep = (*d)[(size_t) k]; if (loadRowFile (k, juce::File (keep.path))) { auto t = (*drumSounds())[(size_t) k]; t.gainDb = keep.gainDb; t.folder = keep.folder; setDrumSound (k, t); } else { auto t = keep; t.kind = -1; setDrumSound (k, t); } }
+            const juce::String rm = fl.getProperty ("rowMute").toString();
+            if (rm.length() == kDR) edit ([rm] (Snap& s) { for (int k = 0; k < kDR; ++k) s.rowMute[(size_t) k] = rm[k] == '1'; });
+        }
         clearFixed();
         auto fxv = fl.getChildWithName ("FIX");
         if (fxv.isValid())

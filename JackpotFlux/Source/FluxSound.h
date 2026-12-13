@@ -53,6 +53,8 @@ struct LaneSound
 inline float defRev (int l) { static const float r[NL] = { 0, 0.08f, 0.03f, 0.05f, 0, 0.15f, 0.2f, 0.35f, 0.18f, 0.22f, 0.28f, 0.25f }; return r[juce::jlimit (0, NL - 1, l)]; }
 inline float defDly (int l) { static const float d[NL] = { 0, 0, 0, 0, 0, 0, 0.05f, 0, 0.18f, 0.15f, 0.08f, 0.3f }; return d[juce::jlimit (0, NL - 1, l)]; }
 using Sounds = std::array<LaneSound, NL>;
+using DrumSounds = std::array<LaneSound, kDR>;   // kind -1 = usa il suono della corsia
+inline DrumSounds defaultDrumSounds() { DrumSounds d; for (auto& x : d) x.kind = -1; return d; }
 inline float sendRev (int l, const LaneSound& s) { return s.rev >= 0 ? s.rev : defRev (l); }
 inline float sendDly (int l, const LaneSound& s) { return s.dly >= 0 ? s.dly : defDly (l); }
 inline juce::String soundLabel (int lane, const LaneSound& s) { return s.kind == 0 ? juce::String (synthName (lane, s.synth)) : s.kind == 1 ? "CYBER " + joc::descName (s.desc) : (s.smp ? s.smp->name : juce::String ("-")); }
@@ -77,11 +79,27 @@ public:
     std::shared_ptr<const Sounds> sounds() const { return std::atomic_load (&snd); }
     float master = 0.5f; int solo = -1;   // solo: una corsia sola (export WAV di una corsia)
 
+    void setDrumSounds (std::shared_ptr<const DrumSounds> d) { std::atomic_store (&dsnd, std::move (d)); }
+    std::shared_ptr<const DrumSounds> drumSounds() const { return std::atomic_load (&dsnd); }
     void trigger (int lane, int note, int vel, double lenSamples)
     {
-        if (solo >= 0 && lane != solo) return;
+        if (solo == -4 ? lane > PERC : (solo >= 0 && lane != solo)) return;
         auto S = cur; if (S == nullptr) return;
-        const auto& ls = (*S)[(size_t) lane]; const float a = vel / 127.0f * laneBase (lane) * juce::Decibels::decibelsToGain (ls.gainDb);
+        // batteria: la riga del sequencer puo' avere il suo suono; senza, clap e rim usano le varianti del rullante e hat aperto e crash quello dell'hat
+        int synthLane = lane, synthVar = -1; bool rowOpen = false, rowCrash = false;
+        LaneSound eff = (*S)[(size_t) lane];
+        if (lane <= PERC)
+        {
+            const int row = drumRowOf (lane, note);
+            auto D = curD;
+            if (D != nullptr && row >= 0 && (*D)[(size_t) row].kind >= 0) eff = (*D)[(size_t) row];
+            else if (row == DR_CLAP && eff.kind == 0) synthVar = 1;
+            else if (row == DR_RIM && eff.kind == 0) synthVar = 2;
+            else if (row == DR_OHAT || row == DR_CRASH) { eff = (*S)[HATS]; if (row == DR_CRASH && eff.kind == 0) synthVar = 1; }
+            if (row >= 0) synthLane = rowSynthLane (row);
+            rowOpen = row == DR_OHAT || row == DR_CRASH; rowCrash = row == DR_CRASH;
+        }
+        const auto& ls = eff; const float a = vel / 127.0f * laneBase (lane) * juce::Decibels::decibelsToGain (ls.gainDb);
         if (ls.kind != 0 && ls.smp != nullptr && ls.smp->buf.getNumSamples() > 0)
         {   // campione o cyber
             if (lane == HATS || (lane == PERC && note == 46)) for (auto& x : vs) if (x.on && x.lane == lane && x.smp) x.choke = true;   // l'hat chiude l'hat
@@ -99,9 +117,11 @@ public:
             m8.amp = a; m8.on = true; m8.left = lenSamples; m8.rel = 1.0f; m8.slide = slide; m8.kind = ls.synth; m8.lp = 0;
             return;
         }
-        auto& v = grab(); v = Voice(); v.on = true; v.lane = lane; v.var = ls.synth; v.note = note; v.a = a * juce::Decibels::decibelsToGain (synthTrimDb (lane, ls.synth)); v.left = lenSamples; v.f = hz (note); v.env = 1; v.pan = panOf (lane);
-        if (lane == HATS || (lane == PERC && note == 46)) { v.open = note == 46 || lenSamples > 0.2 * sr; v.hp1.hp (sr, 7000, 0.7); v.hp2.hp (sr, 9000, 0.7); v.bp.bp (sr, 6500, 1.2); }
-        if (lane == SNARE || lane == PERC) v.bp.bp (sr, lane == SNARE ? (ls.synth == 1 ? 1300 : 2200) : 1250, lane == SNARE ? 0.8 : 1.4);
+        const int var = synthVar >= 0 ? synthVar : ls.synth;
+        if (lane <= PERC) lane = synthLane;   // la riga si suona con il synth della sua famiglia (hat aperto e crash = hat)
+        auto& v = grab(); v = Voice(); v.on = true; v.lane = lane; v.var = var; v.note = note; v.a = a * juce::Decibels::decibelsToGain (synthTrimDb (lane, var) + (rowCrash ? -3.0f : 0.0f)); v.left = lenSamples; v.f = hz (note); v.env = 1; v.pan = panOf (lane);
+        if (lane == HATS) { v.open = rowOpen || lenSamples > 0.2 * sr; v.crash = rowCrash; v.hp1.hp (sr, rowCrash ? 4500 : 7000, 0.7); v.hp2.hp (sr, rowCrash ? 6000 : 9000, 0.7); v.bp.bp (sr, 6500, 1.2); }
+        if (lane == SNARE || lane == PERC) v.bp.bp (sr, lane == SNARE ? (var == 1 ? 1300 : 2200) : 1250, lane == SNARE ? 0.8 : 1.4);
         v.model = modelOf (lane, ls.synth);
         if (v.model == M_KS)
         {   // corde pizzicate: nylon morbida, elettrica brillante, stoppata corta, pluck
@@ -116,7 +136,7 @@ public:
     // da chiamare all'inizio di ogni blocco (una sola lettura del puntatore per blocco)
     void begin()
     {
-        cur = sounds();
+        cur = sounds(); curD = drumSounds();
         if (cur != nullptr) for (int l = 0; l < NL; ++l) { sRev[l] = sendRev (l, (*cur)[(size_t) l]) * fx; sDly[l] = sendDly (l, (*cur)[(size_t) l]) * fx; }
     }
     void render (float* L, float* R, int n)
@@ -164,7 +184,7 @@ private:
     struct Voice
     {
         bool on = false, open = false, choke = false; int lane = 0, note = 0, var = 0;
-        float a = 0, f = 440, env = 0, ph = 0, ph2 = 0, ph3 = 0, t = 0, pan = 0, lp = 0, lp2 = 0, ksA = 0.5f, ksDec = 0.996f, ksRel = 0.9988f, nz2 = 0; int model = 0; double left = 0;
+        bool crash = false; float a = 0, f = 440, env = 0, ph = 0, ph2 = 0, ph3 = 0, t = 0, pan = 0, lp = 0, lp2 = 0, ksA = 0.5f, ksDec = 0.996f, ksRel = 0.9988f, nz2 = 0; int model = 0; double left = 0;
         BP bp, hp1, hp2;
         joc::SamplePtr smp; double pos = 0, rate = 1;
         std::vector<float> ks; int ksW = 0; float ksPrev = 0;
@@ -172,6 +192,7 @@ private:
     struct M8 { bool on = false, slide = false; int kind = 0; float f = 55, tgt = 55, ph = 0, ph2 = 0, t = 0, amp = 0, rel = 1, lp = 0; double left = 0; } m8;
     std::array<Voice, 72> vs; double sr = 48000; juce::uint32 nz = 0x12345u;
     std::shared_ptr<const Sounds> snd { std::make_shared<Sounds>() }, cur;
+    std::shared_ptr<const DrumSounds> dsnd { std::make_shared<DrumSounds> (defaultDrumSounds()) }, curD;
     static constexpr int kChunk = 256;
     float bL[kChunk] {}, bR[kChunk] {}, rL[kChunk] {}, rR[kChunk] {}, dS[kChunk] {};
     float sRev[NL] {}, sDly[NL] {};
@@ -261,10 +282,10 @@ private:
                 {   // metallo: quadre stonate
                     v.ph += 540.0f * dt; v.ph2 += 803.0f * dt; v.ph3 += 1171.0f * dt; v.ph -= std::floor (v.ph); v.ph2 -= std::floor (v.ph2); v.ph3 -= std::floor (v.ph3);
                     const float sq = (v.ph < 0.5f ? 1.0f : -1.0f) + (v.ph2 < 0.5f ? 1.0f : -1.0f) + (v.ph3 < 0.5f ? 1.0f : -1.0f);
-                    v.env = std::exp (-v.t / (v.open ? 0.3f : 0.05f)); y = v.hp2.p (v.hp1.p (sq * 0.4f + noise() * 0.3f)) * v.env * 1.2f;
+                    v.env = std::exp (-v.t / (v.crash ? 1.3f : v.open ? 0.3f : 0.05f)); y = v.hp2.p (v.hp1.p (sq * 0.4f + noise() * 0.3f)) * v.env * 1.2f;
                 }
-                else if (v.var == 2) { v.env = std::min (1.0f, v.t * 300.0f) * std::exp (-v.t / (v.open ? 0.25f : 0.07f)); y = v.bp.p (noise()) * v.env * 1.6f; }
-                else { v.env = std::exp (-v.t / (v.open ? 0.28f : 0.04f)); y = v.hp2.p (v.hp1.p (noise())) * v.env; }
+                else if (v.var == 2) { v.env = std::min (1.0f, v.t * 300.0f) * std::exp (-v.t / (v.crash ? 1.0f : v.open ? 0.25f : 0.07f)); y = v.bp.p (noise()) * v.env * 1.6f; }
+                else { v.env = std::exp (-v.t / (v.crash ? 1.2f : v.open ? 0.28f : 0.04f)); y = v.hp2.p (v.hp1.p (noise())) * v.env; }
                 break;
             case PERC:
                 if (v.note == 46) { v.env = std::exp (-v.t / 0.3f); y = v.hp2.p (v.hp1.p (noise())) * v.env * 0.9f; }
