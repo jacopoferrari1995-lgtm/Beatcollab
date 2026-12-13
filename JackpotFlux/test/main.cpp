@@ -147,6 +147,28 @@ int main (int argc, char** argv)
         }
         std::printf ("VOCI dopo 60 s: corsie che si spengono %d %s\n", dead, deadL.toRawUTF8());
     }
+    {   // SUONI: frecce, cartella della corsia, cartella del kit, parti salvate
+        const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("fluxkit"); dir.deleteRecursively(); dir.createDirectory();
+        auto mk = [&dir] (const juce::String& name, float freq, bool noise)
+        {
+            juce::AudioBuffer<float> b (1, 9600); juce::Random r (1); for (int i = 0; i < 9600; ++i) b.setSample (0, i, (noise ? r.nextFloat() * 2 - 1 : std::sin (i * freq * 6.2831853f / 48000)) * std::exp (-i / 2000.0f) * 0.8f);
+            auto f = dir.getChildFile (name); juce::WavAudioFormat wav; std::unique_ptr<juce::FileOutputStream> os (f.createOutputStream());
+            if (auto* w = wav.createWriterFor (os.get(), 48000, 1, 24, {}, 0)) { os.release(); std::unique_ptr<juce::AudioFormatWriter> ww (w); ww->writeFromAudioSampleBuffer (b, 0, 9600); }
+        };
+        mk ("Kick Hard.wav", 55, false); mk ("Kick Soft.wav", 50, false); mk ("Snare Crack.wav", 200, true); mk ("Hat Closed.wav", 8000, true); mk ("Clap Wide.wav", 1000, true);
+        Processor q; const int s0 = (*q.sounds())[KICK].synth; q.stepSound (KICK, 1); const int s1 = (*q.sounds())[KICK].synth;
+        LaneSound ls = (*q.sounds())[KICK]; ls.folder = dir.getFullPathName(); q.setSound (KICK, ls); const auto v = q.folderFiles (KICK);
+        q.stepSound (KICK, 1); const auto p1 = (*q.sounds())[KICK].path; q.stepSound (KICK, 1); const auto p2 = (*q.sounds())[KICK].path; q.stepSound (KICK, -1); const auto p3 = (*q.sounds())[KICK].path;
+        const int nk = q.setKitFolder (dir); q.kitSource = 3; q.lockLane[HATS] = false; q.randomKit (3);
+        std::printf ("SUONI: frecce synth %d->%d | cartella %d file, avanti %s, ancora %s, indietro torna %s | kit %d suoni (cassa %d, rullante %d, hat %d), cassa ora %s\n", s0, s1, (int) v.size(),
+                     juce::File (p1).getFileName().toRawUTF8(), juce::File (p2).getFileName().toRawUTF8(), p3 == p1 ? "si" : "NO", nk, (int) q.kitPool[KICK].size(), (int) q.kitPool[SNARE].size(), (int) q.kitPool[HATS].size(),
+                     juce::File ((*q.sounds())[SNARE].path).getFileName().toRawUTF8());
+        q.loadGroove (jpg::styleIndex ("Trap"), -1, 9, true, false); const auto before = q.snap()->lane[MEL]; auto pf = q.savePart (MEL); q.rerollLane (MEL); q.importLane (MEL, pf);
+        bool same = q.snap()->lane[MEL].size() == before.size(); for (size_t i = 0; same && i < before.size(); ++i) same = std::abs (q.snap()->lane[MEL][i].t - before[i].t) < 0.01f && q.snap()->lane[MEL][i].note == before[i].note;
+        std::printf ("PARTI: salvata %s, ricaricata uguale %s, parti in elenco %d\n", pf.getFileName().toRawUTF8(), same ? "si" : "NO", (int) q.savedParts (MEL).size()); pf.deleteFile();
+        juce::MemoryBlock mb; q.getStateInformation (mb); Processor r; r.setStateInformation (mb.getData(), (int) mb.getSize());
+        std::printf ("STATO cartelle: corsia %s, kit %s\n", (*r.sounds())[KICK].folder == dir.getFullPathName() ? "ok" : "PERSA", r.kitFolder == dir.getFullPathName() && ! r.kitPool[KICK].empty() ? "ok" : "PERSA");
+    }
     {   // FASE 3: brano, passaggi, idee pronte, umanita', lucchetti, 8 battute
         Processor q; const auto& F = songForms();
         int bad = 0; for (auto& pr : fluxPresets()) if (jpg::styleIndex (pr.groove) < 0 || giroIndex (pr.giro) < 0) { ++bad; std::printf ("  idea rotta: %s (%s / %s)\n", pr.name, pr.groove, pr.giro); }
@@ -328,7 +350,19 @@ int main (int argc, char** argv)
     {
         PH ph; ph.ppq = 5.3; p.setPlayHead (&ph); juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; p.processBlock (b, m);
         if (auto* t = std::getenv ("JTHEME")) skin::cur() = std::atoi (t);
-        Editor ed (p); if (auto* t = std::getenv ("JTHEME")) { skin::cur() = std::atoi (t); neo::K::theme = -1; skin::apply(); } if (std::getenv ("JEDIT")) { ed.openEditor (MEL); ed.sel = { 0, 1, 2 }; }
+        Editor ed (p); if (auto* t = std::getenv ("JTHEME")) { skin::cur() = std::atoi (t); neo::K::theme = -1; skin::apply(); } if (std::getenv ("JDROP")) { ed.dropHover = true; ed.dropPos = { 500, 300 }; }
+        if (std::getenv ("JMENU"))
+        {   // anteprima del menu a tendina (disegnato con il look di Flux)
+            juce::Image im (juce::Image::ARGB, 300 * 2, 400 * 2, true); juce::Graphics g (im); g.addTransform (juce::AffineTransform::scale (2.0f));
+            auto& L = ed.menuLook; L.accent = Editor::laneCol (MEL); L.drawPopupMenuBackground (g, 300, 400); int y = 7;
+            L.drawPopupMenuSectionHeader (g, { 0, y, 300, 22 }, "MELODIA: suono (Campanello)"); y += 22;
+            struct It { const char* t; bool tick, hl, sub, sep; } its[] = { { "Synth: Campanello", true, false, false, false }, { "Synth: Lead", false, true, false, false }, { "Synth: Flauto", false, false, false, false }, { "Synth: Keys", false, false, false, false },
+                { "", false, false, false, true }, { "Dai tuoi campioni, a caso (214)", false, false, false, false }, { "Scegli una cartella per questa corsia...", false, false, false, false }, { "", false, false, false, true },
+                { "Livello", false, false, true, false }, { "Riverbero", false, false, true, false }, { "Rifai questa parte", false, false, false, false }, { "Salva questa parte", false, false, false, false }, { "Carica una parte salvata", false, false, true, false } };
+            for (auto& it : its) { const int h = it.sep ? 11 : 26; L.drawPopupMenuItem (g, { 7, y, 286, h }, it.sep, true, it.hl, it.tick, it.sub, it.t, {}, nullptr, nullptr); y += h; }
+            juce::PNGImageFormat png; juce::FileOutputStream os (juce::File ("/tmp/menu.png")); os.setPosition (0); os.truncate(); png.writeImageToStream (im, os);
+        }
+        if (std::getenv ("JEDIT")) { ed.openEditor (MEL); ed.sel = { 0, 1, 2 }; }
         if (std::getenv ("JANUI")) { Processor q; q.loadGroove (jpg::styleIndex ("R&B"), -1, 2, true, false); q.edit ([] (Snap& s) { for (int l = 0; l < NL; ++l) s.mute[(size_t) l] = l != CHORDS; }); auto f = q.exportMidi (8, CHORDS); ed.openAnalysis (f); } auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
         juce::File fo (argv[1]); fo.deleteFile(); juce::FileOutputStream os (fo); juce::PNGImageFormat().writeImageToStream (img, os);
         p.setPlayHead (nullptr);

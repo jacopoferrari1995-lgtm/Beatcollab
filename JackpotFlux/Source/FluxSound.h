@@ -47,6 +47,7 @@ struct LaneSound
     int root = 60;                // nota del campione (corsie melodiche)
     float gainDb = 0;
     float rev = -1, dly = -1;     // mandate a riverbero e delay (-1 = quelle della corsia)
+    juce::String folder;          // cartella scelta per questa corsia: le frecce scorrono i suoi file
 };
 // mandate di partenza per corsia: spazio su pad, contro, chop e melodie, batteria e 808 asciutti
 inline float defRev (int l) { static const float r[NL] = { 0, 0.08f, 0.03f, 0.05f, 0, 0.15f, 0.2f, 0.35f, 0.18f, 0.22f, 0.28f, 0.25f }; return r[juce::jlimit (0, NL - 1, l)]; }

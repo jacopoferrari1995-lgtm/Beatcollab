@@ -75,7 +75,7 @@ public:
     std::shared_ptr<const Sounds> sounds() const { return eng.sounds(); }
     void setSound (int lane, const LaneSound& s) { auto n = std::make_shared<Sounds> (*eng.sounds()); (*n)[(size_t) lane] = s; eng.setSounds (n); }
     void randomSound (int lane, int source);                             // 0 synth/cyber, 1 misto, 2 solo i tuoi campioni
-    void randomKit (int source) { for (int l = 0; l < NL; ++l) randomSound (l, source); }
+    void randomKit (int source) { for (int l = 0; l < NL; ++l) if (! lockLane[(size_t) l]) randomSound (l, source); }
     bool loadLaneFile (int lane, const juce::File&, int forceRoot = -1);
     // file trascinato: analisi e costruzione intorno
     Analysis an; bool anOpen = false;
@@ -85,6 +85,16 @@ public:
     const Fixed* fx() const { return fixedOn ? &fixed : nullptr; }
     void clearFixed();
     std::vector<juce::File> userPool (int lane) const;
+    // cartelle: una per corsia (le frecce scorrono i file) e una per tutto il kit (i file divisi per tipo)
+    std::vector<juce::File> folderFiles (int lane);
+    std::array<std::vector<juce::File>, NL> folderCache; std::array<juce::String, NL> folderCacheKey;
+    juce::String kitFolder; std::array<std::vector<juce::File>, NL> kitPool;
+    int setKitFolder (const juce::File& dir);                            // restituisce quanti suoni ha trovato
+    void stepSound (int lane, int dir);                                  // suono precedente / successivo
+    // parti salvate (MIDI) per corsia
+    juce::File savePart (int lane);
+    std::vector<juce::File> savedParts (int lane) const;
+    static juce::File partsDir (int lane);
     juce::SharedResourcePointer<jp::SampleIndex> sampleIndex;
     int kitSource = 1; bool fmtWav = false; juce::Random rng;
     void storeMem (int i); void recallMem (int i);
