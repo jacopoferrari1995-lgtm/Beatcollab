@@ -85,6 +85,14 @@ public:
     juce::Rectangle<float> nextSndR (int l) const { return nameR[l].withTrimmedLeft (nameR[l].getWidth() - 17).withWidth (16).reduced (0, 6); }
     bool keyPressed (const juce::KeyPress& k) override
     {
+        if (proc.vars.open)
+        {
+            const int n = (int) proc.vars.v.size();
+            if (k.getKeyCode() == juce::KeyPress::downKey) { proc.auditionVariant (juce::jmin (n - 1, proc.vars.cur + 1)); repaint(); return true; }
+            if (k.getKeyCode() == juce::KeyPress::upKey) { proc.auditionVariant (proc.vars.cur - 1); repaint(); return true; }
+            if (k == juce::KeyPress::returnKey) { proc.keepVariant(); repaint(); return true; }
+            if (k == juce::KeyPress::escapeKey) { proc.cancelVariants(); repaint(); return true; }
+        }
         if (editLane >= 0 && editKey (k)) return true;
         if (k.getModifiers().isCommandDown() && (k.getKeyCode() == 'Z' || k.getKeyCode() == 'z')) { proc.undo.beginNewTransaction(); if (k.getModifiers().isShiftDown()) proc.undo.redo(); else proc.undo.undo(); repaint(); return true; }
         return false;
@@ -117,6 +125,11 @@ public:
     std::vector<int> stepNotes (const Snap&, int row, int absStep) const;
     void setStep (int row, int absStep, bool on, int vel); void setStepVel (int row, int absStep, int vel);
     void stepMenu (int row, int absStep); void rowSoundMenu (int row);
+    // ---- varianti (stile Spawn) e consigli
+    juce::Rectangle<float> tipsR { 470, 160, 120, 18 }, secDiffR; bool tipsOpen = false; std::vector<Processor::Tip> tipList; std::vector<juce::Rectangle<float>> tipBtnR;
+    std::vector<juce::Rectangle<float>> varRowR, charR; juce::Rectangle<float> varKeepR, varMoreR, varCancelR; int varDragRow = -1;
+    void openVariants (int lane); void paintVariants (juce::Graphics&); bool varMouseDown (const juce::MouseEvent&, juce::Point<float>);
+    void paintTips (juce::Graphics&); bool tipsMouseDown (juce::Point<float>);
     void openEditor (int lane); void closeEditor(); void edRange(); void edCommit(); bool editKey (const juce::KeyPress&);
     void paintEditor (juce::Graphics&);
     // ---- analisi di un file trascinato

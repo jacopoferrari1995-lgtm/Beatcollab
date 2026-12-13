@@ -118,8 +118,17 @@ public:
             return;
         }
         const int var = synthVar >= 0 ? synthVar : ls.synth;
+        // legato: se sulla stessa corsia melodica c'e' una nota ancora tenuta, la nuova scivola da quella (lead, flauto, archi, voce)
+        float glideFrom = 0;
+        if (lane == MEL || lane == COUNTER)
+        {
+            const int md = modelOf (lane, var);
+            if (md == M_LEAD || md == M_FLUTE || md == M_STRINGS || md == M_VOX)
+                for (auto& x : vs) if (x.on && x.lane == lane && x.left > 0 && x.smp == nullptr) { glideFrom = x.f; x.left = 0; }
+        }
         if (lane <= PERC) lane = synthLane;   // la riga si suona con il synth della sua famiglia (hat aperto e crash = hat)
         auto& v = grab(); v = Voice(); v.on = true; v.lane = lane; v.var = var; v.note = note; v.a = a * juce::Decibels::decibelsToGain (synthTrimDb (lane, var) + (rowCrash ? -3.0f : 0.0f)); v.left = lenSamples; v.f = hz (note); v.env = 1; v.pan = panOf (lane);
+        v.velN = vel / 127.0f; if (glideFrom > 0) { v.fStart = glideFrom; v.glideT = 0.06f; }
         if (lane == HATS) { v.open = rowOpen || lenSamples > 0.2 * sr; v.crash = rowCrash; v.hp1.hp (sr, rowCrash ? 4500 : 7000, 0.7); v.hp2.hp (sr, rowCrash ? 6000 : 9000, 0.7); v.bp.bp (sr, 6500, 1.2); }
         if (lane == SNARE || lane == PERC) v.bp.bp (sr, lane == SNARE ? (var == 1 ? 1300 : 2200) : 1250, lane == SNARE ? 0.8 : 1.4);
         v.model = modelOf (lane, ls.synth);
@@ -184,7 +193,7 @@ private:
     struct Voice
     {
         bool on = false, open = false, choke = false; int lane = 0, note = 0, var = 0;
-        bool crash = false; float a = 0, f = 440, env = 0, ph = 0, ph2 = 0, ph3 = 0, t = 0, pan = 0, lp = 0, lp2 = 0, ksA = 0.5f, ksDec = 0.996f, ksRel = 0.9988f, nz2 = 0; int model = 0; double left = 0;
+        bool crash = false; float velN = 0.8f, fStart = 0, glideT = 0.0f; float a = 0, f = 440, env = 0, ph = 0, ph2 = 0, ph3 = 0, t = 0, pan = 0, lp = 0, lp2 = 0, ksA = 0.5f, ksDec = 0.996f, ksRel = 0.9988f, nz2 = 0; int model = 0; double left = 0;
         BP bp, hp1, hp2;
         joc::SamplePtr smp; double pos = 0, rate = 1;
         std::vector<float> ks; int ksW = 0; float ksPrev = 0;
@@ -308,6 +317,13 @@ private:
                     if (v.t > 6.0f || v.env < 1e-4f) v.on = false;
                     break;
                 }
+                // espressione: scivolata dalla nota precedente, vibrato che arriva sulle note lunghe, la velocity apre il timbro
+                float fNow = v.f;
+                if (v.glideT > 0) fNow = v.f + (v.fStart - v.f) * std::exp (-v.t / v.glideT);
+                if ((md == M_LEAD || md == M_FLUTE || md == M_STRINGS || md == M_VOX || md == M_BELL) && v.t > 0.28f)
+                    fNow *= 1.0f + 0.0045f * std::min (1.0f, (v.t - 0.28f) * 2.5f) * std::sin (tw * 5.3f * v.t);
+                const float bright = 0.55f + 0.9f * v.velN;
+                const float fSave = v.f; v.f = fNow;
                 const bool slow = md == M_PAD || md == M_STRINGS || (md == M_VOX && (v.lane == PAD || v.lane == COUNTER));
                 const float atkT = slow ? (v.lane == PAD ? 0.35f : 0.12f) : md == M_FLUTE ? 0.05f : 0.003f;
                 const float atk = std::min (1.0f, v.t / atkT);
@@ -316,18 +332,18 @@ private:
                 {
                     case M_BELL:
                         osc (v.ph, v.f); osc (v.ph2, v.f * 2.0f);
-                        y = std::sin (tw * v.ph) + 0.25f * std::sin (tw * v.ph2) * std::exp (-v.t / 0.15f); v.env = atk * std::exp (-v.t / 0.7f); break;
+                        y = std::sin (tw * v.ph) + 0.25f * bright * std::sin (tw * v.ph2) * std::exp (-v.t / 0.15f); v.env = atk * std::exp (-v.t / 0.7f); break;
                     case M_EPIANO:
                     {   // piano elettrico / piano: FM con un "martelletto" acuto all'attacco
                         osc (v.ph, v.f); osc (v.ph2, v.f); osc (v.ph3, v.f * 14.0f);
-                        const float idx = 1.4f * std::exp (-v.t / 0.35f);
-                        y = std::sin (tw * v.ph + idx * std::sin (tw * v.ph2)) + 0.12f * std::sin (tw * v.ph3) * std::exp (-v.t / 0.02f);
+                        const float idx = 1.4f * bright * std::exp (-v.t / 0.35f);
+                        y = std::sin (tw * v.ph + idx * std::sin (tw * v.ph2)) + 0.12f * bright * std::sin (tw * v.ph3) * std::exp (-v.t / 0.02f);
                         v.env = atk * std::exp (-v.t / 1.6f); break;
                     }
                     case M_RHODES:
                     {   // rhodes: FM morbido con tremolo
                         osc (v.ph, v.f); osc (v.ph2, v.f);
-                        const float idx = 0.9f * std::exp (-v.t / 0.5f) + 0.15f;
+                        const float idx = 0.9f * bright * std::exp (-v.t / 0.5f) + 0.15f;
                         y = std::sin (tw * v.ph + idx * std::sin (tw * v.ph2)) * (1.0f + 0.18f * std::sin (tw * 4.8f * v.t));
                         v.env = atk * std::exp (-v.t / 2.4f); break;
                     }
@@ -342,7 +358,7 @@ private:
                         osc (v.ph, v.f * det); osc (v.ph2, v.f / det);
                         float x = (2 * v.ph - 1) + (md != M_VOX ? (2 * v.ph2 - 1) * 0.8f : 0.0f);
                         if (md == M_VOX) { x = v.bp.p (x) * 2.5f + v.hp1.p (x) * 1.8f; v.env = atk; }
-                        else { const float cut = md == M_LEAD ? 0.08f + 0.25f * std::exp (-v.t / 0.25f) : 0.05f; v.lp += (x - v.lp) * cut; v.lp2 += (v.lp - v.lp2) * cut; x = v.lp2; v.env = atk * (md == M_LEAD ? std::exp (-v.t / 2.5f) : 1.0f); }
+                        else { const float cut = md == M_LEAD ? 0.06f + 0.25f * bright * std::exp (-v.t / 0.25f) : 0.04f + 0.02f * bright; v.lp += (x - v.lp) * cut; v.lp2 += (v.lp - v.lp2) * cut; x = v.lp2; v.env = atk * (md == M_LEAD ? std::exp (-v.t / 2.5f) : 1.0f); }
                         y = x * 0.6f; break;
                     }
                     case M_PAD:
@@ -351,7 +367,7 @@ private:
                         v.env = atk; const float g = v.a * v.env;
                         if (! held) { v.a *= 0.99975f; if (v.a < 1e-4f) v.on = false; }
                         const float o3 = 0.18f * std::sin (tw * v.ph3);
-                        outL += (std::sin (tw * v.ph) + o3) * g; outR += (std::sin (tw * v.ph2) + o3) * g; return;
+                        outL += (std::sin (tw * v.ph) + o3) * g; outR += (std::sin (tw * v.ph2) + o3) * g; v.f = fSave; return;
                     }
                     case M_FMBELL:
                     {
@@ -375,6 +391,7 @@ private:
                     }
                     default: y = 0; v.on = false; break;
                 }
+                v.f = fSave;
                 y *= v.env;
                 if (! held) { v.a *= md == M_ORGAN ? 0.998f : slow ? 0.9997f : 0.9993f; if (v.a < 1e-4f) v.on = false; }
                 break;

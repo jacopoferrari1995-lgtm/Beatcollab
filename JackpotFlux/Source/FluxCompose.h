@@ -5,6 +5,9 @@
 // (il V maggiore in minore) suonano nell'armonia, la melodia usa le loro note che stanno in scala.
 // Questo file e' incluso da FluxEngine.h dopo le definizioni di Snap e delle corsie.
 
+// caratteri della melodia
+enum MelChar { MC_CANTABILE = 0, MC_RITMICA, MC_SALTI, MC_SOSPESA, MC_OSTINATO, MC_BELL, MC_DOMANDA, kMelChars };
+inline const char* melCharName (int c) { static const char* n[kMelChars] = { "CANTABILE", "RITMICA", "A SALTI", "SOSPESA", "RIFF", "CAMPANE TRAP", "DOMANDA E RISPOSTA" }; return c < 0 ? "AUTO" : n[juce::jlimit (0, kMelChars - 1, c)]; }
 enum Fam { F_TRAP = 0, F_BOOM, F_RNB, F_DANCE, F_AFRO, F_AMB, F_POP, kFams };
 inline const char* famName (int f) { static const char* n[kFams] = { "TRAP / DRILL", "BOOM BAP / LO-FI", "R&B / SOUL", "HOUSE / CLUB", "AFRO / LATIN", "AMBIENT / CYBER", "POP / INDIE" }; return n[juce::jlimit (0, kFams - 1, f)]; }
 inline int famOf (const jpg::DStyle& D)
@@ -246,6 +249,40 @@ struct Composer
 
     // ---------------------------------------------------------------------------------------------------- MELODIA (motivo)
     std::vector<float> melOn[BARS];   // attacchi della melodia, per la contromelodia
+    // ---------------------------------------------------------------------------------------------------- MELODIA
+    // Carattere: decide ritmo, salti, registro, ripetizioni, abbellimenti e articolazione.
+    // Forma su 8 battute: A A' B chiusura-aperta | A A' C chiusura-sulla-tonica (DOMANDA: risposta sulle battute pari, piu' in basso).
+    int melChar = -1, secRole = -1;
+    struct MelStyle { std::vector<std::vector<float>> cells; std::vector<int> steps; int lo, hi; float repeat, grace, legato, octPop, density; };
+    MelStyle melStyle (int ch) const
+    {
+        MelStyle m;
+        auto cellsF = [] (std::initializer_list<const char*> rows) { std::vector<std::vector<float>> o; for (auto* r : rows) { std::vector<float> v; for (int i = 0; i < 16; ++i) if (r[i] == 'x') v.push_back (i * 0.25f); o.push_back (v); } return o; };
+        switch (ch)
+        {
+            case MC_RITMICA:  m.cells = cellsF ({ "x.xx.x.x..x.x...", "x..x.xx..x.x.x..", ".x.x.xx.x..x.x..", "x.x..x.x.xx..x.." }); m.steps = { 0, 0, 1, -1, 1, -1, 2, -2 }; m.lo = 64; m.hi = 79; m.repeat = 0.35f; m.grace = 0.05f; m.legato = 0.45f; m.octPop = 0.05f; break;
+            case MC_SALTI:    m.cells = cellsF ({ "x.....x...x.....", "x...x.....x.x...", "..x.....x...x..." }); m.steps = { 3, -3, 4, -4, 2, -2, 7, -7, 1 }; m.lo = 62; m.hi = 86; m.repeat = 0.05f; m.grace = 0.15f; m.legato = 0.9f; m.octPop = 0.15f; break;
+            case MC_SOSPESA:  m.cells = cellsF ({ "x...............", "x.......x.......", "......x.........", "x.........x....." }); m.steps = { 1, -1, 2, -2, 3, 0 }; m.lo = 69; m.hi = 88; m.repeat = 0.1f; m.grace = 0.2f; m.legato = 1.0f; m.octPop = 0.0f; break;
+            case MC_OSTINATO: m.cells = cellsF ({ "x.x.x.x.x.x.x.x.", "x..x..x.x..x..x.", "x.xx.x.xx.xx.x.x" }); m.steps = { 1, -1, 2, -2, 0 }; m.lo = 66; m.hi = 82; m.repeat = 0.2f; m.grace = 0.0f; m.legato = 0.55f; m.octPop = 0.0f; break;
+            case MC_BELL:
+                m.cells = { { 0, 0.333f, 0.667f, 1.5f, 2, 2.333f, 2.667f, 3.5f }, { 0, 0.5f, 0.75f, 1.5f, 2, 2.5f, 3, 3.25f, 3.5f }, { 0, 0.75f, 1.5f, 2, 2.167f, 2.333f, 3 }, { 0.5f, 1, 1.333f, 1.667f, 2.5f, 3, 3.5f } };
+                m.steps = { 0, 0, 1, -1, 2, -2, 0, 5, -5 }; m.lo = 72; m.hi = 91; m.repeat = 0.3f; m.grace = 0.0f; m.legato = 0.6f; m.octPop = 0.25f; break;
+            case MC_DOMANDA:  m.cells = cellsF ({ "x..x..x.x.......", "x.x...x...x.....", "..x.x..x..x....." }); m.steps = { 1, -1, 2, -2, 1, -3, 3 }; m.lo = 64; m.hi = 83; m.repeat = 0.1f; m.grace = 0.1f; m.legato = 0.8f; m.octPop = 0.05f; break;
+            default:          m.cells = cellsF ({ "x..x..x...x.....", "x.x...x.x..x....", "..x.x..x..x.....", "x...x..xx...x...", "x..x...x.x..x..." }); m.steps = { -2, -1, -1, 0, 1, 1, 2, 3, -3 }; m.lo = 65; m.hi = 83; m.repeat = 0.12f; m.grace = 0.1f; m.legato = 0.85f; m.octPop = 0.05f; break;
+        }
+        // registro della famiglia
+        if (fam == F_TRAP || fam == F_AMB) { m.lo += 3; m.hi += 3; }
+        if (fam == F_BOOM || fam == F_POP) { m.lo -= 2; m.hi -= 2; }
+        return m;
+    }
+    int autoMelChar()
+    {
+        static const int pick[kFams][4] = { { MC_BELL, MC_SOSPESA, MC_OSTINATO, MC_CANTABILE }, { MC_CANTABILE, MC_RITMICA, MC_SALTI, MC_DOMANDA }, { MC_CANTABILE, MC_DOMANDA, MC_SALTI, MC_SOSPESA },
+                                            { MC_OSTINATO, MC_RITMICA, MC_CANTABILE, MC_DOMANDA }, { MC_RITMICA, MC_DOMANDA, MC_OSTINATO, MC_CANTABILE }, { MC_SOSPESA, MC_SALTI, MC_BELL, MC_CANTABILE },
+                                            { MC_CANTABILE, MC_DOMANDA, MC_RITMICA, MC_SALTI } };
+        return pick[fam][r.nextInt (4)];
+    }
+    int usedMelChar = MC_CANTABILE;
     void melody()
     {
         if (fixedHas (MEL))
@@ -254,47 +291,48 @@ struct Composer
             for (auto& n : S.lane[MEL]) { const int b = juce::jlimit (0, BARS - 1, (int) (n.t / 4)); melOn[b].push_back (n.t - b * 4.0f); }
             return;
         }
-        int lo = 67, hi = 83;
-        switch (fam) { case F_TRAP: lo = 70; hi = 86; break; case F_BOOM: lo = 64; hi = 79; break; case F_RNB: lo = 65; hi = 81; break; case F_DANCE: lo = 67; hi = 84; break; case F_AFRO: lo = 67; hi = 83; break; case F_AMB: lo = 69; hi = 86; break; default: lo = 64; hi = 79; break; }
-        std::vector<const char*> cells;
-        switch (fam)
-        {
-            case F_TRAP: cells = { "x..x..x...x.....", "x.x...x.x..x....", "x..x..x.x.......", "..x.x..x..x.....", "x...x..xx...x..." }; break;
-            case F_BOOM: cells = { "x...x.x.....x...", "x.....x.x...x...", "..x...x...x.x..." }; break;
-            case F_RNB: cells = { "..x.x..x..x.x...", "x..x...x.x..x...", ".x..x.x...x..x.." }; break;
-            case F_DANCE: cells = { "x..x..x...x..x..", "..x..x..x..x..x.", "x.x.x...x.x.x..." }; break;
-            case F_AFRO: cells = { "..x..x..x.x..x..", "x..x..x...x.x...", ".x.x..x..x..x..." }; break;
-            case F_AMB: cells = { "x.......x...x...", "x.....x.........", "..x.......x....." }; break;
-            default: cells = { "x.x.x...x.x.x...", "x..x..x.x...x...", "x...x...x.x.x..." }; break;
-        }
-        const juce::String rA = halfRow (cells[(size_t) r.nextInt ((int) cells.size())]);
-        juce::String rB = rA; for (int k = 0; k < 2; ++k) { const int i = 1 + r.nextInt (15); rB = rB.replaceSection (i, 1, rB[i] == 'x' ? "." : "x"); }
-        if (onsets (rB).empty()) rB = rA;
-        auto oA = onsets (rA); if (oA.empty()) { oA = { 0 }; }
-        static const int steps[] = { -2, -1, -1, 0, 1, 1, 2, 3, -3, -1, 1 };
-        std::vector<int> cont (16, 0); for (auto& c : cont) c = steps[r.nextInt ((int) (sizeof (steps) / sizeof (int)))];
-        // seconda frase: la parte B diventa C (altro ritmo, profilo rovesciato)
-        juce::String rC = rA; for (int k = 0; k < 3; ++k) { const int i = 1 + r.nextInt (15); rC = rC.replaceSection (i, 1, rC[i] == 'x' ? "." : "x"); }
-        if (onsets (rC).empty()) rC = rB;
-        int idx = snapCT (0, ladIdx ((lo + hi) / 2), 3);
+        int ch = melChar >= 0 ? melChar : autoMelChar();
+        if (secRole == S_STROFA && melChar < 0 && (ch == MC_BELL || ch == MC_OSTINATO)) ch = r.nextBool() ? MC_SOSPESA : MC_RITMICA;   // strofa: lascia spazio alla voce
+        usedMelChar = ch;
+        auto M = melStyle (ch); const int lo = M.lo, hi = M.hi;
+        auto pickCell = [&] { return M.cells[(size_t) r.nextInt ((int) M.cells.size())]; };
+        auto mutate = [&] (std::vector<float> v, int k)
+        {   // toglie o aggiunge qualche attacco (sulla griglia dei sedicesimi)
+            for (int i = 0; i < k; ++i)
+            {
+                const float t = (1 + r.nextInt (15)) * 0.25f; auto it = std::find_if (v.begin(), v.end(), [t] (float x) { return std::abs (x - t) < 0.01f; });
+                if (it != v.end() && v.size() > 2) v.erase (it); else if (it == v.end()) v.push_back (t);
+            }
+            std::sort (v.begin(), v.end()); return v;
+        };
+        auto halfIt = [this] (std::vector<float> v) { if (! half) return v; std::vector<float> o; for (float t : v) if (std::fmod (t, 0.5f) < 0.01f) o.push_back (t); return o.empty() ? v : o; };
+        const auto rA = halfIt (pickCell()), rB = halfIt (mutate (rA, 2)), rC = halfIt (ch == MC_OSTINATO ? mutate (rA, 1) : mutate (pickCell(), 2));
+        std::vector<int> cont (24, 0); for (auto& x : cont) x = M.steps[(size_t) r.nextInt ((int) M.steps.size())];
+        if (ch == MC_OSTINATO) cont[0] = 0;
+        int idx = snapCT (0, ladIdx ((lo + hi) / 2), 3); int prevNote = -1;
+        const int peakBar = r.nextBool() ? 2 : 6;
         for (int b = 0; b < BARS; ++b)
         {
-            const int role = b % 4;                       // 0 A, 1 A', 2 B o C, 3 chiusura
-            const bool isB = role == 2, cad = role == 3, last = b == BARS - 1, second = b >= 4;
-            auto on = isB ? onsets (second ? rC : rB) : oA;
-            if (cad) { std::vector<int> o2; for (int s : on) if (s <= 10) o2.push_back (s); if (! o2.empty()) on = o2; }
+            const int role = b % 4; const bool isB = role == 2, cad = role == 3, last = b == BARS - 1, second = b >= 4;
+            const bool answer = ch == MC_DOMANDA && (b % 2 == 1);
+            auto on = isB ? (second ? rC : rB) : rA;
+            if (answer) { std::vector<float> o; for (float t : on) { const float t2 = t + 0.5f; if (t2 < 3.9f) o.push_back (t2); } on = o.empty() ? on : o; }
+            if (cad) { std::vector<float> o2; for (float t : on) if (t <= 2.6f) o2.push_back (t); if (! o2.empty()) on = o2; }
+            if (ch == MC_OSTINATO) idx = snapCT (b, ladIdx ((lo + hi) / 2), 3);     // il riff riparte dall'accordo di ogni battuta
             for (size_t k = 0; k < on.size(); ++k)
             {
-                const int st = on[k];
+                const float tb = on[k];
                 int d = cont[k % cont.size()];
-                if (b == 1 && k + 1 >= on.size()) d = -d;                 // A': risposta, l'ultima nota va dall'altra parte
-                if (isB) d = (k < on.size() / 2) != second ? std::abs (d) : -std::abs (d);   // B sale e ridiscende, C scende e risale
+                if (b == 1 && k + 1 >= on.size()) d = -d;
+                if (isB) d = (k < on.size() / 2) != second ? std::abs (d) : -std::abs (d);
+                if (answer) d = -d;
+                if (r.nextFloat() < M.repeat && k > 0) d = 0;                       // nota ribattuta
                 if (k > 0 || b > 0) idx += d;
-                if (k == 0) idx = snapCT (b, idx, 3);                     // l'inizio della battuta sta sull'accordo
-                else if (st % 4 == 0) idx = snapCT (b, idx, 2);
-                while (ladAt (idx) > hi) idx -= 7; while (ladAt (idx) < lo) idx += 7;
+                if (k == 0) idx = snapCT (b, idx, 3);
+                else if (std::fmod (tb, 1.0f) < 0.01f) idx = snapCT (b, idx, 2);
+                while (ladAt (idx) > hi - (answer ? 4 : 0)) idx -= 7; while (ladAt (idx) < lo) idx += 7;
                 if (cad && k + 1 == on.size())
-                {   // chiusura: a meta' frase aperta (terza o quinta), alla fine chiusa (fondamentale della tonalita' se c'e')
+                {
                     int best = idx, bd = 99;
                     for (int j = idx - 4; j <= idx + 4; ++j)
                     {
@@ -305,12 +343,25 @@ struct Composer
                     }
                     idx = best;
                 }
-                const float t = stepT (b, st);
-                const float nx = k + 1 < on.size() ? stepT (b, on[k + 1]) : b * 4.0f + 4.0f;
-                const float len = cad && k + 1 == on.size() ? (b * 4.0f + 4.0f - t - 0.05f) : juce::jmin (nx - t - 0.04f, 1.5f);
-                (void) last;
-                add (MEL, t, len, ladAt (idx), st % 4 == 0 ? 100 : 84);
-                melOn[b].push_back ((float) st * 0.25f);
+                const float t = b * 4.0f + tb;
+                const float nx = k + 1 < on.size() ? b * 4.0f + on[k + 1] : b * 4.0f + 4.0f;
+                const float gap = nx - t;
+                float len = cad && k + 1 == on.size() ? (b * 4.0f + 4.0f - t - 0.05f) : juce::jmax (0.08f, juce::jmin (gap * M.legato - 0.02f, ch == MC_SOSPESA ? 3.5f : 1.5f));
+                int note = ladAt (idx);
+                if (M.octPop > 0 && b == peakBar && r.nextFloat() < M.octPop * 2 && note + 12 <= hi + 7) note += 12;   // salto d'ottava sul punto piu' alto
+                // dinamica: arco della frase (sale verso il punto piu' alto, scende sulla chiusura), tempi forti, note ribattute piu' leggere
+                const bool strong = std::fmod (tb, 1.0f) < 0.01f, down = tb < 0.01f;
+                int vel = down ? 104 : strong ? 94 : 80;
+                vel += (b % 4 == 2 ? 8 : b % 4 == 3 ? -6 : 0) + (second ? 4 : 0);
+                if (note == prevNote) vel -= 12;
+                // abbellimento: nota di passaggio veloce prima dei tempi forti
+                if (M.grace > 0 && strong && k > 0 && gap > 0.3f && r.nextFloat() < M.grace)
+                {
+                    const int gn = ladAt (idx + (r.nextBool() ? 1 : -1)); const float gt = t - 0.125f;
+                    if (gt > b * 4.0f + on[k - 1] + 0.1f) add (MEL, gt, 0.1f, gn, 62);
+                }
+                add (MEL, t, len, note, vel);
+                melOn[b].push_back (tb); prevNote = note;
             }
         }
     }

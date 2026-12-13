@@ -169,6 +169,39 @@ int main (int argc, char** argv)
         juce::MemoryBlock mb; q.getStateInformation (mb); Processor r; r.setStateInformation (mb.getData(), (int) mb.getSize());
         std::printf ("STATO cartelle: corsia %s, kit %s\n", (*r.sounds())[KICK].folder == dir.getFullPathName() ? "ok" : "PERSA", r.kitFolder == dir.getFullPathName() && ! r.kitPool[KICK].empty() ? "ok" : "PERSA");
     }
+    {   // GENERAZIONE 2: caratteri della melodia, varianti, sezioni diverse, consigli
+        juce::String chs; int outS = 0, tot = 0;
+        for (int k = 0; k < kMelChars; ++k)
+        {
+            Processor q; q.melCharSel = k; q.loadGroove (jpg::styleIndex ("Trap"), -1, 4, true, false); auto S = q.snap();
+            int grace = 0; for (auto& n : S->lane[MEL]) { ++tot; outS += ! inScaleKey (S->key, S->minor, n.note); grace += n.len < 0.11f; }
+            float mn = 999, mx = 0; for (auto& n : S->lane[MEL]) { mn = std::min (mn, (float) n.note); mx = std::max (mx, (float) n.note); }
+            chs << melCharName (k) << " " << (int) S->lane[MEL].size() << "n/" << (int) (mx - mn) << "st  ";
+        }
+        std::printf ("CARATTERI: %s| fuori scala %d su %d\n", chs.toRawUTF8(), outS, tot);
+        Processor q; q.loadGroove (jpg::styleIndex ("R&B"), -1, 2, true, false);
+        q.makeVariants (MEL, 8); int diff = 0; for (auto& v : q.vars.v) diff += v[MEL] != q.vars.orig[MEL];
+        q.auditionVariant (3); const bool aud = q.snap()->lane[MEL] == q.vars.v[3][MEL]; q.cancelVariants(); const bool back = q.snap()->lane[MEL] == q.vars.orig[MEL];
+        q.makeVariants (-4, 4); q.auditionVariant (1); const bool drumsOk = q.snap()->lane[KICK] == q.vars.v[1][KICK]; const auto melKeep = q.snap()->lane[MEL]; q.keepVariant();
+        std::printf ("VARIANTI: %d/8 diverse, ascolto %s, annulla torna %s, batteria %s, etichette: %s | %s\n", diff, aud ? "ok" : "NO", back ? "ok" : "NO", drumsOk ? "ok" : "NO", q.vars.label[0].toRawUTF8(), q.vars.label[1].toRawUTF8());
+        // sezioni diverse: strofa, pre, bridge con parti loro
+        auto same = [] (const std::vector<Note>& a, const std::vector<Note>& b) { if (a.size() != b.size()) return false; for (size_t i = 0; i < a.size(); ++i) if (a[i].note != b[i].note || std::abs (a[i].t - b[i].t) > 0.01f) return false; return true; };
+        auto m0 = q.snap(); juce::String sd;
+        for (int s = 0; s < NSEC; ++s) { auto p = q.snapForSec (s); sd << secShort (s) << (same (p->lane[MEL], m0->lane[MEL]) ? "=" : "*") << (same (p->lane[KICK], m0->lane[KICK]) ? "=" : "*") << (same (p->lane[CHORDS], m0->lane[CHORDS]) ? "=" : "*") << " "; }
+        std::printf ("SEZIONI (mel/cassa/accordi, * = parte propria, = = dal pattern dell'hook): %s\n", sd.toRawUTF8());
+        { q.edit ([] (Snap& s) { s.lane[KICK].push_back ({ 31.5f, 0.2f, 36, 99 }); }); auto st = q.snapForSec (S_STROFA); bool has = false; for (auto& n : st->lane[KICK]) has |= n.vel == 99 && n.t > 31.4f;
+          std::printf ("MODIFICA DEL PATTERN: arriva anche nella strofa (cassa condivisa) %s\n", has ? "si" : "NO"); }
+        // nel brano intero: quante battute di melodia ripetono esattamente le stesse note
+        { q.setSong (songForms()[0].parts); const int tb = songBars (*q.song()); std::map<juce::String, int> seen; int rep = 0;
+          for (int b = 0; b < tb; ++b) { Macros M; BarCtx bc; q.barFor (b, M, bc, true); BarEvents be; renderBar (*q.snapForSec (bc.sec), M, q.seed.load() + bc.seedAdd, b, be, &bc);
+            juce::String key; for (int k = 0; k < be.n; ++k) if (be.ev[k].lane == MEL || be.ev[k].lane == KICK || be.ev[k].lane == HATS) key << be.ev[k].lane << ":" << be.ev[k].note << "@" << juce::String (be.ev[k].t, 2) << " ";
+            if (key.isNotEmpty() && seen[key]++ > 0) ++rep; }
+          std::printf ("BRANO: %d battute, battute identiche a una gia' sentita %d, diverse %d\n", tb, rep, (int) seen.size()); }
+        auto tp = q.tips(); std::printf ("CONSIGLI: %d", (int) tp.size()); for (auto& x : tp) std::printf (" | %s", x.text.substring (0, 50).toRawUTF8()); std::printf ("\n");
+        juce::MemoryBlock mb; q.getStateInformation (mb); Processor r; r.setStateInformation (mb.getData(), (int) mb.getSize());
+        bool st = true; for (int s = 0; s < NSEC; ++s) st &= same (r.snapForSec (s)->lane[MEL], q.snapForSec (s)->lane[MEL]);
+        std::printf ("STATO sezioni %s\n", st ? "ok" : "DIVERSO");
+    }
     {   // FASE 3: brano, passaggi, idee pronte, umanita', lucchetti, 8 battute
         Processor q; const auto& F = songForms();
         int bad = 0; for (auto& pr : fluxPresets()) if (jpg::styleIndex (pr.groove) < 0 || giroIndex (pr.giro) < 0) { ++bad; std::printf ("  idea rotta: %s (%s / %s)\n", pr.name, pr.groove, pr.giro); }
@@ -359,6 +392,8 @@ int main (int argc, char** argv)
             std::printf ("SEQUENCER: clap aggiunto con velocity %s, crash %s, hat spenti -> note hat %d, suono clap riga: tipo %d synth %d\n", clap == 1 ? "ok" : "NO", crash == 1 ? "ok" : "NO", hats, cs.kind, cs.synth);
             p.edit ([] (Snap& s) { s.rowMute[DR_HAT] = false; });
         }
+        if (std::getenv ("JVAR")) { ed.openVariants (MEL); }
+        if (std::getenv ("JTIPS")) { ed.tipsOpen = true; ed.tipList = p.tips(); }
         if (std::getenv ("JDROP")) { ed.dropHover = true; ed.dropPos = { 500, 300 }; }
         if (std::getenv ("JMENU"))
         {   // anteprima del menu a tendina (disegnato con il look di Flux)

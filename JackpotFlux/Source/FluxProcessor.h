@@ -122,7 +122,32 @@ private:
     // i pattern sostituiti restano qui finche' l'audio non li usa piu': la memoria non si libera mai nel thread audio
     std::vector<std::shared_ptr<const Snap>> retired; juce::CriticalSection retiredLock;
     std::atomic<juce::uint32> snapGen { 1 };
-    void publish (std::shared_ptr<const Snap> s) { ++snapGen; auto old = std::atomic_exchange (&snapPtr, std::move (s)); if (old != nullptr) { const juce::ScopedLock l (retiredLock); retired.push_back (std::move (old)); } }
+public:
+    // ---- parti diverse per sezione (strofa, bridge... con la loro melodia, batteria, giro): il brano non ripete sempre le stesse 8 battute
+    // il pattern principale e' l'idea dell'hook (quella che modifichi); strofa, pre-hook e bridge sostituiscono alcune corsie con parti loro
+    bool secDiff = true; int mainSec = S_HOOK;
+    std::array<std::array<std::vector<Note>, NL>, NSEC> secOv; std::array<std::array<bool, NL>, NSEC> secHas {};
+    void rebuildSecSnaps();
+    void clearSection (int s) { secHas[(size_t) s] = {}; rebuildSecSnaps(); }
+    std::array<std::shared_ptr<const Snap>, NSEC> secSnaps, audioSec;
+    std::atomic<juce::uint32> secGen { 1 };
+    std::shared_ptr<const Snap> secSnap (int s) const { return std::atomic_load (&secSnaps[(size_t) s]); }
+    void setSecSnap (int s, std::shared_ptr<const Snap> p) { ++secGen; auto old = std::atomic_exchange (&secSnaps[(size_t) s], std::move (p)); if (old != nullptr) { const juce::ScopedLock l (retiredLock); retired.push_back (std::move (old)); } }
+    std::shared_ptr<const Snap> snapForSec (int s) const { if (! secDiff || s < 0) return snap(); auto p = secSnap (s); return p != nullptr ? p : snap(); }
+    void rebuildSection (int s);
+    void buildSectionPatterns();
+
+    // ---- carattere della melodia (-1 automatico) e varianti da ascoltare una dopo l'altra
+    int melCharSel = -1;
+    struct Variants { int lane = -1; std::vector<std::array<std::vector<Note>, NL>> v; juce::StringArray label; std::array<std::vector<Note>, NL> orig; int cur = -1; bool open = false; };
+    Variants vars;
+    void makeVariants (int lane, int n = 8, bool append = false);          // lane -4 = tutta la batteria
+    void auditionVariant (int i); void keepVariant(); void cancelVariants();
+    // ---- consigli
+    struct Tip { juce::String text; int action = 0; juce::String button; };
+    std::vector<Tip> tips(); void doTip (int action);
+private:
+    void publish (std::shared_ptr<const Snap> s) { ++snapGen; auto old = std::atomic_exchange (&snapPtr, std::move (s)); if (old != nullptr) { const juce::ScopedLock l (retiredLock); retired.push_back (std::move (old)); } if (secDiff) rebuildSecSnaps(); }
     void timerCallback() override { const juce::ScopedLock l (retiredLock); retired.erase (std::remove_if (retired.begin(), retired.end(), [] (const std::shared_ptr<const Snap>& x) { return x.use_count() == 1; }), retired.end()); }
     double sr = 48000, ownPpq = 0, lastEnd = -1; int lastSection = -1; bool loadingSec = false;
     BarEvents cache[2]; int cacheBar[2] { -9999, -9999 }; juce::uint32 cacheKey[2] {};

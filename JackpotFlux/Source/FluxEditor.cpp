@@ -103,7 +103,7 @@ void Editor::resized()
     for (int m = 0; m < 8; ++m) memR[m] = { 932.0f + m * 39.3f, 404, 35, 26 };
     addR = { 1166, 476, 78, 20 };
     // suono
-    songOnR = { 240, 684, 168, 22 }; formR = { 412, 684, 170, 22 }; addPartR = { 586, 684, 96, 22 }; songDragR = { 776, 684, 112, 22 };
+    songOnR = { 240, 684, 150, 22 }; formR = { 394, 684, 156, 22 }; secDiffR = { 554, 684, 126, 22 }; addPartR = { 684, 684, 88, 22 }; songDragR = { 776, 684, 112, 22 };
     timelineR = { 40, 716, 848, 46 };
     soundR = { 932, 704, 110, 24 }; volR = { 1048, 704, 196, 24 }; followR = { 932, 738, 180, 24 }; fxR = { 1118, 738, 126, 24 }; themeR = { 1150, 22, 86, 22 };
     sizeChip.setBounds (W - 76, H - 18, 58, 15);
@@ -186,8 +186,10 @@ void Editor::paint (juce::Graphics& g)
     g.drawText (proc.fmtWav ? U ("trascina TUTTO o una corsia: esce un WAV") : U ("trascina TUTTO o una corsia: esce un MIDI"), juce::Rectangle<float> (984, 131, 260, 10), juce::Justification::centredLeft);
     // ---------------- corsie
     g.setFont (f (8.0f)); g.setColour (K::faint);
+    { const int nt = (int) proc.tips().size(); chip (g, tipsR, U ("CONSIGLI (") + juce::String (nt) + ")", tipsOpen, K::amber, 7.0f); }
+    if (proc.secDiff) { g.setFont (cap (6.5f)); g.setColour (K::sub); g.drawText (U ("QUI: L'HOOK  |  STROFA, PRE, BRIDGE: PARTI LORO"), juce::Rectangle<float> (300, 162, 168, 14), juce::Justification::centredLeft, true); }
     if (proc.fixedOn) chip (g, fixR, U ("COSTRUITO SU: ") + proc.fixedName.toUpperCase() + U ("   \xc3\x97"), true, K::cyan, 6.5f);
-    else g.drawText (U ("nome = suono  |  trascina la corsia = esporta  |  .mid o audio fuori dalle corsie = analizza"), juce::Rectangle<float> (430, 164, 460, 12), juce::Justification::centredRight);
+    else g.drawText (U ("\xe2\x9f\xb3 = varianti  |  trascina la corsia = esporta"), juce::Rectangle<float> (600, 164, 290, 12), juce::Justification::centredRight);
     const double ppq = proc.uiPpq.load(); const int curBar = (int) std::floor (ppq / BPB), base = (curBar / BARS) * BARS;
     g.setFont (num (8.0f)); g.setColour (K::faint);
     for (int b = 0; b < BARS; ++b) g.drawText (juce::String (base + b + 1), juce::Rectangle<float> (laneR[BASS].getX() + laneR[BASS].getWidth() * b / BARS + 3, laneR[BASS].getY() - 11, 40, 10), juce::Justification::centredLeft);
@@ -240,7 +242,9 @@ void Editor::paint (juce::Graphics& g)
     }
     if (proc.uiPlaying.load()) { const float x = laneR[BASS].getX() + laneR[BASS].getWidth() * (float) std::fmod (ppq, (double) BARS * BPB) / (BARS * BPB); g.setColour (K::ink.withAlpha (0.7f)); g.fillRect (x, laneR[BASS].getY() - 4, 1.5f, laneR[NL - 1].getBottom() - laneR[BASS].getY() + 8); }
     paintSeq (g, be, base);
-    if (proc.anOpen) paintAnalysis (g);
+    if (proc.vars.open) paintVariants (g);
+    else if (tipsOpen) paintTips (g);
+    else if (proc.anOpen) paintAnalysis (g);
     else if (editLane >= 0) paintEditor (g);
     else
     {
@@ -294,7 +298,8 @@ void Editor::paint (juce::Graphics& g)
     {
         const int tot = songBars (*sg); const double bpm = juce::jmax (40.0, proc.uiBpm.load()); const int secs = (int) std::round (tot * 4 * 60.0 / bpm);
         g.setFont (num (7.5f)); g.setColour (K::faint);
-        g.drawText (juce::String (tot) + " batt.  " + juce::String (secs / 60) + ":" + juce::String (secs % 60).paddedLeft ('0', 2), juce::Rectangle<float> (686, 684, 88, 22), juce::Justification::centred);
+        chip (g, secDiffR, proc.secDiff ? U ("SEZIONI DIVERSE") : U ("SEZIONI UGUALI"), proc.secDiff, K::pink, 7.0f);
+        g.drawText (juce::String (tot) + " battute  " + juce::String (secs / 60) + ":" + juce::String (secs % 60).paddedLeft ('0', 2), juce::Rectangle<float> (790, 764, 98, 12), juce::Justification::centredRight);
         partR.clear(); float x = timelineR.getX(); const float pxb = timelineR.getWidth() / (float) juce::jmax (1, tot);
         static const juce::Colour* sc[NSEC] = { &K::cyan, &K::violet, &K::pink, &K::amber, &K::cyan, &K::mint, &K::blue };
         for (int i = 0; i < (int) sg->size(); ++i)
@@ -429,6 +434,10 @@ void Editor::mouseDown (const juce::MouseEvent& e)
     if (volR.contains (p)) { volStart = proc.v ("vol"); if (e.getNumberOfClicks() > 1) proc.setV ("vol", -6); return; }
     if (drumR.contains (p) && editLane < 0) { proc.setV ("drum1", proc.v ("drum1") > 0.5f ? 0.0f : 1.0f); repaint(); return; }
     downLane = -1;
+    if (proc.vars.open && edR.contains (p)) { varMouseDown (e, p); return; }
+    if (tipsOpen && edR.contains (p)) { tipsMouseDown (p); return; }
+    if (tipsR.contains (p)) { tipsOpen = ! tipsOpen; if (tipsOpen) tipList = proc.tips(); repaint(); return; }
+    if (secDiffR.contains (p)) { proc.secDiff = ! proc.secDiff; if (proc.secDiff) proc.buildSectionPatterns(); info = proc.secDiff ? U ("Strofa, pre-hook e bridge hanno parti loro: il brano non ripete sempre le stesse 8 battute.") : U ("Tutte le sezioni usano lo stesso pattern."); repaint(); return; }
     if (proc.anOpen && edR.contains (p)) { anMouseDown (p); return; }
     if (openFileR.contains (p))
     {
@@ -460,7 +469,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
         }
         if (varLR[l].contains (p)) { proc.edit ([l] (Snap& s) { s.var[(size_t) l] = ! s.var[(size_t) l]; }); repaint(); return; }
         if (lockR[l].contains (p)) { proc.lockLane[(size_t) l] = ! proc.lockLane[(size_t) l]; repaint(); return; }
-        if (diceR[l].contains (p)) { proc.rerollLane (l); info = juce::String (laneName (l)) + U (": parte nuova (< per tornare indietro)."); repaint(); return; }
+        if (diceR[l].contains (p)) { openVariants (l); return; }
     }
     for (int s2 = 0; s2 < NSEC; ++s2) if (secR[s2].contains (p))
     {
@@ -495,6 +504,14 @@ void Editor::mouseDrag (const juce::MouseEvent& e)
 {
     const auto p = e.getMouseDownPosition().toFloat() / scaler.s;
     if (seqMode > 0) { seqMouseDrag (e.position / scaler.s); return; }
+    if (proc.vars.open && varDragRow >= 0 && ! dragging && e.getDistanceFromDragStart() > 6)
+    {   // trascina una variante nella DAW (come Spawn)
+        proc.auditionVariant (varDragRow); const int vl = proc.vars.lane;
+        auto f = proc.fmtWav ? proc.exportWav (BARS, vl) : proc.exportMidi (BARS, vl); if (! f.existsAsFile()) return;
+        dragging = true; juce::Component::SafePointer<Editor> sp (this);
+        performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this, [sp] { if (sp != nullptr) { sp->dragging = false; sp->varDragRow = -1; sp->repaint(); } });
+        return;
+    }
     if (editLane >= 0 && edR.contains (p)) { edMouseDrag (e, e.position / scaler.s); return; }
     if (volR.contains (p)) { proc.setV ("vol", juce::jlimit (-30.0f, 6.0f, volStart + e.getDistanceFromDragStartX() / scaler.s * 0.25f - e.getDistanceFromDragStartY() / scaler.s * 0.25f)); repaint(); return; }
     if (humR.contains (p)) { proc.setV ("human", juce::jlimit (0.0f, 1.0f, humStart + e.getDistanceFromDragStartX() / scaler.s / humR.getWidth())); repaint(); return; }
@@ -544,6 +561,8 @@ void Editor::soundMenu (int lane)
     m.addItem (85, proc.lockLane[(size_t) lane] ? U ("Sblocca (CASUALE e NUOVA IDEA la possono cambiare)") : U ("Blocca (CASUALE e NUOVA IDEA non la toccano)"), true, proc.lockLane[(size_t) lane]);
     m.addItem (81, U ("Modifica le note..."));
     if (! isDrum (lane)) { m.addItem (82, U ("Tutta un'ottava su")); m.addItem (83, U ("Tutta un'ottava giu'")); }
+    m.addItem (86, U ("Varianti da ascoltare..."));
+    if (lane == MEL) { juce::PopupMenu cm; cm.addItem (300, "AUTO (dal genere)", true, proc.melCharSel < 0); for (int k = 0; k < kMelChars; ++k) cm.addItem (301 + k, melCharName (k), true, proc.melCharSel == k); m.addSubMenu (U ("Carattere della melodia"), cm); }
     juce::PopupMenu src; static const char* sn[] = { "synth e cyber", "misto", "solo i miei campioni", "dalla cartella del kit" };
     for (int s = 0; s < 4; ++s) src.addItem (70 + s, sn[s], s < 3 || proc.kitFolder.isNotEmpty(), proc.kitSource == s);
     src.addSeparator(); src.addItem (75, proc.kitFolder.isEmpty() ? U ("Scegli la cartella del kit...") : U ("Cartella del kit: ") + juce::File (proc.kitFolder).getFileName() + U ("  (cambia...)"));
@@ -584,6 +603,8 @@ void Editor::soundMenu (int lane)
         else if (r == 84) { const auto f2 = P.savePart (lane); sp->info = U ("Parte salvata: ") + f2.getFileNameWithoutExtension() + U ("  (Musica > Jackpot > Flux > Parti)"); }
         else if (r >= 200 && r < 260) { const auto parts = P.savedParts (lane); if (r - 200 < (int) parts.size()) { P.remember(); P.importLane (lane, parts[(size_t) (r - 200)]); P.remember(); sp->info = U ("Parte caricata in ") + laneName (lane) + "."; } }
         else if (r == 85) { P.lockLane[(size_t) lane] = ! P.lockLane[(size_t) lane]; }
+        else if (r == 86) { sp->openVariants (lane); return; }
+        else if (r >= 300 && r <= 300 + kMelChars) { P.melCharSel = r - 301; sp->openVariants (MEL); return; }
         else if (r == 80) P.rerollLane (lane);
         else if (r == 81) sp->openEditor (lane);
         else if (r == 82 || r == 83) P.octave (lane, r == 82 ? 1 : -1);
@@ -608,6 +629,9 @@ void Editor::partMenu (int i)
     m.addItem (201, U ("Duplica")); m.addItem (202, U ("Sposta a sinistra"), i > 0); m.addItem (203, U ("Sposta a destra"), i + 1 < (int) sg->size());
     m.addItem (204, U ("Togli"), sg->size() > 1);
     m.addSeparator(); m.addItem (205, U ("Ascolta questa sezione (seleziona le sue macro e corsie)"));
+    { bool own = false; for (bool b : proc.secHas[(size_t) P.sec]) own |= b;
+      m.addItem (206, own ? U ("Rifai le parti proprie di questa sezione") : U ("Dai a questa sezione parti proprie"));
+      m.addItem (207, U ("Usa il pattern principale (nessuna parte propria)"), own); }
     juce::Component::SafePointer<Editor> sp (this);
     m.showMenuAsync (menuOpts(), [sp, i] (int r)
     {
@@ -619,6 +643,11 @@ void Editor::partMenu (int i)
         else if (r == 203) std::swap (s[(size_t) i], s[(size_t) i + 1]);
         else if (r == 204) s.erase (s.begin() + i);
         else if (r == 205) { sp->proc.selectSection (s[(size_t) i].sec); sp->repaint(); return; }
+        else if (r == 206) { auto& Q = sp->proc; const int sc = s[(size_t) i].sec; Q.secDiff = true; Q.rebuildSection (sc);
+            bool own = false; for (bool b : Q.secHas[(size_t) sc]) own |= b;
+            if (! own) { Q.secHas[(size_t) sc][MEL] = true; Q.secOv[(size_t) sc][MEL] = makeFromGroove (Q.groove, Q.giro, Q.snap()->key, Q.snap()->minor, Q.half, (juce::uint32) Q.rng.nextInt() | 1u, Q.fx(), { -1, sc }).lane[MEL]; }
+            Q.rebuildSecSnaps(); sp->info = juce::String (secName (sc)) + U (": parti nuove."); sp->repaint(); return; }
+        else if (r == 207) { sp->proc.clearSection (s[(size_t) i].sec); sp->repaint(); return; }
         sp->proc.setSong (s); sp->proc.songForm = -1; sp->repaint();
     });
 }
@@ -1077,7 +1106,7 @@ bool Editor::seqMouseDown (const juce::MouseEvent& e, juce::Point<float> p)
     auto S = proc.snap();
     if (seqOnR.contains (p)) { bool anyOn = false; for (int l = KICK; l <= PERC; ++l) anyOn |= ! proc.laneOff (l); for (int l = KICK; l <= PERC; ++l) if (proc.laneOff (l) == anyOn) proc.toggleLane (l); repaint(); return true; }
     if (seqVarR.contains (p)) { bool all = true; for (int l = KICK; l <= PERC; ++l) all &= S->var[(size_t) l]; proc.edit ([all] (Snap& s) { for (int l = KICK; l <= PERC; ++l) s.var[(size_t) l] = ! all; }); repaint(); return true; }
-    if (seqRifaiR.contains (p)) { proc.rerollDrums(); info = U ("Batteria nuova (< per tornare indietro)."); repaint(); return true; }
+    if (seqRifaiR.contains (p)) { openVariants (-4); return true; }
     if (seqLockR.contains (p)) { bool all = true; for (int l = KICK; l <= PERC; ++l) all &= proc.lockLane[(size_t) l]; for (int l = KICK; l <= PERC; ++l) proc.lockLane[(size_t) l] = ! all; repaint(); return true; }
     for (int i = 0; i < 4; ++i) if (seqPageR[i].contains (p)) { seqPage = i; repaint(); return true; }
     if (seqCopyR.contains (p))
@@ -1220,5 +1249,100 @@ void Editor::rowSoundMenu (int row)
         else if (r >= 60 && r < 67) { s2.gainDb = (float) (-12 + (r - 60) * 3); if (s2.kind < 0) { s2 = (*P.sounds())[(size_t) rowLane (row)]; s2.gainDb = (float) (-12 + (r - 60) * 3); } P.setDrumSound (row, s2); }
         sp->repaint();
     });
+}
+
+// ======================================================================================== varianti (ascolta, scegli, trascina) e consigli
+void Editor::openVariants (int lane)
+{
+    editLane = -1; tipsOpen = false; proc.anOpen = false;
+    proc.makeVariants (lane, 8); proc.auditionVariant (0);
+    info = {}; repaint();
+}
+void Editor::paintVariants (juce::Graphics& g)
+{
+    auto& V = proc.vars; const int lane = V.lane; const auto c = lane == -4 ? groupCol (G_DRUM) : laneCol (lane);
+    g.setColour (K::bg0); g.fillRoundedRectangle (edR, 14); panel (g, edR, c, true);
+    g.setFont (cap (9.5f)); g.setColour (c);
+    g.drawText (U ("VARIANTI  //  ") + (lane == -4 ? U ("BATTERIA") : juce::String (laneName (lane))), juce::Rectangle<float> (42, 164, 300, 18), juce::Justification::centredLeft);
+    g.setFont (f (8.0f)); g.setColour (K::sub);
+    g.drawText (U ("clic = ascolta (suona subito nel beat)  |  frecce su/giu' = la prossima  |  trascina una riga = nella DAW  |  invio = tieni"), juce::Rectangle<float> (300, 164, 590, 18), juce::Justification::centredRight);
+    // carattere della melodia
+    charR.clear(); float y = 190;
+    if (lane == MEL)
+    {
+        g.setFont (cap (7.0f)); g.setColour (K::faint); g.drawText (U ("CARATTERE"), juce::Rectangle<float> (42, y, 70, 20), juce::Justification::centredLeft);
+        for (int k = -1; k < kMelChars; ++k) { juce::Rectangle<float> r (112 + (k + 1) * 97.0f, y, 93, 20); charR.push_back (r); chip (g, r, melCharName (k), proc.melCharSel == k, c, 6.5f); }
+        y += 28;
+    }
+    // righe: originale + varianti
+    varRowR.clear(); const int n = (int) V.v.size(); const float rh = juce::jmin (40.0f, (604.0f - y) / (n + 1));
+    auto drawRow = [&] (int i, juce::Rectangle<float> r)
+    {
+        const bool cur = V.cur == i; const auto& lanes = i < 0 ? V.orig : V.v[(size_t) i];
+        g.setColour (cur ? c.withAlpha (0.18f) : K::hi.withAlpha (0.035f)); g.fillRoundedRectangle (r, 6);
+        if (cur) { g.setColour (c); g.fillRoundedRectangle (r.withWidth (3).reduced (0, 4), 1.5f); }
+        g.setFont (num (9.0f)); g.setColour (cur ? K::ink : K::sub); g.drawText (i < 0 ? U ("0") : juce::String (i + 1), r.withWidth (30), juce::Justification::centred);
+        g.setFont (f (9.0f, cur ? 1 : 0)); g.setColour (cur ? K::ink : K::sub);
+        g.drawText (i < 0 ? U ("ORIGINALE") : V.label[i], juce::Rectangle<float> (r.getX() + 32, r.getY(), 200, r.getHeight()), juce::Justification::centredLeft, true);
+        // anteprima delle note
+        const auto pr = juce::Rectangle<float> (r.getX() + 240, r.getY() + 4, r.getWidth() - 250, r.getHeight() - 8);
+        g.setColour (K::lo.withAlpha (0.35f)); g.fillRoundedRectangle (pr, 4);
+        int lo = 127, hi = 0; for (int l = 0; l < NL; ++l) if (lane == -4 ? l <= PERC : l == lane) for (auto& x : lanes[(size_t) l]) { lo = juce::jmin (lo, x.note); hi = juce::jmax (hi, x.note); }
+        for (int l = 0; l < NL; ++l) if (lane == -4 ? l <= PERC : l == lane)
+            for (auto& x : lanes[(size_t) l])
+            {
+                const float xx = pr.getX() + pr.getWidth() * x.t / (BARS * BPB), w = juce::jmax (1.5f, pr.getWidth() * x.len / (BARS * BPB));
+                const float yy = lane == -4 ? pr.getY() + (pr.getHeight() - 3) * (1.0f - (PERC - l) / 3.0f) : (hi > lo ? pr.getBottom() - 3 - (pr.getHeight() - 5) * (x.note - lo) / (float) (hi - lo) : pr.getCentreY());
+                g.setColour ((lane == -4 ? laneCol (l) : c).withAlpha (0.35f + 0.6f * x.vel / 127.0f)); g.fillRect (xx, yy, w, 2.5f);
+            }
+        for (int b = 1; b < BARS; ++b) { g.setColour (K::hi.withAlpha (b % 4 == 0 ? 0.16f : 0.06f)); g.fillRect (pr.getX() + pr.getWidth() * b / BARS, pr.getY(), 1.0f, pr.getHeight()); }
+    };
+    for (int i = -1; i < n; ++i) { juce::Rectangle<float> r (42, y, 846, rh - 3); varRowR.push_back (r); drawRow (i, r); y += rh; }
+    varKeepR = { 42, 622, 180, 30 }; varMoreR = { 228, 622, 150, 30 }; varCancelR = { 790, 622, 100, 30 };
+    chip (g, varKeepR, U ("TIENI QUESTA"), true, K::mint, 9.0f);
+    chip (g, varMoreR, U ("ALTRE 8"), false, c, 8.5f);
+    chip (g, varCancelR, U ("ANNULLA"), false, K::sub, 8.5f);
+}
+bool Editor::varMouseDown (const juce::MouseEvent&, juce::Point<float> p)
+{
+    auto& V = proc.vars; varDragRow = -1;
+    if (varKeepR.contains (p)) { proc.keepVariant(); info = U ("Variante tenuta (< per tornare indietro)."); repaint(); return true; }
+    if (varCancelR.contains (p)) { proc.cancelVariants(); repaint(); return true; }
+    if (varMoreR.contains (p)) { const int lane = V.lane; proc.makeVariants (lane, 8, false); proc.auditionVariant (0); repaint(); return true; }
+    for (int k = 0; k < (int) charR.size(); ++k) if (charR[(size_t) k].contains (p)) { proc.melCharSel = k - 1; proc.makeVariants (MEL, 8, false); proc.auditionVariant (0); repaint(); return true; }
+    for (int i = 0; i < (int) varRowR.size(); ++i) if (varRowR[(size_t) i].contains (p)) { proc.auditionVariant (i - 1); varDragRow = i - 1; repaint(); return true; }
+    return true;
+}
+void Editor::paintTips (juce::Graphics& g)
+{
+    g.setColour (K::bg0); g.fillRoundedRectangle (edR, 14); panel (g, edR, K::amber, true);
+    g.setFont (cap (9.5f)); g.setColour (K::amber); g.drawText (U ("CONSIGLI  //  su quello che sta suonando"), juce::Rectangle<float> (42, 164, 500, 18), juce::Justification::centredLeft);
+    tipBtnR.clear(); float y = 196;
+    if (tipList.empty()) { g.setFont (f (10.0f)); g.setColour (K::sub); g.drawText (U ("Niente da segnalare: suona equilibrato."), juce::Rectangle<float> (42, y, 800, 24), juce::Justification::centredLeft); }
+    for (auto& t : tipList)
+    {
+        if (y > 600) break;
+        juce::Rectangle<float> r (42, y, 846, 38);
+        g.setColour (K::hi.withAlpha (0.04f)); g.fillRoundedRectangle (r, 6);
+        g.setColour (K::amber); g.fillEllipse (r.getX() + 10, r.getCentreY() - 3, 6, 6);
+        g.setFont (f (9.5f)); g.setColour (K::ink); g.drawFittedText (t.text, juce::Rectangle<int> ((int) r.getX() + 26, (int) r.getY(), 620, (int) r.getHeight()), juce::Justification::centredLeft, 2);
+        juce::Rectangle<float> b (r.getRight() - 196, r.getY() + 6, 188, 26);
+        if (t.action != 0) chip (g, b, t.button, false, K::amber, 7.5f);
+        tipBtnR.push_back (t.action != 0 ? b : juce::Rectangle<float>());
+        y += 44;
+    }
+    varCancelR = { 790, 622, 100, 30 }; chip (g, varCancelR, "CHIUDI", false, K::sub, 8.5f);
+}
+bool Editor::tipsMouseDown (juce::Point<float> p)
+{
+    if (varCancelR.contains (p)) { tipsOpen = false; repaint(); return true; }
+    for (int i = 0; i < (int) tipBtnR.size() && i < (int) tipList.size(); ++i)
+        if (tipBtnR[(size_t) i].contains (p))
+        {
+            const int a = tipList[(size_t) i].action;
+            if (a == 6) { tipsOpen = false; openVariants (MEL); return true; }
+            proc.doTip (a); tipList = proc.tips(); repaint(); return true;
+        }
+    return true;
 }
 }

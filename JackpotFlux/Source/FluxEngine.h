@@ -57,7 +57,7 @@ inline const char* secName (int s) { static const char* n[NSEC] = { "INTRO", "ST
 inline const char* secShort (int s) { static const char* n[NSEC] = { "INTRO", "STROFA", "HOOK", "BRIDGE", "OUTRO", "PRE", "BREAK" }; return n[juce::jlimit (0, NSEC - 1, s)]; }
 inline int secAt (int i) { static const int o[NSEC] = { S_INTRO, S_STROFA, S_PRE, S_HOOK, S_BRIDGE, S_BREAK, S_OUTRO }; return o[juce::jlimit (0, NSEC - 1, i)]; }   // ordine musicale
 
-struct Note { float t, len; int note; int vel; };          // t e len in battiti dall'inizio del pattern (0..32)
+struct Note { float t, len; int note; int vel; bool operator== (const Note& o) const { return t == o.t && len == o.len && note == o.note && vel == o.vel; } };          // t e len in battiti dall'inizio del pattern (0..32)
 struct Rule { int from = BASS, to = MEL, type = DIRADA; bool on = true; };
 struct Snap
 {
@@ -66,11 +66,12 @@ struct Snap
     std::array<bool, NL> var {}, mute {};
     int key = 9; bool minor = true; int fam = 0;
     std::array<bool, kDR> rowMute {};   // righe del sequencer di batteria spente
+    int melChar = 0;                     // carattere con cui e' stata scritta la melodia
 };
 struct Macros { float density = 0.5f, energy = 0.5f, movement = 0.3f, space = 0.0f, human = 0.5f; };
 // contesto di una battuta nel brano: mute della sezione e ruolo della battuta
 enum BarRole { R_NORMAL = 0, R_FILL, R_BUILD, R_DROP };
-struct BarCtx { std::array<bool, NL> mute {}; int role = R_NORMAL; bool useMute = false; };
+struct BarCtx { std::array<bool, NL> mute {}; int role = R_NORMAL; bool useMute = false; int sec = -1; juce::uint32 seedAdd = 0; };
 // parti che vengono da un file dell'utente (MIDI o audio analizzato): restano come sono, Flux costruisce il resto intorno
 struct Fixed { std::array<std::vector<Note>, NL> lane; std::array<bool, NL> has {}; std::vector<jpg::Chd> giro; bool any() const { for (bool b : has) if (b) return true; return ! giro.empty(); } };
 // porta una parte lunga N battiti a 8 battute (ripetuta o tagliata)
@@ -177,7 +178,8 @@ inline int autoGiro (int g, bool minor, juce::uint32 seed)
     auto& v = c.empty() ? any : c; if (v.empty()) return -1;
     return v[(size_t) (seed % (juce::uint32) v.size())];
 }
-inline Snap makeFromGroove (int g, int giro, int key, bool minor, bool half, juce::uint32 seed, const Fixed* fx = nullptr)
+struct GenOpts { int melChar = -1; int section = -1; };
+inline Snap makeFromGroove (int g, int giro, int key, bool minor, bool half, juce::uint32 seed, const Fixed* fx = nullptr, GenOpts opt = {})
 {
     Snap S; S.key = key; S.minor = minor; for (auto& v : S.var) v = true; S.var[KICK] = false; S.var[SNARE] = false;
     const auto& DS = jpg::dstyles(); if (g < 0 || g >= (int) DS.size()) return S;
@@ -259,7 +261,7 @@ inline Snap makeFromGroove (int g, int giro, int key, bool minor, bool half, juc
     }
     // armonia, chitarra, pad, arpeggio, melodia a motivo, contro, chop: dalla famiglia del groove
     S.fam = famOf (D);
-    { Composer C (S, S.fam, half, seed, ch); C.fx = fx; C.all(); }
+    { Composer C (S, S.fam, half, seed, ch); C.fx = fx; C.melChar = opt.melChar; C.secRole = opt.section; C.all(); S.melChar = C.usedMelChar; }
     S.rules = { { BASS, MEL, DIRADA, false }, { SNARE, HATS, DIRADA, true }, { BASS, HATS, ROLL, false }, { MEL, COUNTER, RISPONDE, false }, { MEL, ARP, DIRADA, false } };
     return S;
 }
