@@ -14,13 +14,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
     auto B = [&l] (const String& id, const String& name, bool d) { l.add (std::make_unique<AudioParameterBool> (ParameterID { id, 1 }, name, d)); };
     F ("energy", "Energia", { 0, 1 }, 0.5f); F ("density", "Densita'", { 0, 1 }, 0.5f); F ("chaos", "Caos", { 0, 1 }, 0.0f); F ("space", "Spazio", { 0, 1 }, 0.3f);
     StringArray gr; for (int i = 0; i < kGrooves; ++i) gr.add (grooveName (i));
-    StringArray ge; for (int i = 0; i < kGenreCount; ++i) ge.add (genName (i));
+    StringArray ge; for (int i = 0; i < genreCount(); ++i) ge.add (genName (i));
     StringArray mo; for (int i = 0; i < kMoods; ++i) mo.add (moodName (i));
     C ("groove", "Groove", gr, 3); F ("grooveAmt", "Quantita' groove", { 0, 1 }, 0.8f);
     C ("genre", "Genere", ge, 0); C ("mood", "Mood", mo, 0);
     C ("source", "Sorgente suoni", { "CYBER", "MISTO", "SOLO MIEI" }, 1);
     C ("slot", "Pattern", { "A", "B", "C", "D" }, 0);
     B ("forma", "Forma", true); B ("midiOut", "MIDI out", true); B ("internal", "Suoni interni", true);
+    B ("half", "Half time", false);   // cassa, rullante, 808 e il resto a meta' tempo; hat e open hat alla loro velocita'
+    StringArray gi; for (int i = 0; i < kGiri; ++i) gi.add (giroName (i));
+    C ("giro", "Giro", gi, 0);         // 808 e ACID seguono un giro di accordi (gradi della scala), una battuta per accordo
     F ("master", "Volume", { -24, 6, 0.1f }, 0.0f);
     // acido
     C ("acWave", "Acid onda", { "SAW", "SQUARE" }, 0);
@@ -73,14 +76,40 @@ void Processor::generateTrack (int t, int g, int m)
 
 void Processor::generate (int g, int m, bool all)
 {
+    patRemember();
     for (int t = 0; t < kTracks; ++t) if (all || ! locks[t]) generateTrack (t, g, m);
-    makeFill();
+    makeFill(); patRemember();
+}
+void Processor::patRemember()
+{
+    PatSnap s; { const juce::SpinLock::ScopedLockType l (patLock); for (int i = 0; i < kPatterns; ++i) s.p[i] = pat[i]; }
+    auto same = [] (const PatSnap& a, const PatSnap& b)
+    {
+        for (int i = 0; i < kPatterns; ++i) for (int t = 0; t < kTracks; ++t)
+        {
+            const auto& x = a.p[i].t[t]; const auto& y = b.p[i].t[t]; if (x.len != y.len) return false;
+            for (int s = 0; s < kSteps; ++s) { const auto& u = x.s[s]; const auto& w = y.s[s];
+                if (u.on != w.on || u.vel != w.vel || u.rat != w.rat || u.prob != w.prob || u.note != w.note || u.slide != w.slide || u.acc != w.acc) return false; }
+        }
+        return true;
+    };
+    if (patIdx >= 0 && patIdx < (int) patHist.size() && same (patHist[(size_t) patIdx], s)) return;
+    patHist.erase (patHist.begin() + (patIdx + 1), patHist.end());
+    patHist.push_back (s); if (patHist.size() > 40) patHist.erase (patHist.begin());
+    patIdx = (int) patHist.size() - 1;
+}
+bool Processor::patStep (int dir)
+{
+    patRemember();
+    const int to = patIdx + dir; if (to < 0 || to >= (int) patHist.size()) return false;
+    patIdx = to; { const juce::SpinLock::ScopedLockType l (patLock); for (int i = 0; i < kPatterns; ++i) pat[i] = patHist[(size_t) to].p[i]; }
+    makeFill(); return true;
 }
 
 void Processor::dice()
 {
     int g = juce::roundToInt (value ("genre")), m = juce::roundToInt (value ("mood"));
-    if (! genreLock) { int ng; do ng = rng.nextInt (kGenreCount); while (ng == g && kGenreCount > 1); g = ng; setP ("genre", (float) g); }
+    if (! genreLock) { int ng; do ng = rng.nextInt (genreCount()); while (ng == g && genreCount() > 1); g = ng; setP ("genre", (float) g); }
     if (! moodLock) { int nm; do nm = rng.nextInt (kMoods); while (nm == m && kMoods > 1); m = nm; setP ("mood", (float) m); }
     generate (g, m, false);
     setP ("groove", (float) genGroove (g));
@@ -88,8 +117,9 @@ void Processor::dice()
 
 void Processor::mutate()
 {
-    { const juce::SpinLock::ScopedLockType l (patLock); for (int t = 0; t < kTracks; ++t) if (! locks[t]) mutateTrack (pat[slot()].t[t], t, rng); }
-    makeFill();
+    patRemember();
+    { const juce::SpinLock::ScopedLockType l (patLock); for (int t = 0; t < kTracks; ++t) if (! locks[t]) mutateTrack (pat[slot()].t[t], t, rng, mutaAmt.load()); }
+    makeFill(); patRemember();
 }
 
 void Processor::makeFill()
@@ -250,9 +280,14 @@ void Processor::scheduleStep (long long g, double stepPpq, const Pattern& P)
     bool anySolo = false; for (int t = 0; t < kTracks; ++t) if (tv (t, TP_SOLO) > 0.5f) anySolo = true;
     double implP = 0;
     if (ev == EV_IMPL) implP = inBar / 16.0;
+    const bool halfOn = value ("half") > 0.5f; const int giro = juce::roundToInt (value ("giro"));
     for (int t = 0; t < kTracks; ++t)
     {
-        const auto& T = Q.t[t]; const int s = (int) (g % T.len); const auto& st = T.s[s];
+        // HALF TIME: tutto tranne gli hat va a meta' velocita' (un passo ogni due); il giro segue le battute vere
+        const bool half = halfOn && t != T_HAT && t != T_OHAT;
+        if (half && (g % 2) != 0) continue;
+        const long long gg = half ? g / 2 : g;
+        const auto& T = Q.t[t]; const int s = (int) (gg % T.len); const auto& st = T.s[s];
         bool on = st.on;
         if (tv (t, TP_MUTE) > 0.5f || (anySolo && tv (t, TP_SOLO) < 0.5f)) continue;
         if (space && t != T_FX) continue;
@@ -280,7 +315,7 @@ void Processor::scheduleStep (long long g, double stepPpq, const Pattern& P)
         off += ms / 1000.0 * (uiBpm.load() / 60.0);
         const float energy = value ("energy");
         velo = juce::jlimit (0.05f, 1.2f, velo * (0.75f + energy * 0.5f) * (st.acc ? 1.15f : 1.0f));
-        Event e { stepPpq + off, t, velo, st.note, st.slide, st.acc, juce::jlimit (1, 8, rat), stepLen };
+        Event e { stepPpq + off, t, velo, st.note, st.slide, st.acc, juce::jlimit (1, 8, rat), half ? stepLen * 2 : stepLen, giroDeg (giro, (int) (g / 16)) };
         if (t == T_ACID && st.slide && rat == 1) e.slide = true;
         queue.push_back (e);
     }
@@ -385,7 +420,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buf, juce::MidiBuffer& m
                 const float vel = e.vel * (k == 0 ? 1.0f : 0.78f + 0.15f * k / e.rat);
                 if (e.track == T_ACID)
                 {
-                    const int midiNote = 24 + 12 * oct + key + degreeSemis (sc, e.note) + 12;
+                    const int midiNote = 24 + 12 * oct + key + degreeSemis (sc, e.note + e.deg) + 12;
                     if (internal) { acidPending.push_back ({ off, midiNote, e.slide && k == 0, e.acc, vel }); }
                     if (mOut) { outMidi.addEvent (juce::MidiMessage::noteOn (2, midiNote, (juce::uint8) juce::jlimit (1, 127, (int) (vel * 110))), off); pendingOffs.push_back ({ off + (int) (e.stepLen / e.rat / ppqPerSample * 0.9), 1000 + midiNote }); }
                 }
@@ -394,7 +429,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buf, juce::MidiBuffer& m
                     float tuneOff = 0;
                     if (uiImpl.load() > 0) tuneOff = -12.0f * uiImpl.load() * uiImpl.load();
                     if (value ("chaos") > 0.4f && (e.track == T_PERC || e.track == T_FX)) tuneOff += (rng.nextFloat() * 2 - 1) * value ("chaos") * 5;
-                    if (e.track == T_808) tuneOff += (float) degreeSemis (sc, e.note);
+                    if (e.track == T_808) { const int dd = degreeSemis (sc, e.note + e.deg); tuneOff += (float) (dd > 7 ? dd - 12 : dd); }   // il giro resta nel registro basso
                     if (internal) startVoice (e.track, vel, off, tuneOff);
                     if (mOut) { const int nn = 36 + e.track; outMidi.addEvent (juce::MidiMessage::noteOn (1, nn, (juce::uint8) juce::jlimit (1, 127, (int) (vel * 110))), off); pendingOffs.push_back ({ off + (int) (0.1 * sr), nn }); }
                 }
@@ -523,7 +558,7 @@ void Processor::getStateInformation (juce::MemoryBlock& mb)
     k->setAttribute ("kit", kitName);
     { juce::String f; for (int b = 0; b < kBars; ++b) f << forma[b] << ","; k->setAttribute ("forma", f); }
     { juce::String l; for (auto b : locks) l << (b ? "1" : "0"); k->setAttribute ("locks", l); }
-    k->setAttribute ("glock", genreLock); k->setAttribute ("mlock", moodLock);
+    k->setAttribute ("glock", genreLock); k->setAttribute ("mlock", moodLock); k->setAttribute ("mutaAmt", (double) mutaAmt.load());
     for (int t = 0; t < kTracks; ++t) { auto* e = k->createNewChildElement ("SND"); e->setAttribute ("i", t); e->setAttribute ("desc", descToString (desc[t])); e->setAttribute ("file", fromFile[t] ? filePath[t] : juce::String()); }
     const juce::SpinLock::ScopedLockType l (patLock);
     for (int p = 0; p < kPatterns; ++p)
@@ -543,7 +578,7 @@ void Processor::setStateInformation (const void* data, int size)
         kitName = k->getStringAttribute ("kit", kitName);
         { auto f = juce::StringArray::fromTokens (k->getStringAttribute ("forma"), ",", ""); for (int b = 0; b < kBars && b < f.size(); ++b) forma[b] = juce::jlimit (0, kEv - 1, f[b].getIntValue()); }
         { const auto l = k->getStringAttribute ("locks"); for (int t = 0; t < kTracks && t < l.length(); ++t) locks[t] = l[t] == '1'; }
-        genreLock = k->getBoolAttribute ("glock"); moodLock = k->getBoolAttribute ("mlock");
+        genreLock = k->getBoolAttribute ("glock"); moodLock = k->getBoolAttribute ("mlock"); mutaAmt = (float) juce::jlimit (0.01, 1.0, k->getDoubleAttribute ("mutaAmt", 0.35));
         for (auto* e : k->getChildWithTagNameIterator ("SND"))
         {
             const int t = e->getIntAttribute ("i", -1); if (t < 0 || t >= kTracks) continue;

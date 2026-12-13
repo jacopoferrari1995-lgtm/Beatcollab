@@ -15,7 +15,8 @@ juce::Rectangle<float> slotR (int i) { return { 320.0f + i * 36.0f, 14, 32, 34 }
 const juce::Rectangle<float> grooveR { 468, 26, 132, 26 }, gAmtR { 602, 26, 36, 26 }, genreR { 648, 26, 128, 26 }, moodR { 784, 26, 106, 26 }, diceR { 898, 24, 30, 30 },
                              mutaR { 934, 24, 52, 30 }, playR { 1056, 10, 50, 42 }, midiR { 1112, 9, 160, 20 }, intR { 1112, 33, 160, 20 },
                              kitR { 628, 74, 124, 26 }, srcR { 756, 74, 96, 26 }, scanR { 856, 74, 128, 26 }, kitMenuR { 988, 74, 26, 26 }, hudR { 372, 72, 646, 30 },
-                             formaOnR { 96, 431, 60, 24 }, panelR { 372, 70, 646, 344 };
+                             formaOnR { 96, 431, 60, 24 }, panelR { 372, 70, 646, 344 },
+                             giroR { 1074, 429, 112, 28 }, halfR { 1190, 429, 44, 28 }, prevR { 1238, 429, 18, 28 }, nextR { 1258, 429, 18, 28 };
 juce::Rectangle<float> barR (int b) { const float w = (Editor::cellX (15) + Editor::CW - Editor::X0) / kBars; return { Editor::X0 + b * w + 2, 429, w - 4, 28 }; }
 float laneTopX (int i) { return 470.0f + 340.0f / 9.0f * (i + 0.5f); }
 float laneBotX (int i) { return 1280.0f / 9.0f * (i + 0.5f); }
@@ -116,6 +117,7 @@ void Root::paint (juce::Graphics& g)
     }
     g.setColour (mutaR.contains (hover) ? C : P); g.fillRect (mutaR); g.setColour (C); g.drawRect (mutaR, 1.2f);
     text (g, "MUTA", mutaR, arc (11), mutaR.contains (hover) ? K : C, juce::Justification::centred);
+    text (g, "MUTA " + fmtPct (p.mutaAmt.load()), { mutaR.getX() - 4, 8, 64, 14 }, mon (8.5f, 0.12f), D);
     text (g, "BPM", { 992, 8, 60, 14 }, mon (8.5f, 0.25f), D);
     text (g, juce::String (juce::roundToInt (p.uiBpm.load())), { 990, 22, 64, 32 }, arc (23), W);
     {
@@ -264,6 +266,17 @@ void Root::paint (juce::Graphics& g)
         const bool on = p.value ("forma") > 0.5f;
         g.setColour (on ? Y : P); g.fillRect (formaOnR); g.setColour (Y); g.drawRect (formaOnR, 1.0f);
         text (g, on ? "ON" : "OFF", formaOnR, arc (11), on ? K : Y, juce::Justification::centred);
+        // giro (808 e acid seguono gli accordi), half time, cronologia dei pattern
+        {
+            const int gi = juce::roundToInt (p.value ("giro")); const bool ht = p.value ("half") > 0.5f;
+            g.setColour (gi > 0 ? C : P); g.fillRect (giroR); g.setColour (C); g.drawRect (giroR, 1.0f);
+            { g.setFont (arc (10.0f)); g.setColour (gi > 0 ? K : C); g.drawFittedText (gi > 0 ? juce::String (giroName (gi)) : juce::String ("GIRO 808/ACID"), giroR.reduced (4, 0).toNearestInt(), juce::Justification::centred, 1, 0.6f); }
+            g.setColour (ht ? Y : P); g.fillRect (halfR); g.setColour (Y); g.drawRect (halfR, 1.0f);
+            text (g, "HALF", halfR, arc (10.5f), ht ? K : Y, juce::Justification::centred);
+            for (auto* rr : { &prevR, &nextR }) { g.setColour (rr->contains (hover) ? M : P); g.fillRect (*rr); g.setColour (M); g.drawRect (*rr, 1.0f); }
+            text (g, juce::String::fromUTF8 ("\xe2\x97\x80"), prevR, arc (9.0f), prevR.contains (hover) ? K : M, juce::Justification::centred);
+            text (g, juce::String::fromUTF8 ("\xe2\x96\xb6"), nextR, arc (9.0f), nextR.contains (hover) ? K : M, juce::Justification::centred);
+        }
         const int bar = p.uiBar.load(); const bool run = p.uiG.load() >= 0;
         for (int b = 0; b < kBars; ++b)
         {
@@ -455,7 +468,10 @@ void Root::mouseDown (const juce::MouseEvent& e)
         ed.flash = juce::String ("DADO: ") + genName (gg) + " // " + moodName (juce::roundToInt (p.value ("mood"))) + " // groove " + grooveName (genGroove (gg)) + " // bpm consigliati " + juce::String (genBpm (gg))
                  + "   (blocca GENERE o MOOD col lucchetto per tenerli fermi)"; ed.flashT = 160; repaint(); return;
     }
-    if (mutaR.contains (pt)) { p.mutate(); ed.flash = "MUTA: piccole variazioni sulle tracce senza lucchetto"; ed.flashT = 80; repaint(); return; }
+    if (mutaR.contains (pt)) { drag = DR_MUTA; dStart = pt.y; dVal = p.mutaAmt.load(); dMoved = false; return; }   // clic = muta, trascina su/giu' = quanto
+    if (giroR.contains (pt)) { ed.menuFor (4); return; }
+    if (halfR.contains (pt)) { p.setP ("half", p.value ("half") > 0.5f ? 0.0f : 1.0f); ed.flash = p.value ("half") > 0.5f ? "HALF TIME: cassa, rullante, 808 e il resto a meta' tempo, hat alla loro velocita'" : "HALF TIME spento"; ed.flashT = 90; repaint(); return; }
+    if (prevR.contains (pt) || nextR.contains (pt)) { const bool ok = p.patStep (prevR.contains (pt) ? -1 : 1); ed.flash = ok ? "STORIA " + juce::String (p.patIdx + 1) + "/" + juce::String ((int) p.patHist.size()) : juce::String ("STORIA: niente di piu'"); ed.flashT = 60; repaint(); return; }
     if (! ed.panelOpen && kitR.contains (pt)) { p.randomKit(); ed.flash = "KIT CASUALE: " + p.kitName + " (le tracce col lucchetto restano)"; ed.flashT = 120; repaint(); return; }
     if (! ed.panelOpen && srcR.contains (pt)) { p.setP ("source", (float) ((juce::roundToInt (p.value ("source")) + 1) % 3)); static const char* h[] = { "solo suoni cyber di fabbrica", "suoni cyber e i tuoi (cartelle del Sampler e SCAN)", "solo i tuoi campioni" };
                                                 ed.flash = juce::String ("SORGENTE: ") + h[juce::roundToInt (p.value ("source"))]; ed.flashT = 90; repaint(); return; }
@@ -548,6 +564,11 @@ void Root::mouseDrag (const juce::MouseEvent& e)
         const float mx = Editor::cellX (15) + Editor::CW + 12 + 56; const float v = juce::jlimit (0.0f, 1.0f, (e.position.x - mx) / 100.0f);
         p.setP (tpId (dRow, TP_LEVEL), v <= 0.001f ? -60.0f : v * 42 - 36); ed.flash = juce::String (trackName (dRow)) + ": " + fmtDb (p.tv (dRow, TP_LEVEL)); ed.flashT = 30; repaint();
     }
+    else if (drag == DR_MUTA)
+    {
+        const float dy = dStart - e.position.y; if (std::abs (dy) > 3) dMoved = true;
+        if (dMoved) { p.mutaAmt = juce::jlimit (0.01f, 1.0f, dVal + dy * 0.006f); ed.flash = "MUTA: " + fmtPct (p.mutaAmt.load()) + " (poco = qualche colpo, tanto = rullate, raffiche e stacchi)"; ed.flashT = 40; repaint(); }
+    }
     else if (drag == DR_SHIFT)
     {
         if (dRow == -2) { p.setP ("grooveAmt", juce::jlimit (0.0f, 1.0f, dVal + (dStart - e.position.y) * 0.006f)); ed.flash = "GROOVE: " + fmtPct (p.value ("grooveAmt")); }
@@ -561,6 +582,7 @@ void Root::mouseUp (const juce::MouseEvent&)
     auto& p = ed.proc;
     if (drag == DR_CELL && ! dMoved && dWasOn) { const int sl = p.slot(); Step st = p.getStep (sl, dRow, dStep); st.on = false; p.setStep (sl, dRow, dStep, st); }
     if (drag == DR_PAD && dPad >= 0 && padEv[dPad] != EV_ESPL) p.live[padEv[dPad]].store (false);
+    if (drag == DR_MUTA && ! dMoved) { p.mutate(); ed.flash = "MUTA " + fmtPct (p.mutaAmt.load()) + ": variazioni sulle tracce senza lucchetto (STORIA per tornare indietro)"; ed.flashT = 80; }
     drag = DR_NONE; dPad = -1; repaint();
 }
 
@@ -643,7 +665,7 @@ void Editor::menuFor (int what)
         m.showMenuAsync (juce::PopupMenu::Options(), [this] (int r) { if (r > 0) proc.setP ("groove", (float) (r - 1)); root.repaint(); }); }
     if (what == 1)
     {
-        for (int g = 0; g < kGenreCount; ++g) m.addItem (g + 1, juce::String (genName (g)) + "  (" + juce::String (genBpm (g)) + " bpm)", true, juce::roundToInt (proc.value ("genre")) == g);
+        for (int g = 0; g < genreCount(); ++g) m.addItem (g + 1, juce::String (genName (g)) + "  (" + juce::String (genBpm (g)) + " bpm)", true, juce::roundToInt (proc.value ("genre")) == g);
         m.addSeparator(); m.addItem (100, "Genere libero (il dado lo cambia)", true, ! proc.genreLock);
         m.showMenuAsync (juce::PopupMenu::Options(), [this] (int r)
         {
@@ -651,6 +673,12 @@ void Editor::menuFor (int what)
             else if (r > 0) { proc.setP ("genre", (float) (r - 1)); proc.genreLock = true; flash = juce::String ("GENERE bloccato su ") + genName (r - 1) + ": premi il DADO per i pattern"; flashT = 100; }
             root.repaint();
         });
+    }
+    if (what == 4)
+    {
+        m.addSectionHeader ("GIRO: 808 e ACID cambiano accordo a ogni battuta (gradi della scala scelta)");
+        for (int i = 0; i < kGiri; ++i) m.addItem (i + 1, giroName (i), true, juce::roundToInt (proc.value ("giro")) == i);
+        m.showMenuAsync (juce::PopupMenu::Options(), [this] (int r) { if (r > 0) proc.setP ("giro", (float) (r - 1)); root.repaint(); });
     }
     if (what == 3)
     {

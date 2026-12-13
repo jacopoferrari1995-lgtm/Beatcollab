@@ -1,4 +1,7 @@
 #include "OcGen.h"
+#include "JpGroove.h"
+#include <string>
+#include <deque>
 
 namespace joc
 {
@@ -13,7 +16,7 @@ struct Def
     int percLen;       // 0: 16, altrimenti lunghezza polimetrica tipica
 };
 // groove: 0 dritto 1 swing16 2 dilla 3 trap 4 drill 5 ukg 6 footwork 7 phonk 8 rage 9 boombap
-const Def defs[kGenreCount] = {
+const Def baseDefs[20] = {
     { "TRAP", 140, 3, 0, { "x.....x...x.....", "x..x......x.....", "x.....x.x.....x.", "x......x..x...x." }, { "........X......." }, { "........x.......", "................" },
       { "xxxxxxxxxxxxxxxx", "x.x.x.x.x.x.x.x.", "xxx.xxx.xxx.xx.x" }, { "......x.........", "................" }, { "...x.......x....", "..........x....x" }, {}, 0.6f, 0 },
     { "DRILL UK", 142, 4, 1, { "x......x.x......", "x.....x...x..x..", "x......x...x...." }, { "........X..x....", "........X......x" }, { "........x.......", "................" },
@@ -55,6 +58,43 @@ const Def defs[kGenreCount] = {
     { "PLUGG", 150, 3, 5, { "x.........x.....", "x.....x...x....." }, { "........X......." }, { "........x.......", "................" },
       { "x.x.x.x.x.x.x.x.", "x...x.x.x...x.x." }, { "................" }, { "..x.......x.....", "......x.......x." }, { "x.....x...x..x..", "x..x......x...x." }, 0.15f, 0 },
 };
+// i groove del Sampler che Overclock non aveva: convertiti al suo formato (o = fantasma, hat trap e drill tradotti)
+const std::vector<Def>& defs()
+{
+    static std::vector<Def> D = []
+    {
+        std::vector<Def> v (std::begin (baseDefs), std::end (baseDefs));
+        static std::deque<std::string> store;   // deque: gli indirizzi delle righe restano fermi
+        auto conv = [] (const std::vector<const char*>& rows) { std::vector<const char*> o; for (auto* r : rows)
+            { std::string s (r); if (s.empty()) s = "................"; while (s.size() < 16) s += s; s.resize (16);
+              for (auto& ch : s) ch = ch == 'o' ? 'g' : ch == '-' ? 'x' : ch; store.push_back (s); o.push_back (store.back().c_str()); } return o; };
+        auto has = [&v] (const juce::String& n) { for (auto& d : v) if (juce::String (d.name).equalsIgnoreCase (n)) return true; return false; };
+        for (const auto& S : jpg::dstyles())
+        {
+            juce::String nm = juce::String (S.name).toUpperCase();
+            if (has (nm) || nm == "JERSEY") continue;
+            store.push_back (nm.toStdString()); const char* name = store.back().c_str();
+            const juce::String gg (S.bankGenre);
+            Def d { name, 120, 0, 0, {}, {}, {}, {}, {}, {}, {}, S.roll, 0 };
+            d.bpm = gg == "Trap" ? 140 : gg == "Drill" ? 142 : gg == "Boom Bap" ? 90 : gg == "Lo-fi" ? 82 : gg == "R&B" ? 95 : gg == "House" ? 124 : gg == "UK Garage" ? 132
+                  : gg.startsWith ("Afro") ? 105 : gg == "Amapiano" ? 113 : gg == "Phonk" ? 130 : 120;
+            d.groove = S.hatMode == 1 ? 3 : S.hatMode == 2 ? 4 : nm.contains ("DILLA") ? 2 : nm.contains ("GARAGE") ? 5 : S.swing > 56 ? 9 : 0;
+            d.scale = nm.contains ("CYBER") || nm.contains ("SPERIMENTALE") || nm.contains ("GLITCH") ? 1 : gg == "R&B" ? 3 : 0;
+            d.kick = conv (S.kick);
+            const auto back = conv (S.back);
+            if (S.backInst == 1) { d.clap = back; d.snare = S.layer > 0.3f ? back : conv ({ "" }); }
+            else { d.snare = back; d.clap = S.layer > 0.3f ? back : conv ({ "" }); }
+            if (S.hatMode == 1) d.hat = conv ({ "xxxxxxxxxxxxxxxx", "x.x.x.x.x.x.x.x.", "xxx.xxx.xxx.xx.x" });
+            else if (S.hatMode == 2) d.hat = conv ({ "x..x..x..x..x.x.", "x.xx..x..x.xx.x." });
+            else d.hat = conv (S.hat.empty() ? std::vector<const char*> { "x.x.x.x.x.x.x.x." } : S.hat);
+            d.ohat = conv (S.open); d.perc = conv (S.perc);
+            if (S.m808 == 2 && ! S.b808.empty()) d.b808 = conv (S.b808);
+            v.push_back (d);
+        }
+        return v;
+    }();
+    return D;
+}
 const char* moods[kMoods] = { "SCURO", "AGGRESSIVO", "RIMBALZANTE", "MINIMAL", "IPNOTICO", "CAOTICO", "EPICO" };
 
 void apply (TrackPat& T, const char* pat, int baseVel)
@@ -77,15 +117,28 @@ void euclid (TrackPat& T, int len, int hits, int rot, int vel)
 }
 }
 
-const char* genName (int g) { return defs[juce::jlimit (0, kGenreCount - 1, g)].name; }
-int genBpm (int g) { return defs[juce::jlimit (0, kGenreCount - 1, g)].bpm; }
-int genGroove (int g) { return defs[juce::jlimit (0, kGenreCount - 1, g)].groove; }
-int genScale (int g) { return defs[juce::jlimit (0, kGenreCount - 1, g)].scale; }
+int genreCount() { return (int) defs().size(); }
+const char* genName (int g) { return defs()[(size_t) juce::jlimit (0, genreCount() - 1, g)].name; }
+int genBpm (int g) { return defs()[(size_t) juce::jlimit (0, genreCount() - 1, g)].bpm; }
+int genGroove (int g) { return defs()[(size_t) juce::jlimit (0, genreCount() - 1, g)].groove; }
+int genScale (int g) { return defs()[(size_t) juce::jlimit (0, genreCount() - 1, g)].scale; }
+const char* giroName (int i)
+{
+    static const char* n[kGiri] = { "NESSUNO", "i  VI  III  VII", "i  VII  VI  VII", "i  iv  VI  v", "i  VI  iv  v", "i  v  VI  iv", "VI  VII  i  i", "i  i  VI  v",
+                                    "i  III  VI  VII", "i  iv  VII  III", "i  ii  i  ii (frigia)", "i  iv  i  v" };
+    return n[juce::jlimit (0, kGiri - 1, i)];
+}
+int giroDeg (int giro, int bar)
+{
+    static const int d[kGiri][4] = { { 0, 0, 0, 0 }, { 0, 5, 2, 6 }, { 0, 6, 5, 6 }, { 0, 3, 5, 4 }, { 0, 5, 3, 4 }, { 0, 4, 5, 3 }, { 5, 6, 0, 0 }, { 0, 0, 5, 4 },
+                                     { 0, 2, 5, 6 }, { 0, 3, 6, 2 }, { 0, 1, 0, 1 }, { 0, 3, 0, 4 } };
+    return d[juce::jlimit (0, kGiri - 1, giro)][((bar % 4) + 4) % 4];
+}
 const char* moodName (int m) { return moods[juce::jlimit (0, kMoods - 1, m)]; }
 
 TrackPat genTrack (int t, int g, int m, juce::Random& r)
 {
-    const auto& D = defs[juce::jlimit (0, kGenreCount - 1, g)];
+    const auto& D = defs()[(size_t) juce::jlimit (0, genreCount() - 1, g)];
     auto chance = [&r] (float p) { return r.nextFloat() < p; };
     TrackPat T; T.len = 16;
     switch (t)
@@ -193,9 +246,17 @@ TrackPat genTrack (int t, int g, int m, juce::Random& r)
     return T;
 }
 
-void mutateTrack (TrackPat& T, int t, juce::Random& r)
+void mutateTrack (TrackPat& T, int t, juce::Random& r, float amount)
 {
-    const int n = 2 + r.nextInt (3);
+    amount = juce::jlimit (0.01f, 1.0f, amount);
+    const int n = 1 + juce::roundToInt (amount * 7) + r.nextInt (2);
+    // sopra meta': anche la fine della battuta cambia (rullata, stacco o raffica di hat)
+    if (amount > 0.5f && r.nextFloat() < amount)
+    {
+        if (t == T_SNARE && r.nextFloat() < 0.6f) for (int s = 12; s < juce::jmin (16, T.len); ++s) { T.s[s].on = true; T.s[s].vel = 64 + (s - 12) * 14; T.s[s].rat = s >= 14 ? 2 : 1; }
+        if (t == T_HAT && r.nextFloat() < 0.6f) { const int s = 8 + r.nextInt (juce::jmax (1, T.len - 8)); if (s < T.len) { T.s[s].on = true; T.s[s].rat = r.nextBool() ? 3 : 4; } }
+        if ((t == T_KICK || t == T_808) && r.nextFloat() < 0.35f) for (int s = 14; s < juce::jmin (16, T.len); ++s) T.s[s].on = false;
+    }
     for (int k = 0; k < n; ++k)
     {
         const int s = r.nextInt (T.len); auto& x = T.s[s];

@@ -61,7 +61,7 @@ public:
     Editor& ed; juce::Image bg; juce::Point<float> hover;
     int dropRow = -1;
     // trascinamenti in corso
-    enum Drag { DR_NONE, DR_CELL, DR_VOL, DR_SHIFT, DR_PAD } drag = DR_NONE;
+    enum Drag { DR_NONE, DR_CELL, DR_VOL, DR_SHIFT, DR_PAD, DR_MUTA } drag = DR_NONE;
     int dRow = -1, dStep = -1, dPad = -1; bool dWasOn = false, dMoved = false; float dStart = 0, dVal = 0;
 };
 

@@ -55,7 +55,12 @@ public:
     void dice();
     void generate (int genre, int mood, bool all);
     void generateTrack (int t, int genre, int mood);
-    void mutate();                                // variazione leggera del pattern
+    void mutate();                                // variazione del pattern (quantita' MUTA)
+    std::atomic<float> mutaAmt { 0.35f };         // MUTA 1-100%: trascina su/giu' sul tasto
+    // cronologia dei pattern A-D: ogni dado, genere e MUTA si puo' riprendere
+    struct PatSnap { Pattern p[kPatterns]; };
+    std::vector<PatSnap> patHist; int patIdx = -1;
+    void patRemember(); bool patStep (int dir);
     bool genreLock = false, moodLock = false;
     void clearTrack (int t);
     void copySlot (int from, int to);
@@ -103,7 +108,7 @@ private:
     static constexpr int kVoices = 40; Voice v[kVoices]; int nextVoice = 0;
     void startVoice (int t, float vel, int offset, float tuneOff);
     // sequencer
-    struct Event { double ppq; int track; float vel; int note; bool slide, acc; int rat; double stepLen; };
+    struct Event { double ppq; int track; float vel; int note; bool slide, acc; int rat; double stepLen; int deg = 0; };
     std::vector<Event> queue; long long nextStep = 0; double lastPpq = -1; double freePpq = 0; bool wasRunning = false;
     juce::Random rng;
     void scheduleStep (long long g, double stepPpq, const Pattern& P);
