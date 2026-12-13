@@ -66,7 +66,7 @@ static const std::vector<int>& qualIv (int q)
 static const char* qualName (int q) { static const char* n[] = { "m", "", "m7", "maj7", "7", "m9", "maj9", "9", "sus2", "sus4", "dim", "m7b5", "add9", "m(add9)" }; return n[juce::jlimit (0, 13, q)]; }
 enum { Qm, QM, Qm7, QM7, Q7, Qm9, QM9, Q9, Qs2, Qs4, Qdim, Qhd, QA9, QmA9 };
 struct Chd { int root; int q; };
-struct ProgDef { const char* name; const char* genre; bool minor; std::vector<Chd> ch; };
+struct ProgDef { const char* name; const char* genre; bool minor; std::vector<Chd> ch; const char* drum = nullptr; };   // drum: stile di batteria (se manca, quello del genere)
 const std::vector<ProgDef>& progBank()
 {
     static const std::vector<ProgDef> B = {
@@ -94,7 +94,40 @@ const std::vector<ProgDef>& progBank()
         { "Afro", "Afro / Latin", true, { { 0, Qm7 }, { 5, Qm7 }, { 10, QM }, { 3, QM7 } } },
         { "Reggaeton", "Afro / Latin", true, { { 0, Qm }, { 8, QM }, { 3, QM }, { 10, QM } } },
         { "Sospesa", "Ambient", false, { { 0, Qs2 }, { 5, Qs2 }, { 9, QmA9 }, { 7, Qs4 } } },
-        { "Cinematica", "Ambient", true, { { 0, QmA9 }, { 8, QM7 }, { 3, QA9 }, { 10, QA9 } } } };
+        { "Cinematica", "Ambient", true, { { 0, QmA9 }, { 8, QM7 }, { 3, QA9 }, { 10, QA9 } } },
+        // ---- nuove (12/2026): tutte dentro la scala del brano, i prestiti modali sono segnati nel nome
+        { "Trap Dorica", "Trap", true, { { 0, Qm }, { 5, QM }, { 0, Qm }, { 10, QM } }, "Trap Dark" },
+        { "Trap Sospesa", "Trap", true, { { 0, QmA9 }, { 8, QM7 }, { 5, Qm7 }, { 7, Qm7 } }, "Trap Half Time" },
+        { "Rage Minore", "Trap", true, { { 0, Qm }, { 7, Qm }, { 8, QM }, { 5, Qm } }, "Rage" },
+        { "Plugg Campane", "Trap", false, { { 0, QM7 }, { 9, Qm7 }, { 5, QM7 }, { 4, Qm7 } }, "Plugg" },
+        { "Pluggnb", "R&B", false, { { 2, Qm9 }, { 7, Q9 }, { 4, Qm7 }, { 9, Qm7 } }, "Pluggnb" },
+        { "Cloud", "Trap", false, { { 5, QM9 }, { 0, QA9 }, { 9, Qm9 }, { 7, Qs4 } }, "Cloud" },
+        { "Drill UK Classica", "Drill", true, { { 0, Qm }, { 8, QM }, { 10, QM }, { 7, Qm } }, "Drill UK" },
+        { "Drill Cupa (frigia)", "Drill", true, { { 0, Qm }, { 0, Qm }, { 1, QM }, { 7, Qm } }, "Drill NY" },
+        { "Drill Armonica 2", "Drill", true, { { 0, Qm }, { 3, QM }, { 8, QM }, { 7, Q7 } }, "Half Time Drill" },
+        { "R&B Moderno", "R&B", false, { { 9, Qm9 }, { 5, QM7 }, { 0, QA9 }, { 7, Qs4 } }, "R&B Moderno" },
+        { "Slow Jam", "R&B", false, { { 5, QM7 }, { 4, Qm7 }, { 9, Qm9 }, { 2, Qm7 } }, "Half Time R&B" },
+        { "Neo Soul 3", "R&B", false, { { 2, Qm9 }, { 7, Q9 }, { 4, Qm7 }, { 9, Qm7 } }, "Neo Soul" },
+        { "R&B Minore", "R&B", true, { { 0, Qm9 }, { 5, Qm9 }, { 10, Q9 }, { 3, QM7 } } },
+        { "Soul Vamp", "R&B", false, { { 2, Qm7 }, { 7, Q9 }, { 2, Qm7 }, { 7, Q9 } }, "Neo Soul" },
+        { "Pop Ascendente", "Pop", false, { { 5, QM }, { 7, QM }, { 9, Qm }, { 0, QM } } },
+        { "Pop Emotiva", "Pop", false, { { 0, QM }, { 7, QM }, { 9, Qm }, { 4, Qm } } },
+        { "Pop Sospesa", "Pop", false, { { 0, Qs2 }, { 7, QM }, { 9, Qm7 }, { 5, QA9 } } },
+        { "Royal Road", "Pop", false, { { 5, QM7 }, { 7, Q7 }, { 4, Qm7 }, { 9, Qm } } },
+        { "Deep House", "House", true, { { 0, Qm9 }, { 5, Qm9 }, { 10, Q9 }, { 3, QM9 } }, "House" },
+        { "House Anni 90", "House", true, { { 0, Qm7 }, { 10, QM }, { 8, QM7 }, { 10, QM } }, "House" },
+        { "UK Garage", "House", false, { { 9, Qm9 }, { 5, QM9 }, { 2, Qm9 }, { 7, Q9 } }, "UK Garage" },
+        { "Afrobeats", "Afro / Latin", false, { { 2, Qm7 }, { 7, QM }, { 0, QM7 }, { 9, Qm7 } }, "Afrobeats" },
+        { "Amapiano", "Afro / Latin", true, { { 0, Qm9 }, { 5, Qm7 }, { 8, QM7 }, { 7, Qm7 } }, "Amapiano" },
+        { "Dorica (prestito)", "Afro / Latin", true, { { 0, Qm9 }, { 5, Q9 }, { 0, Qm9 }, { 5, Q9 } }, "Bossa Hop" },
+        { "Lo-fi Nostalgia (prestito iv)", "Lo-fi", false, { { 0, QM7 }, { 9, Qm9 }, { 5, QM7 }, { 5, Qm7 } } },
+        { "Lo-fi Studio", "Lo-fi", false, { { 9, Qm9 }, { 2, Qm9 }, { 4, Qm7 }, { 9, Qm7 } }, "Dilla Swing" },
+        { "Boom Bap Jazz", "Boom Bap", true, { { 0, Qm9 }, { 8, QM7 }, { 2, Qhd }, { 7, Q7 } }, "Golden Era" },
+        { "Boom Bap Frigio", "Boom Bap", true, { { 0, Qm7 }, { 1, QM7 }, { 5, Qm7 }, { 7, Qm7 } }, "Boom Bap Premier" },
+        { "Cinematica 2", "Ambient", true, { { 0, Qm }, { 3, QM }, { 10, QM }, { 5, Qm } } },
+        { "Lidia", "Ambient", false, { { 0, QM7 }, { 2, QM }, { 0, QM7 }, { 2, QM } }, "Indie Dream" },
+        { "Cyber Notte (frigia)", "Cyber", true, { { 0, Qm }, { 1, QM }, { 8, QM }, { 7, Qm } }, "Cyberpunk Soffuso" },
+        { "Cyber Neon", "Cyber", true, { { 0, Qm9 }, { 8, QM7 }, { 10, Qs2 }, { 7, Qs4 } }, "Cyber Glitch" } };
     return B;
 }
 static juce::String chordLabel (int keyPc, const Chd& c)
@@ -429,6 +462,98 @@ juce::String mutate (juce::Random& r, const juce::String& row, float amt)
     return s;
 }
 
+// ----------------------------------------------------------------------- pad 9-16: la parte musicale sopra la batteria
+// Suona i campioni lunghi (loop, frasi, melodie, voci) a tempo con la loro lunghezza in battute, i chop come una frase,
+// i one shot melodici con un ritmo del genere e, se c'e' un suono a nota singola e qualche pad libero, un riff nella scala del kit.
+static double barsOf (Processor& P, int p)
+{
+    auto s = P.getSample (p); if (s == nullptr) return 0;
+    const double dur = s->buf.getNumSamples() / s->sr * (P.pad[p].get (END) - P.pad[p].get (START));
+    const double sb = P.pad[p].get (SBPM), bpm = P.hostBpm() > 40 ? P.hostBpm() : 90.0;
+    return dur * ((sb > 40 && juce::roundToInt (P.pad[p].get (WARP)) > 0) ? sb : bpm) / 240.0;
+}
+static void melodicLayer (Ctx& c, const DStyle& S)
+{
+    auto& r = c.r; auto& P = c.P;
+    const juce::String g (S.bankGenre);
+    const bool trap = g == "Trap" || g == "Drill" || g.contains ("Drill"), soft = g == "Lo-fi" || g == "R&B";
+    std::vector<int> longs, shorts, chops, vox, fx;
+    for (int p = 8; p < kPads; ++p)
+    {
+        if (P.getSample (p) == nullptr || P.pad[p].get (MUTE) > 0.5f) continue;
+        const auto ro = padRole (P, p); const double nb = barsOf (P, p);
+        if (ro == R_CHOP) chops.push_back (p);
+        else if (ro == R_FX) fx.push_back (p);
+        else if ((ro == R_LOOP || ro == R_MEL || ro == R_VOX) && nb >= 0.75) (ro == R_VOX ? vox : longs).push_back (p);
+        else if (ro == R_MEL) shorts.push_back (p);
+        else if (ro == R_VOX) vox.push_back (p);
+    }
+    const float want = juce::jlimit (0.0f, 1.0f, 0.35f + S.mel * 1.3f);
+    // 1) il campione lungo: parte sull'uno e ripete con la sua lunghezza (1, 2 o 4 battute); ogni tanto un secondo entra a meta' giro
+    bool base = false;
+    if (! longs.empty() && r.nextFloat() < want)
+    {
+        const int m = longs[(size_t) r.nextInt ((int) longs.size())];
+        const int every = juce::jlimit (1, 4, (int) std::pow (2.0, std::round (std::log2 (juce::jmax (1.0, barsOf (P, m))))));
+        for (int b = 0; b < c.bars; b += every) c.hit (m, b * kBar, 100);
+        base = true;
+        if (longs.size() > 1 && c.bars >= 4 && r.nextFloat() < 0.45f)
+        {
+            int m2 = m; while (m2 == m) m2 = longs[(size_t) r.nextInt ((int) longs.size())];
+            for (int b = 2; b < c.bars; b += 4) c.hit (m2, b * kBar, 88);   // risposta sulla terza battuta di ogni frase
+        }
+    }
+    // 2) chop fatti da te: una frase che gira, piu' fitta senza un campione lungo sotto
+    if (! chops.empty() && r.nextFloat() < (base ? want * 0.5f : want))
+    {
+        std::vector<int> ord = chops; for (size_t i = ord.size(); i > 1; --i) std::swap (ord[i - 1], ord[(size_t) r.nextInt ((int) i)]);
+        static const char* rowsT[] = { "X.......x.......", "X.....x.........", "X.........x....." };
+        static const char* rowsB[] = { "X..x..x...x.....", "X.....x.x...x...", "X...x...X..x...." };
+        const char* row = trap ? rowsT[r.nextInt (3)] : rowsB[r.nextInt (3)];
+        int k = 0;
+        for (int b = 0; b < c.bars; ++b)
+            for (int i = 0; i < 16; ++i) if (row[i] != '.') c.hit (ord[(size_t) (k++ % (int) ord.size())], b * kBar + i * 24.0, row[i] == 'X' ? 100 : 86);
+    }
+    // 3) one shot melodico: ritmo del genere (pochi colpi, mai sopra un loop pieno)
+    if (! shorts.empty() && ! base && r.nextFloat() < want)
+    {
+        const int m = shorts[(size_t) r.nextInt ((int) shorts.size())];
+        static const char* rT[] = { "X...............", "X.........x.....", "X.......X......." };
+        static const char* rS[] = { "X.....x.........", "..x...x...x.....", "X.......x..x...." };
+        static const char* rB[] = { "X..x......x.....", "X.....x...x..x..", "x.x...x.....x..." };
+        const char* row = trap ? rT[r.nextInt (3)] : soft ? rS[r.nextInt (3)] : rB[r.nextInt (3)];
+        for (int b = 0; b < c.bars; ++b) if (! trap || b % 2 == 0 || r.nextBool()) c.lane (m, row, b, 0.9f);
+        // nota singola + pad liberi: riff nella scala del kit sui pad vuoti (copie intonate dello stesso suono)
+        const int sk = juce::roundToInt (P.pad[m].get (SKEY));
+        std::vector<int> freeP; for (int p = 9; p < kPads; ++p) if (P.getSample (p) == nullptr) freeP.push_back (p);
+        if (sk >= 24 && freeP.size() >= 2 && r.nextFloat() < 0.7f)
+        {
+            const int kk = P.kitEffectiveKey (m); const bool minor = kk < 0 || kk >= 12;
+            const int tonic = kk >= 0 ? kk % 12 : (sk - 24) % 12, here = ((sk - 24) % 12 + juce::roundToInt (P.pad[m].get (TUNE)) % 12 + 12) % 12;
+            const int toT = ((tonic - here) % 12 + 18) % 12 - 6;   // il pad principale va sulla tonica (spostamento piu' corto)
+            P.pad[m].v[TUNE] = juce::jlimit (-24.0f, 24.0f, P.pad[m].get (TUNE) + toT);
+            const std::vector<int> degs = minor ? std::vector<int> { 3, 7, 10, 5, -2 } : std::vector<int> { 4, 7, 9, 2, -3 };   // pentatonica e quinta
+            std::vector<int> riff { m };
+            for (size_t q = 0; q < juce::jmin ((size_t) 3, freeP.size()); ++q)
+            {
+                const int p = freeP[q]; for (int i = 0; i < kNumPadParams; ++i) P.pad[p].v[i] = P.pad[m].get (i);
+                P.pad[p].v[TUNE] = juce::jlimit (-24.0f, 24.0f, P.pad[m].get (TUNE) + degs[q]); P.pad[p].colour = P.pad[m].colour.load();
+                P.setSample (p, P.getSample (m)); P.setLayer (p, P.getLayer (m)); P.padCat[p] = "MELODICI"; riff.push_back (p);
+            }
+            c.ev.erase (std::remove_if (c.ev.begin(), c.ev.end(), [m] (const PatEv& e) { return e.pad == m; }), c.ev.end());
+            static const char* rr[] = { "X..x..x...x.x...", "X...x.x...x...x.", "X.....x.x...x..." };
+            for (int b = 0; b < c.bars; ++b)
+            {
+                const char* row2 = rr[(b % 2 == 0) ? 0 : 1 + r.nextInt (2)];
+                for (int i = 0; i < 16; ++i) if (row2[i] != '.') c.hit (i == 0 ? m : riff[(size_t) r.nextInt ((int) riff.size())], b * kBar + i * 24.0, row2[i] == 'X' ? 104 : 84);
+            }
+        }
+    }
+    // 4) voce o effetto a fine frase (l'ultimo movimento della 4a battuta) o sull'uno del giro
+    if (! vox.empty() && r.nextFloat() < want * 0.6f) for (int b = 3; b < c.bars; b += 4) c.hit (vox[(size_t) r.nextInt ((int) vox.size())], b * kBar + (r.nextBool() ? 12 : 14) * 24.0, 92);
+    if (! fx.empty() && r.nextFloat() < want * 0.4f) c.hit (fx[(size_t) r.nextInt ((int) fx.size())], r.nextBool() ? 0.0 : (c.bars - 1) * kBar + 8 * 24.0, 90);
+}
+
 void drums (Ctx& c, const DStyle& S, bool allowMel = true)
 {
     auto& r = c.r;
@@ -582,13 +707,7 @@ void drums (Ctx& c, const DStyle& S, bool allowMel = true)
     if (c.pad (R_CYM) >= 0 && c.bars >= 4 && r.nextFloat() < 0.35f) c.hit (c.pad (R_CYM), 0, 96);
     // vinile sotto, una volta ogni due battute
     if (S.vinyl && c.pad (R_TEX) >= 0) for (int b = 0; b < c.bars; b += 2) c.hit (c.pad (R_TEX), b * kBar, 70);
-    // uno stab melodico, un solo pad melodico
-    if (allowMel && c.pad (R_MEL) >= 0 && r.nextFloat() < S.mel)
-    {
-        const int m = c.pads[R_MEL][(size_t) r.nextInt ((int) c.pads[R_MEL].size())];
-        const int every = r.nextBool() ? 1 : 2;
-        for (int b = 0; b < c.bars; b += every) c.hit (m, b * kBar, 96);
-    }
+    if (allowMel) melodicLayer (c, S);
 }
 
 void applySwing (Processor& P, float sw) { if (sw > 0) if (auto* p = P.apvts.getParameter ("swing")) p->setValueNotifyingHost (p->convertTo0to1 (sw)); }
@@ -919,10 +1038,14 @@ juce::String progMpc (Processor& P, int bankIdx, juce::uint32 seed, int sel)
     // batteria del genere sui pad 1-9, accordi sopra
     static const std::pair<const char*, const char*> gmap[] = { { "Trap", "Trap" }, { "Drill", "Drill UK" }, { "R&B", "R&B" }, { "Lo-fi", "Lo-fi" }, { "Boom Bap", "Boom Bap" }, { "Pop", "R&B" }, { "Afro / Latin", "Afrobeats" }, { "Ambient", "Lo-fi Bedroom" } };
     int dsi = 0; for (auto& [g, d] : gmap) if (juce::String (B.genre) == g) for (int i = 0; i < (int) dstyles().size(); ++i) if (juce::String (dstyles()[(size_t) i].name) == d) dsi = i;
+    if (B.drum != nullptr) for (int i = 0; i < (int) dstyles().size(); ++i) if (juce::String (dstyles()[(size_t) i].name) == B.drum) dsi = i;
+    if (juce::String (B.genre) == "House") for (int i = 0; i < (int) dstyles().size() && B.drum == nullptr; ++i) if (juce::String (dstyles()[(size_t) i].name) == "House") dsi = i;
+    if (juce::String (B.genre) == "Cyber" && B.drum == nullptr) for (int i = 0; i < (int) dstyles().size(); ++i) if (juce::String (dstyles()[(size_t) i].name) == "Cyberpunk Soffuso") dsi = i;
     Ctx c (P, seed);
     for (auto& v : c.pads) v.erase (std::remove_if (v.begin(), v.end(), [] (int p) { return p >= 9; }), v.end());
     c.bars = 4; drums (c, dstyles()[(size_t) dsi], false);
-    const int st = juce::String (B.genre) == "Trap" ? 1 : juce::String (B.genre) == "Drill" ? 2 : juce::String (B.genre) == "Lo-fi" ? 3 : juce::String (B.genre) == "R&B" ? 4 : juce::String (B.genre) == "Boom Bap" ? 0 : 1;
+    const juce::String gg (B.genre);
+    const int st = gg == "Trap" || gg == "Cyber" || gg == "Ambient" ? 1 : gg == "Drill" ? 2 : gg == "Lo-fi" ? 3 : gg == "R&B" || gg == "Afro / Latin" ? 4 : gg == "Boom Bap" ? 0 : gg == "House" ? 5 : gg == "Pop" ? 6 : 1;
     int po[4] = { 12, 13, 14, 15 };
     chordRhythm (c.ev, r, st, po, 4, 4);
     c.finish();
@@ -997,6 +1120,21 @@ juce::String generate (Processor& P, int style, juce::uint32 seed, int sel)
     const int got = P.patternBars.load();
     if (want > got) extendPattern (P, want, seed * 2654435761u + 7);
     else if (want < got) P.patternBars = want;
+    if (P.genHalf.load())
+    {   // HALF TIME: la prima meta' del giro allungata al doppio (il rullante passa sul 3), gli hat restano alla loro velocita'
+        const double span = P.patternBars.load() * (double) kBar;
+        std::vector<PatEv> out;
+        { const juce::SpinLock::ScopedLockType l (P.recLock);
+          for (auto e : P.events)
+          {
+              const auto ro = padRole (P, e.pad);
+              if (ro == R_HAT || ro == R_OPEN) { out.push_back (e); continue; }
+              if (e.tick < span * 0.5) { e.tick *= 2.0; out.push_back (e); }
+          }
+          std::sort (out.begin(), out.end(), [] (const PatEv& a, const PatEv& b) { return a.tick < b.tick; });
+          P.events = out; }
+        msg += "  |  half time";
+    }
     return msg + "  |  " + juce::String (P.patternBars.load()) + (P.patternBars.load() == 1 ? " battuta" : " battute");
 }
 

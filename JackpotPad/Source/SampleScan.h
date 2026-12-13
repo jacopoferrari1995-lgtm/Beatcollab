@@ -37,7 +37,9 @@ public:
     bool contains (const juce::String& path) const;
 
     // riconoscimento
-    static juce::String classifyName (const juce::File&, bool& oneShot, int& loop);   // loop: 0 no, 1 forse (bpm nel nome), 2 si
+    static juce::String classifyName (const juce::File&, bool& oneShot, int& loop);
+    static juce::String nameOnlyCategory (const juce::String& fileName);   // solo dal nome del file (niente cartelle)
+    static SoundFeatures analyseBuffer (const juce::AudioBuffer<float>&, double sr);   // loop: 0 no, 1 forse (bpm nel nome), 2 si
     static SoundFeatures analyse (juce::AudioFormatReader&);
     static juce::String classifySound (const SoundFeatures&, bool oneShot, bool loop);
     static juce::String classify (const juce::File&, juce::AudioFormatManager&, float& dur);

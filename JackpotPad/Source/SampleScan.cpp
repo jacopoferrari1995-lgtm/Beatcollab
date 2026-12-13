@@ -220,6 +220,30 @@ static juce::String catOfTokens (const juce::StringArray& t)
     return {};
 }
 
+juce::String SampleIndex::nameOnlyCategory (const juce::String& fileName) { return catOfTokens (tokensOf (fileName)); }
+
+namespace
+{
+    // lettore sopra un buffer gia' in memoria: serve per riascoltare un campione caricato con la stessa analisi della scansione
+    struct BufferReader : juce::AudioFormatReader
+    {
+        const juce::AudioBuffer<float>& b;
+        BufferReader (const juce::AudioBuffer<float>& buf, double rate) : juce::AudioFormatReader (nullptr, "buf"), b (buf)
+        { sampleRate = rate; numChannels = (unsigned int) juce::jmax (1, b.getNumChannels()); lengthInSamples = b.getNumSamples(); bitsPerSample = 32; usesFloatingPointData = true; }
+        bool readSamples (int* const* dest, int nd, int startOff, juce::int64 start, int num) override
+        {
+            for (int c = 0; c < nd; ++c)
+            {
+                if (dest[c] == nullptr) continue;
+                auto* d = reinterpret_cast<float*> (dest[c]) + startOff; const int sc = juce::jmin (c, b.getNumChannels() - 1);
+                for (int i = 0; i < num; ++i) { const auto k = start + i; d[i] = (k >= 0 && k < b.getNumSamples() && sc >= 0) ? b.getSample (sc, (int) k) : 0.0f; }
+            }
+            return true;
+        }
+    };
+}
+SoundFeatures SampleIndex::analyseBuffer (const juce::AudioBuffer<float>& b, double sr) { BufferReader r (b, sr); return analyse (r); }
+
 juce::String SampleIndex::classifyName (const juce::File& f, bool& oneShot, int& loop)
 {
     oneShot = false; loop = 0;
@@ -367,10 +391,13 @@ juce::String SampleIndex::classifySound (const SoundFeatures& F, bool oneShot, b
         if (F.low > 0.2f && F.f0 > 55 && F.f0 < 300 && F.t30 < 0.8f) return "TOM";
         return F.dur > 0.5f ? "MELODICI" : "PERC";
     }
-    if (F.high > 0.62f) { if (F.attack > 0.01f && F.t30 < 0.2f) return "PERC"; return F.t30 < 0.13f ? "HAT" : F.t30 < 0.75f ? "OPEN HAT" : "CYMBAL"; }
+    if ((F.high > 0.62f && (F.mid < 0.3f || F.t30 > 0.75f)) || F.high > 0.8f)   // metallo: tanta aria e quasi niente medi (i rullanti hanno corpo nei medi)
+    { if (F.attack > 0.01f && F.t30 < 0.2f) return "PERC"; return F.t30 < 0.13f ? "HAT" : F.t30 < 0.75f ? "OPEN HAT" : "CYMBAL"; }
     if (F.micro >= 3 && F.tonal < 0.6f && F.low < 0.15f && F.mid + F.high > 0.6f) return "CLAP / SNAP";
     if (F.low < 0.04f && F.high < 0.3f && F.mid > 0.65f && F.zcr < 10000 && F.t30 < 0.5f && F.tonal < 0.6f) return "CLAP / SNAP";   // rumore a banda stretta senza corpo
-    if (F.mid + F.high > 0.6f && F.t30 > 0.04f && F.t30 < 0.7f && F.zcr > 1500) return "SNARE";
+    // rullante: rumore con un corpo nei medi (non solo aria), attacco secco, coda breve
+    if (F.mid > 0.3f && F.mid + F.high > 0.6f && F.t30 > 0.04f && F.t30 < 0.7f && F.zcr > 1500 && F.attack < 0.015f && F.tonal < 0.7f) return "SNARE";
+    if (F.high > 0.55f && F.mid < 0.3f) return F.t30 < 0.13f ? "HAT" : "OPEN HAT";   // aria senza corpo: piatti, mai rullante
     if (F.t30 < 0.15f) return "PERC";
     if (tonal) return "MELODICI";
     return "PERC";

@@ -2,6 +2,7 @@
 // Generatore: dal giro di accordi e dalle impostazioni a una parte suonabile (note con corda e tasto, curve di bend).
 #include "GtrEngine.h"
 
+#include <map>
 namespace gtr
 {
 struct Rng
@@ -1038,14 +1039,82 @@ inline Part generateComposition (const Settings& S)
     std::stable_sort (out.ev.begin(), out.ev.end(), [] (const Ev& a, const Ev& b) { return a.beat < b.beat; });
     return out;
 }
-inline Part generateAny (const Settings& S)
+// ------------------------------------------------------------------------------------------------ UMANITA'
+// Il tempo e la dinamica di un musicista vero, sopra la mano (UMANO) gia' presente:
+// - groove del genere: nei generi "dietro il battito" (r&b, neo soul, lo-fi, boom bap, gospel, afro...) le note in levare
+//   arrivano qualche millisecondo dopo, nei generi che spingono (rock, funk, house, garage, drill) un filo prima
+// - deriva lenta: il tempo respira come un'onda, non a caso nota per nota
+// - accenti: l'uno e il tre piu' forti, i sedicesimi deboli piu' piano; la frase di 4 battute cresce verso la terza e si posa
+// - le note di una pennata (stesso gruppo) si spostano insieme, cosi' la pennata resta intatta
+inline void humanFeel (Part& P, int genre, float human, double bpm, juce::uint32 seed, bool bass = false)
 {
+    if (human <= 0.001f || P.ev.empty()) return;
+    Rng r (seed ^ 0x7e11u);
+    const int feel = genreFeel (genre); const double msB = juce::jmax (40.0, bpm) / 60000.0;
+    const int nBeats = (int) std::ceil (P.len()) + 2; std::vector<double> drift ((size_t) nBeats, 0.0);
+    double d = 0; for (auto& x : drift) { d = juce::jlimit (-6.0, 6.0, d * 0.85 + r.g() * 1.6); x = d * human; }
+    std::map<int, double> grpOff;
+    for (auto& e : P.ev)
+    {
+        const double inBar = std::fmod (e.beat, 4.0); const int bar = (int) std::floor (e.beat / 4.0);
+        const double fr = inBar - std::floor (inBar + 1e-6);
+        const bool onBeat = fr < 0.04 || fr > 0.96, off8 = std::abs (fr - 0.5) < 0.04, down = inBar < 0.04 || inBar > 3.96;
+        double ms;
+        if (e.grp > 0 && grpOff.count (e.grp)) ms = grpOff[e.grp];
+        else
+        {
+            ms = drift[(size_t) juce::jlimit (0, nBeats - 1, (int) e.beat)];
+            if (feel > 0) ms += (down ? 2.0 : onBeat ? 5.0 : off8 ? 15.0 : 9.0) * human;
+            else if (feel < 0) ms += (onBeat ? 0.0 : -5.0) * human;
+            if (bass && feel > 0) ms *= 0.6;   // il basso sta piu' sul battito della chitarra
+            if (e.grp > 0) grpOff[e.grp] = ms;
+        }
+        e.beat = juce::jlimit (0.0, juce::jmax (0.0, P.len() - 0.02), e.beat + ms * msB);
+        float acc = down ? 0.06f : std::abs (inBar - 2.0) < 0.04 ? 0.03f : onBeat ? 0.01f : off8 ? -0.03f : -0.07f;
+        static const float phrase[4] = { 0.02f, 0.0f, 0.03f, -0.015f };
+        acc += phrase[bar % 4];
+        if (! e.mute) e.vel = juce::jlimit (0.05f, 1.0f, e.vel + acc * human * 1.3f + r.g() * 0.025f * human);
+        if (! e.mute && e.len < 1.0) e.len = juce::jmax (0.04, e.len * (1.0 - human * 0.12 * r.f()));
+        e.len = juce::jmax (0.01, juce::jmin (e.len, P.len() - e.beat));
+    }
+    std::stable_sort (P.ev.begin(), P.ev.end(), [] (const Ev& a, const Ev& b) { return a.beat < b.beat; });
+    if (bass)   // linea a una voce: dopo lo spostamento nessuna nota deve finire dentro la successiva (tranne lo scivolo del glide)
+        for (size_t i = 0; i + 1 < P.ev.size(); ++i)
+        {
+            auto& e = P.ev[i]; const auto& n = P.ev[i + 1];
+            const double lim = n.beat - e.beat + (n.art == 2 ? 0.06 : -0.001);
+            if (e.len > lim) e.len = juce::jmax (0.01, lim);
+        }
+}
+// HALF TIME: la parte generata a meta' delle battute e con gli accordi due volte piu' fitti, poi allungata del doppio.
+// Le figure suonano a meta' velocita', il giro di accordi cambia come prima.
+inline void stretchPart (Part& P, double f, int bars)
+{
+    for (auto& e : P.ev) { e.beat *= f; e.len *= f; }
+    for (auto& b : P.bend) b.beat *= f;
+    for (auto& c : P.chordAt) c *= f;
+    for (auto& c : P.chokes) c.beat *= f;
+    P.bars = bars;
+    P.ev.erase (std::remove_if (P.ev.begin(), P.ev.end(), [&P] (const Ev& e) { return e.beat >= P.len() - 1e-6; }), P.ev.end());
+    for (auto& e : P.ev) e.len = juce::jmin (e.len, P.len() - e.beat);
+}
+inline Part generateAny (const Settings& S, bool feel = true)
+{
+    if (S.half)
+    {
+        Settings S2 = S; S2.half = false; S2.bars = juce::jmax (1, S.bars / 2); S2.bpm = S.bpm * 0.5;
+        S2.perBar = S.perBar == 1 ? 2 : S.perBar == 0 ? 1 : 2;
+        Part P = generateAny (S2, false);
+        if (P.error.isEmpty()) { stretchPart (P, 2.0, S.bars); if (feel) humanFeel (P, S.genre, S.human, S.bpm, S.seed); }
+        return P;
+    }
     Part P = S.mode == COMPOSIZIONE ? generateComposition (S) : generate (S);
     if (P.error.isEmpty())
     {
         const auto tu = tuning (S.tuning); std::vector<int> tv (tu.begin(), tu.end());
         varyPart (P, S.vary, S.seed ^ (S.seedA * 7u), scaleSet (S.key, S.scale), S.mode == LEAD, 40, 88, tv);
         if (S.octave != 0) for (auto& e : P.ev) { e.note = juce::jlimit (0, 127, e.note + 12 * S.octave); e.fret += 12 * S.octave; }
+        if (feel) humanFeel (P, S.genre, S.human, S.bpm, S.seed);
     }
     return P;
 }
@@ -1079,7 +1148,10 @@ inline std::vector<int> markovProg (bool minor, int genre, int mood, int len, Rn
             case TRAP: case EMO: case DRILL: return d == 5 || d == 6 || d == 2 ? 1.4f : 1.0f;
             case RNB: case LOFI: case BOOMBAP: return d == 1 || d == 4 || d == 3 ? 1.5f : 1.0f;
             case POP: case FOLK: return d == 0 || d == 3 || d == 4 || d == 5 ? 1.3f : 1.0f;
-            case AFRO: case REGGAETON: case LATIN: return d == 3 || d == 4 || d == 5 ? 1.3f : 1.0f;
+            case AFRO: case REGGAETON: case LATIN: case AMAPIANO: return d == 3 || d == 4 || d == 5 ? 1.3f : 1.0f;
+            case NEOSOUL: case GOSPEL: case GARAGE: return d == 1 || d == 2 || d == 4 || d == 5 ? 1.5f : 1.0f;   // ii, iii, V, vi: giri ii-V e catene di quinte
+            case HOUSE: case PLUGG: return d == 3 || d == 5 ? 1.4f : 1.0f;
+            case PHONK: case CINEMA: return d == 5 || d == 6 || d == 4 ? 1.4f : 1.0f;
             default: return 1.0f;
         }
     };
@@ -1116,7 +1188,9 @@ inline NewProg newProgression (int genre, int mood, int scale, int bars, juce::u
         { { 5, 3, 0, 0 }, { 0, 5 }, { 3, 6, 2, 5 }, { 5, 2, 3, 0 } },                          // SOGNANTE
         { { 0, 5, 0, 4 }, { 0, 0, 5, 4 }, { 0, 6, 5, 4 }, { 0, 1, 0, 6 } },                    // TESO
         { { 3, 6, 2, 5 }, { 0, 3, 6, 2 }, { 1, 4, 0, 0 } },                                    // CALDO
-        { { 0, 6, 5, 6 }, { 0, 5, 6, 0 }, { 0, 2, 6, 5 } } };                                  // ENERGICO
+        { { 0, 6, 5, 6 }, { 0, 5, 6, 0 }, { 0, 2, 6, 5 } },                                    // ENERGICO
+        { { 0, 0, 5, 5 }, { 0, 3 }, { 0, 5, 3, 3 }, { 0, 1, 0, 0 } },                          // NOTTURNO
+        { { 0, 5, 2, 6 }, { 5, 6, 0, 0 }, { 0, 2, 6, 5 }, { 5, 3, 0, 6 } } };                  // EPICO
     static const L ma[kMoods] = { {},
         { { 5, 3, 0, 4 }, { 5, 4, 3, 3 }, { 0, 2, 5, 3 } },
         { { 0, 4, 5, 3 }, { 3, 0, 4, 4 }, { 0, 3, 0, 4 }, { 0, 4, 3, 3 } },
@@ -1124,7 +1198,9 @@ inline NewProg newProgression (int genre, int mood, int scale, int bars, juce::u
         { { 3, 2, 1, 0 }, { 0, 2, 3, 3 }, { 3, 4, 2, 5 } },
         { { 5, 4, 5, 4 }, { 1, 4, 5, 5 } },
         { { 1, 4, 0, 5 }, { 3, 2, 1, 0 }, { 0, 5, 1, 4 } },
-        { { 0, 4, 5, 3 }, { 5, 3, 0, 4 }, { 0, 3, 4, 4 } } };
+        { { 0, 4, 5, 3 }, { 5, 3, 0, 4 }, { 0, 3, 4, 4 } },
+        { { 0, 5 }, { 3, 0 }, { 0, 2, 5, 5 } },
+        { { 3, 4, 5, 5 }, { 0, 4, 5, 3 }, { 5, 3, 0, 4 } } };
     const bool minor = isMinorScale (scale);
     const auto& ML = minor ? mi[md] : ma[md];
     const auto& GL = progressions (genre);
@@ -1145,7 +1221,7 @@ inline NewProg newProgression (int genre, int mood, int scale, int bars, juce::u
     }
     // ritmo armonico: ipnotico e sognante a volte un accordo ogni 2 battute; teso ed energico a volte due per battuta
     out.perBar = 1;
-    if ((md == IPNOTICO || md == SOGNANTE || md == MALINCONICO) && bars >= 8 && p.size() >= 4 && r.p (0.45f)) out.perBar = 0;
+    if ((md == IPNOTICO || md == SOGNANTE || md == MALINCONICO || md == NOTTURNO) && bars >= 8 && p.size() >= 4 && r.p (0.45f)) out.perBar = 0;
     else if ((md == ENERGICO || md == TESO) && p.size() == 2 && bars >= 2 && r.p (0.3f)) out.perBar = 2;
     // giro di 8 con 4 accordi: la seconda volta cambia la chiusura (turnaround)
     if (bars >= 8 && out.perBar == 1 && p.size() == 4 && md != IPNOTICO && r.p (0.5f))

@@ -1,6 +1,7 @@
 #include "Library.h"
 #include "KeyDetect.h"
 #include "Generator.h"
+#include "SampleScan.h"
 #include <map>
 
 namespace jp
@@ -199,6 +200,29 @@ static bool reallyLong (const SampleData& s, float minSec)
     return ons >= 3;
 }
 
+// un colpo dai tuoi campioni scansionati va su un pad di batteria solo se il nome e il suono non dicono altro.
+// Il nome del file vince; se il ruolo viene solo dalla cartella o dall'ascolto, si riascolta il suono caricato
+static bool fitsDrumSlot (Processor& P, int p, const juce::String& slotCat, const LibItem& it)
+{
+    auto ok = [&slotCat] (const juce::String& got)
+    {
+        if (got == slotCat || got.isEmpty()) return true;
+        static const std::map<juce::String, juce::StringArray> near {
+            { "SNARE", { "CLAP / SNAP" } }, { "CLAP / SNAP", { "SNARE", "PERC" } }, { "HAT", { "PERC" } }, { "OPEN HAT", { "HAT", "CYMBAL" } },
+            { "CYMBAL", { "OPEN HAT" } }, { "KICK", { "808", "TOM" } }, { "808", { "KICK" } }, { "TOM", { "PERC", "KICK" } }, { "PERC", { "TOM", "CLAP / SNAP", "HAT" } } };
+        auto f = near.find (slotCat); return f != near.end() && f->second.contains (got);
+    };
+    const auto byName = SampleIndex::nameOnlyCategory (it.file.getFileNameWithoutExtension());
+    if (byName.isNotEmpty()) return ok (byName);
+    auto s = P.getSample (p); if (s == nullptr) return false;
+    const auto F = SampleIndex::analyseBuffer (s->buf, s->sr);
+    const auto bySound = SampleIndex::classifySound (F, true, false);
+    if (slotCat == "SNARE" || slotCat == "CLAP / SNAP") return bySound != "HAT" && bySound != "OPEN HAT" && bySound != "CYMBAL" && bySound != "KICK" && bySound != "808" && bySound != "MELODICI" && F.high < 0.6f;
+    if (slotCat == "HAT" || slotCat == "OPEN HAT") return bySound != "SNARE" && bySound != "KICK" && bySound != "808" && bySound != "TOM" && bySound != "MELODICI";
+    if (slotCat == "KICK") return F.low > 0.25f;
+    return ok (bySound) || bySound == "PERC";
+}
+
 void randomKit (Processor& P, int mode)
 {
     P.progSrc = -1;
@@ -279,6 +303,7 @@ void randomKit (Processor& P, int mode)
                         if (pass < 2 && longOnly) { auto sp = P.getSample (p); if (! sp || ! reallyLong (*sp, minLen)) continue; }   // one shot con tanta coda: non e' un suono lungo
                         if (drumPad && (lenOf() > maxDur (c) + 0.5 || [&] { auto sp = P.getSample (p); return sp && reallyLong (*sp, 1.5f); }()))
                             continue;   // sui pad di batteria solo colpi: un file messo nella categoria sbagliata (loop, frase) si scarta
+                        if (drumPad && it.scanned && ! fitsDrumSlot (P, p, c, it)) continue;   // riconosciuto male (un hat finito tra i rullanti): si scarta
                         used.add (key); done = true; cat = c;
                     }
                 }

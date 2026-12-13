@@ -445,7 +445,7 @@ int main (int argc, char** argv)
             float dur = 0; const auto got = SampleIndex::classify (f, fm, dur); const auto want = categoryOf (pd.d);
             const bool good = got == want || (want == "OPEN HAT" && got == "HAT") || (want == "HAT" && got == "OPEN HAT") || (want == "TEXTURE" && got == "FX");
             ++tot; if (good) ++ok; per[want].second++; if (good) per[want].first++;
-            if (! good)
+            if (! good || (std::getenv ("JSCANALL") && (want == "HAT" || want == "SNARE" || want == "PERC" || want == "OPEN HAT" || want == "CLAP / SNAP")))
             {
                 std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (f)); const auto F = SampleIndex::analyse (*rd);
                 std::printf ("  %-18s %-10s->%-10s d%.2f a%.3f t30 %.2f L%.2f M%.2f H%.2f z%.0f ton%.2f f0 %.0f mic%d on%d\n", pd.d.name.toRawUTF8(), want.toRawUTF8(), got.toRawUTF8(), dur,
@@ -573,6 +573,7 @@ int main (int argc, char** argv)
         };
         int trap = 0; for (int i = 0; i < (int) genStyles().size(); ++i) if (genStyles()[(size_t) i].name == "Trap Spaziosa") trap = i;
         for (int L : { 8, 2 }) { p.patternBars = L; generate (p, trap, 7, -1); ascii ("Trap Spaziosa"); }
+        p.genHalf = true; p.patternBars = 4; generate (p, 0, 9, -1); ascii ("Boom Bap HALF TIME"); p.genHalf = false;
         p.patternBars = 8; generate (p, 0, 9, -1); ascii ("Boom Bap 8");
         for (float a : { 0.05f, 0.5f, 1.0f }) { const auto m = vary (p, a, 0, 3); std::printf ("%s\n", m.toRawUTF8()); ascii ("varia fine frase"); }
         { const auto m = vary (p, 0.7f, 1, 4); std::printf ("%s\n", m.toRawUTF8()); ascii ("varia seconda meta"); }
@@ -582,6 +583,16 @@ int main (int argc, char** argv)
         sd->name = "Soul loop"; p.setSample (15, sd); p.padCat[15] = "LOOP";
         for (int i = 0; i < (int) genStyles().size(); ++i) if (genStyles()[(size_t) i].cat == GC_MPC)
         { p.loadFactoryKit (3); p.setSample (15, sd); p.padCat[15] = "LOOP"; p.patternBars = 4; const auto m = generate (p, i, 11, 15); std::printf ("\n%s\n", m.toRawUTF8()); ascii (genStyles()[(size_t) i].name.toRawUTF8()); }
+        // pad 9-16: loop lungo + nota singola con pad liberi
+        for (int s = 0; s < 3; ++s)
+        {
+            p.loadFactoryKit (3); for (int q = 9; q < 16; ++q) p.setSample (q, nullptr);
+            if (s < 2) { p.setSample (9, sd); p.padCat[9] = "LOOP"; }
+            auto nt = std::make_shared<SampleData>(); nt->sr = 48000; nt->buf.setSize (1, 24000); for (int i = 0; i < 24000; ++i) nt->buf.setSample (0, i, 0.3f * (float) std::sin (i * 2 * 3.14159 * 261.6 / 48000) * (float) std::exp (-i / 9000.0));
+            nt->name = "Pluck"; p.setSample (10, nt); p.padCat[10] = "MELODICI"; p.pad[10].v[SKEY] = 24;
+            p.patternBars = 4; const auto m = generate (p, s == 0 ? 0 : s == 1 ? 7 : 20, (juce::uint32) std::atoi (std::getenv ("JSEED") ? std::getenv ("JSEED") : "30") + s, -1); std::printf ("\n%s\n", m.toRawUTF8()); ascii ("strato melodico");
+            for (int q = 10; q < 16; ++q) if (p.getSample (q)) std::printf ("pad %d tune %.0f\n", q + 1, p.pad[q].get (TUNE));
+        }
         // cronologia
         p.patHist.clear(); p.patIdx = -1; p.patternBars = 4; generate (p, 0, 1, -1); p.patRemember ("a"); generate (p, 0, 2, -1); p.patRemember ("b");
         const auto n1 = p.events.size(); p.patStep (-1); const auto n0 = p.events.size(); p.patStep (1);

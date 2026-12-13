@@ -56,10 +56,10 @@ void Editor::resized()
     const float s = scaler.update();
     for (int i = 0; i < 12; ++i) keyR[i] = { 44.0f + i * 47, 114, 43, 24 };
     for (int i = 0; i < kScales; ++i) scaleR[i] = { 44.0f + i * 94, 146, 90, 24 };
-    genreR = { 44, 186, 106, 24 }; moodR = { 156, 186, 106, 24 };
-    for (int i = 0; i < 4; ++i) barsR[i] = { 276.0f + i * 36, 186, 33, 24 };
-    for (int i = 0; i < 3; ++i) perBarR[i] = { 428.0f + i * 38, 186, 34, 24 };
-    remR = { 560, 186, 28, 24 }; addR = { 592, 186, 28, 24 };
+    genreR = { 44, 186, 98, 24 }; moodR = { 146, 186, 98, 24 };
+    for (int i = 0; i < 4; ++i) barsR[i] = { 300.0f + i * 34, 186, 31, 24 };
+    for (int i = 0; i < 3; ++i) perBarR[i] = { 442.0f + i * 36, 186, 33, 24 };
+    remR = { 558, 186, 28, 24 }; addR = { 590, 186, 28, 24 }; halfR = { 248, 186, 46, 24 };
     for (int i = 0; i < 8; ++i) slotR[i] = { 44.0f + i * 73, 228, 68, 66 };
     neckR = { 690, 128, 450, 96 };
     for (int i = 0; i < 3; ++i) octR[i] = { 830.0f + i * 104, 266, 100, 24 };
@@ -94,8 +94,8 @@ void Editor::paintStatic (juce::Graphics& g)
     panel (g, { 644, 88, 512, 214 }, C::red, U ("MANICO"), U ("LA LINEA SUL BASSO A 4 CORDE"));
     panel (g, { 24, 318, 1132, 334 }, C::violet, U ("LINEA"), U ("PIANO ROLL MODIFICABILE: CLIC SUGLI ACCORDI IN ALTO PER CAMBIARLI, G = GLIDE SULLE NOTE SCELTE"));
     panel (g, { 24, 668, 1132, 250 }, C::phos, U (""), U ("IL SUONO E' SOLO PER ASCOLTARE: IL MIDI ESCE UGUALE"));
-    grp (g, 276, 172, 84, U ("BATTUTE")); grp (g, 428, 172, 110, U ("ACC. PER BATT.")); grp (g, 560, 172, 60, U ("ACCORDI")); grp (g, 156, 172, 106, U ("MOOD"));
-    grp (g, 44, 172, 106, U ("GENERE")); grp (g, 44, 213, 580, U ("GIRO (CLIC PER CAMBIARE L'ACCORDO E IL SUO COLORE)"));
+    grp (g, 300, 172, 84, U ("BATTUTE")); grp (g, 442, 172, 108, U ("ACC. PER BATT.")); grp (g, 558, 172, 60, U ("ACCORDI")); grp (g, 146, 172, 98, U ("MOOD")); grp (g, 248, 172, 46, U ("TEMPO"));
+    grp (g, 44, 172, 98, U ("GENERE")); grp (g, 44, 213, 580, U ("GIRO (CLIC PER CAMBIARE L'ACCORDO E IL SUO COLORE)"));
     grp (g, 830, 252, 308, U ("OTTAVA"));
     grp (g, 44, 682, 474, U ("SUONATA")); grp (g, 540, 682, 232, U ("NOTE")); grp (g, 796, 682, 232, U ("ARMONIA"));
     grp (g, 44, 798, 312, U ("SUONO")); grp (g, 1050, 798, 74, U ("USCITA"));
@@ -211,6 +211,7 @@ void Editor::paint (juce::Graphics& g)
     for (int i = 0; i < kScales; ++i) chipBtn (g, scaleR[i], scaleName (i), S.scale == i, C::amber, 10.0f, hoverId == 120 + i);
     chipBtn (g, genreR, juce::String (genreName (S.genre)) + U (" \xe2\x96\xbe"), true, C::yellow, 9.5f, hoverId == 130);
     chipBtn (g, moodR, juce::String (moodName (S.mood)) + U (" \xe2\x96\xbe"), true, C::yellow, 9.5f, hoverId == 132);
+    chipBtn (g, halfR, "HALF", proc.v ("half") > 0.5f, C::yellow, 9.5f, hoverId == 170);   // half time: le figure a meta' tempo, gli accordi come prima
     for (int i = 0; i < 4; ++i) chipBtn (g, barsR[i], juce::String (barsOf (i + 1)), proc.vi ("bars") == i + 1, C::amber, 10.5f, hoverId == 140 + i);
     { static const char* pb[3] = { "1", "2", "1/2" }; for (int i = 0; i < 3; ++i) chipBtn (g, perBarR[i], pb[i], proc.vi ("perBar") == i, C::amber, 10.5f, hoverId == 150 + i); }
     const auto pr = proc.prog();
@@ -423,6 +424,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
     auto tog = [this] (const char* id) { proc.setV (id, proc.v (id) > 0.5f ? 0.0f : 1.0f); repaint(); };
     for (int i = 0; i < 12; ++i) if (keyR[i].contains (p)) { proc.setV ("key", (float) i); proc.curPreset = -1; repaint(); return; }
     for (int i = 0; i < kScales; ++i) if (scaleR[i].contains (p)) { proc.setV ("scale", (float) i); proc.curPreset = -1; repaint(); return; }
+    if (halfR.contains (p)) { proc.undo.beginNewTransaction(); proc.setV ("half", proc.v ("half") > 0.5f ? 0.0f : 1.0f); repaint(); return; }
     if (genreR.contains (p)) { genreMenu(); return; }
     if (moodR.contains (p)) { moodMenu(); return; }
     for (int i = 0; i < 4; ++i) if (barsR[i].contains (p)) { proc.setV ("bars", (float) (i + 1)); repaint(); return; }
@@ -573,7 +575,7 @@ void Editor::mouseMove (const juce::MouseEvent& e)
     auto chk = [&] (const juce::Rectangle<float>& r, int id) { if (r.contains (p)) h = id; };
     for (int i = 0; i < 12; ++i) chk (keyR[i], 100 + i);
     for (int i = 0; i < kScales; ++i) chk (scaleR[i], 120 + i);
-    chk (genreR, 130); chk (moodR, 132); for (int i = 0; i < 4; ++i) chk (barsR[i], 140 + i); chk (rndR, 237); for (int i = 0; i < 3; ++i) chk (perBarR[i], 150 + i); chk (remR, 160); chk (addR, 161);
+    chk (genreR, 130); chk (halfR, 170); chk (moodR, 132); for (int i = 0; i < 4; ++i) chk (barsR[i], 140 + i); chk (rndR, 237); for (int i = 0; i < 3; ++i) chk (perBarR[i], 150 + i); chk (remR, 160); chk (addR, 161);
     for (int i = 0; i < 3; ++i) chk (octR[i], 170 + i);
     for (int i = 0; i < kBModes; ++i) chk (modeR[i], 200 + i);
     chk (styleR, 280); chk (figR, 281); chk (figDiceR, 282); chk (ritR, 283); chk (ritDiceR, 284); chk (gridBtnR, 285); chk (rotR, 286); chk (writeR, 287);

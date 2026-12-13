@@ -48,6 +48,7 @@ int main (int argc, char** argv)
             BSettings S; S.key = k; S.scale = sc; S.mode = md; S.fig = f; S.rit = r; S.seed = (juce::uint32) (k * 131 + f * 7 + r + md); S.prog = progressions ((k + r) % kGenres)[0];
             S.approach = 0.7f; S.ghost = 0.5f; S.glide = 0.6f; S.bars = (k % 2) ? 8 : 4; S.density = (float) ((f + r) % 11) / 10.0f; S.borrow = sc == 0 && k % 3 == 0 ? 0.7f : 0.0f; S.octave = (k % 3) - 1;
             S.perBar = k % 4 == 0 ? 2 : k % 4 == 1 ? 0 : 1; if (auto* vv = std::getenv ("JVARY")) S.vary = (float) std::atof (vv); S.space = (r % 4) * 0.3f; S.mood = (k + f) % kMoods; S.figSeq = "R ~8 3 ^ L 7"; S.rot = f % 3;
+            S.half = (k + f) % 3 == 0; S.genre = (k + f + r) % kGenres; S.human = 0.6f;
             auto P = generateBass (S); const auto ss = scaleSet (k, sc);
             for (size_t i = 0; i < P.ev.size(); ++i)
             {

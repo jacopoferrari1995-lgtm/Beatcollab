@@ -64,6 +64,7 @@ static int genTest()
             S.borrow = (key % 3 == 0) ? 0.8f : 0.0f; S.bars = (g % 2) ? 4 : 2; S.perBar = (key % 4 == 0) ? 2 : (key % 4 == 1) ? 0 : 1; S.mood = (key + g + pat) % kMoods; S.space = (pat % 4) * 0.3f; S.bars = (key % 2) ? 8 : S.bars;
             S.lyBase = (pat + key) % 3 == 0 ? -1 : (key % 2 ? 100 + pat % 11 : pat % 7); S.lyArp = (g + pat) % 4 == 0 ? -1 : (pat + g) % 12; S.lyLead = key % 5 == 0 ? -1 : pat % 6;
             S.arpFig = (key + pat + g) % kFigs; S.arpRit = (pat + sc + key) % kRits; S.grid = { (juce::uint16) (0x1111 * (key % 3)), 0x0f0f, (juce::uint16) (0x4444 >> (pat % 3)), 0, 0x2222 };
+            S.half = (pat + key) % 4 == 0;
             auto P = generateAny (S); auto sset = scaleSet (key, sc); auto tun = tuning (S.tuning);
             for (size_t i = 0; i < P.voic.size(); ++i)
             {

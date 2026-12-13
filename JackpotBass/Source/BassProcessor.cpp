@@ -8,7 +8,7 @@ juce::File presetFolder()
     auto d = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot").getChildFile ("Bass Preset");
     d.createDirectory(); return d;
 }
-static const char* kGenIds[] = { "key", "scale", "genre", "mood", "mode", "fig", "rit", "rot", "bars", "perBar", "color", "octave", "density", "dyn", "human", "swing", "rest", "len", "glide", "approach", "ghost", "borrow", "vary" };
+static const char* kGenIds[] = { "key", "scale", "genre", "mood", "mode", "fig", "rit", "rot", "bars", "perBar", "color", "octave", "density", "dyn", "human", "swing", "rest", "len", "glide", "approach", "ghost", "borrow", "vary", "half" };
 
 // preset: gruppo | nome. Lo stile imposta figura, ritmo, glide e lunghezza; il resto lo dice il preset
 const std::vector<BPreset>& presets()
@@ -64,6 +64,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
     fl ("density", "Densita'", 0.5f); fl ("dyn", "Dinamica", 0.6f); fl ("human", "Umano", 0.3f); fl ("swing", "Swing", 0.0f); fl ("rest", "Pause", 0.2f);
     fl ("len", "Lunghezza", 0.95f); fl ("glide", "Glide", 0.2f); fl ("approach", "Passaggi", 0.3f); fl ("ghost", "Ghost", 0.2f); fl ("borrow", "Interscambio", 0.0f); fl ("vary", "Variazione", 0.45f);
     fl ("tone", "Tono", 0.5f); fl ("drive", "Drive", 0.3f); fl ("decay", "Decay", 0.6f); fl ("punch", "Punch", 0.5f); fl ("vol", "Volume", 0.0f, -36.0f, 6.0f);
+    bo ("half", "Half time", false);
     bo ("listen", "Suono acceso", true); bo ("live", "Giro in play", true); bo ("midiOut", "MIDI out", true); bo ("play", "Prova", false);
     return { p.begin(), p.end() };
 }
@@ -113,11 +114,19 @@ void Processor::generaGiro()
     static const std::vector<int> G[kGenres][kBModes] = {
         { { 0, 1, 5 }, { 0 }, { 5, 2 } }, { { 2, 5 }, { 0 }, { 5, 2 } }, { { 4, 0 }, { 0, 2 }, { 2 } }, { { 4, 0 }, { 3, 4 }, { 2, 3 } },
         { { 0, 3 }, { 0, 2 }, { 0, 4 } }, { { 6 }, { 6 }, { 6 } }, { { 7 }, { 7 }, { 3 } }, { { 0 }, { 4, 3 }, { 2 } }, { { 4 }, { 3, 4 }, { 2 } },
-        { { 3 }, { 1, 0 }, { 0 } }, { { 3 }, { 5 }, { 4, 1 } }, { { 0 }, { 2 }, { 0 } }, { { 6 }, { 6, 2 }, { 4 } } };
+        { { 3 }, { 1, 0 }, { 0 } }, { { 3 }, { 5 }, { 4, 1 } }, { { 0 }, { 2 }, { 0 } }, { { 6 }, { 6, 2 }, { 4 } },
+        /* HOUSE */ { { 3 }, { 0, 5 }, { 3, 4, 6 } }, /* NEO SOUL */ { { 4, 0 }, { 3, 4 }, { 2 } }, /* PLUGG */ { { 0, 4 }, { 3 }, { 5, 2 } },
+        /* AMAPIANO */ { { 5, 0 }, { 7, 3 }, { 2, 6 } }, /* PHONK */ { { 1, 3 }, { 0 }, { 5, 1 } }, /* UK GARAGE */ { { 3, 2 }, { 5, 3 }, { 3, 2 } },
+        /* GOSPEL */ { { 4 }, { 3, 4 }, { 2 } }, /* CINEMATICO */ { { 0, 4 }, { 2 }, { 2, 0 } } };
     juce::Random R ((juce::int64) s);
     const auto& L = G[juce::jlimit (0, kGenres - 1, vi ("genre"))][juce::jlimit (0, kBModes - 1, vi ("mode"))];
     applyStyle (L[(size_t) R.nextInt ((int) L.size())]);
     if (R.nextFloat() < 0.35f) { setV ("fig", (float) R.nextInt (kBLibera)); setV ("rit", (float) R.nextInt (kBRits)); }
+    // ritmi tipici dei generi nuovi (basso in levare della house, log drum dell'amapiano, 2-step del garage)
+    { const int g = vi ("genre");
+      if (g == HOUSE && R.nextFloat() < 0.6f) setV ("rit", (float) kBRitHouse);
+      if (g == AMAPIANO && R.nextFloat() < 0.6f) setV ("rit", (float) kBRitLog);
+      if (g == GARAGE && R.nextFloat() < 0.6f) setV ("rit", (float) kBRit2Step); }
 }
 void Processor::aCaso()
 {
@@ -125,7 +134,7 @@ void Processor::aCaso()
     auto rr = [&R] (float a, float b) { return a + (b - a) * R.nextFloat(); };
     const int g = R.nextInt (kGenres); setV ("genre", (float) g); setV ("mood", (float) R.nextInt (kMoods));
     setV ("density", rr (0.3f, 0.75f)); setV ("dyn", rr (0.4f, 0.8f)); setV ("human", rr (0.2f, 0.5f));
-    const bool swingy = g == RNB || g == LOFI || g == BOOMBAP || g == AFRO || g == FUNK;
+    const bool swingy = g == RNB || g == LOFI || g == BOOMBAP || g == AFRO || g == FUNK || g == NEOSOUL || g == GOSPEL || g == GARAGE || g == AMAPIANO;
     setV ("swing", swingy ? rr (0.1f, 0.35f) : 0.0f); setV ("rest", rr (0.05f, 0.4f)); setV ("approach", rr (0.1f, 0.6f)); setV ("vary", rr (0.25f, 0.6f));
     setV ("borrow", R.nextFloat() < 0.2f ? rr (0.2f, 0.5f) : 0.0f); setV ("color", 0); setV ("rot", (float) R.nextInt (3));
     generaGiro();
@@ -144,7 +153,7 @@ BSettings Processor::settings() const
     S.color = (float) (vi ("color") - 1); S.octave = vi ("octave");
     S.density = v ("density"); S.dyn = v ("dyn"); S.human = v ("human"); S.swing = v ("swing"); S.space = v ("rest"); S.len = v ("len");
     S.glide = v ("glide"); S.approach = v ("approach"); S.ghost = v ("ghost"); S.borrow = v ("borrow"); S.vary = v ("vary");
-    S.prog = prog(); S.seed = seed();
+    S.prog = prog(); S.seed = seed(); S.half = v ("half") > 0.5f;
     return S;
 }
 juce::String Processor::settingsKey() const
@@ -152,7 +161,7 @@ juce::String Processor::settingsKey() const
     const auto S = settings(); juce::String k; auto f = [] (float x) { return juce::String (juce::roundToInt (x * 1000.0f)); };
     k << S.key << "|" << S.scale << "|" << S.genre << "|" << S.mood << "|" << S.mode << "|" << S.fig << "|" << S.rit << "|" << S.rot << "|" << S.figSeq << "|" << apvts.state.getProperty ("grid").toString()
       << "|" << S.bars << "|" << S.perBar << "|" << f (S.color) << "|" << S.octave << "|" << f (S.density) << "|" << f (S.dyn) << "|" << f (S.human) << "|" << f (S.swing) << "|" << f (S.space) << "|" << f (S.len)
-      << "|" << f (S.glide) << "|" << f (S.approach) << "|" << f (S.ghost) << "|" << f (S.borrow) << "|" << f (S.vary) << "|" << (int) S.seed << "|" << apvts.state.getProperty ("prog").toString();
+      << "|" << f (S.glide) << "|" << f (S.approach) << "|" << f (S.ghost) << "|" << f (S.borrow) << "|" << f (S.vary) << "|" << (int) S.seed << "|" << apvts.state.getProperty ("prog").toString() << "|" << (int) S.half;
     return k;
 }
 static juce::String serialize (const Part& P)

@@ -29,14 +29,16 @@ constexpr int kBLibera = kBFigs - 2, kBGrid = kBFigs - 1;
 
 // ritmo: X accento, x nota, o ghost (nota stoppata), - niente. 16 passi o 12 (terzine)
 struct BRit { const char* name; const char* steps; };
-constexpr int kBRits = 14;
+constexpr int kBRits = 17;
+constexpr int kBRitHouse = 14, kBRitLog = 15, kBRit2Step = 16;
 inline const BRit& britOf (int i)
 {
     static const BRit R[kBRits] = {
         { "TRAP 808", "X------x--X-----" }, { "TRAP ROLL", "X------x--X-x-xx" }, { "DRILL", "X--x---x--X-x---" }, { "SEMIBREVE", "X---------------" },
         { "MINIME", "X-------X-------" }, { "SEMIMINIME", "X---x---X---x---" }, { "OTTAVI", "X-x-x-x-X-x-x-x-" }, { "SEDICESIMI", "Xxxxxxxxxxxxxxxx" },
         { "TRESILLO 3+3+2", "X--x--x-X--x--x-" }, { "DEMBOW", "X---X--xX---X--x" }, { "FUNK", "X-oxo-x-X-oxo-xo" }, { "AFRO", "X--x--x---x-X---" },
-        { "R&B", "X--x-x--X-----x-" }, { "TERZINE", "X--x-xX--x-x" } };
+        { "R&B", "X--x-x--X-----x-" }, { "TERZINE", "X--x-xX--x-x" },
+        { "HOUSE IN LEVARE", "--X---X---X---X-" }, { "LOG DRUM", "X--x---x--x-x---" }, { "2-STEP", "X-----x---X--x--" } };
     return R[juce::jlimit (0, kBRits - 1, i)];
 }
 // stili pronti per ogni modo: (figura, ritmo, nome)
@@ -70,6 +72,7 @@ struct BSettings
     float density = 0.5f, dyn = 0.6f, human = 0.3f, swing = 0.0f, space = 0.2f, len = 0.9f;
     float glide = 0.3f, approach = 0.3f, ghost = 0.3f, borrow = 0.0f, vary = 0.45f;
     std::vector<int> prog; juce::uint32 seed = 1; double bpm = 120;
+    bool half = false;   // HALF TIME: la linea a meta' tempo, gli accordi cambiano come prima
 };
 // registro della fondamentale per ogni modo (piu' l'ottava scelta)
 inline int regLo (const BSettings& S) { static const int lo[kBModes] = { 24, 28, 36 }; return juce::jmax (21, lo[juce::jlimit (0, kBModes - 1, S.mode)] + 12 * juce::jlimit (-1, 1, S.octave)); }
@@ -263,8 +266,17 @@ struct BGen
     }
 };
 
-inline Part generateBass (const BSettings& S)
+inline Part generateBass (const BSettings& S, bool feel = true)
 {
+    if (S.half)
+    {
+        BSettings S2 = S; S2.half = false; S2.bars = juce::jmax (1, S.bars / 2); S2.bpm = S.bpm * 0.5;
+        S2.perBar = S.perBar == 1 ? 2 : S.perBar == 0 ? 1 : 2;
+        Part P = generateBass (S2, false);
+        stretchPart (P, 2.0, juce::jlimit (1, 16, S.bars));
+        if (feel) humanFeel (P, S.genre, S.human, S.bpm, S.seed, true);
+        return P;
+    }
     Part P; P.bars = juce::jlimit (1, 16, S.bars);
     BGen G (S, P);
     G.slotLen = juce::jmin (P.len(), S.perBar >= 2 ? 2.0 : S.perBar == 0 ? 8.0 : 4.0); G.nSlots = juce::jmax (1, (int) std::round (P.len() / G.slotLen));
@@ -289,6 +301,7 @@ inline Part generateBass (const BSettings& S)
     G.line();
     varyPart (P, S.vary, S.seed, G.inScale, true, regLo (S), regLo (S) + 24, {}, juce::jlimit (0.0f, 0.8f, (0.15f + S.space * 0.6f) * (S.vary > 0.01f ? 1.0f : 0.0f)));
     G.finish();
+    if (feel) humanFeel (P, S.genre, S.human, S.bpm, S.seed, true);
     return P;
 }
 }

@@ -8,7 +8,7 @@ juce::File presetFolder()
     auto d = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot").getChildFile ("Guitar Preset");
     d.createDirectory(); return d;
 }
-static const char* kGenIds[] = { "key", "scale", "genre", "mode", "pat", "vstyle", "tuning", "bars", "perBar", "color", "pos", "density", "dyn", "strum", "human", "swing", "ring", "emb", "tech", "borrow", "mood", "rest", "lyBase", "lyArp", "lyLead", "arpFig", "arpRit", "arpRot", "vary", "octave" };
+static const char* kGenIds[] = { "key", "scale", "genre", "mode", "pat", "vstyle", "tuning", "bars", "perBar", "color", "pos", "density", "dyn", "strum", "human", "swing", "ring", "emb", "tech", "borrow", "mood", "rest", "lyBase", "lyArp", "lyLead", "arpFig", "arpRit", "arpRot", "vary", "octave", "half" };
 
 // preset: gruppo | nome. Ogni preset e' una parte completa (giro, modo, suonata, suono); il giro parte dal grado indicato
 const std::vector<GPreset>& presets()
@@ -119,6 +119,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
     { StringArray mo; for (int i = 0; i < kMoods; ++i) mo.add (moodName (i)); ch ("mood", "Mood", mo, 0); }
     fl ("rest", "Pause", 0.3f);
     ch ("color", "Colore", { "AUTO", "TRIADI", "SETTIME", "NONE", "SUS / ADD9" }, 0);
+    bo ("half", "Half time", false);
     p.push_back (std::make_unique<AudioParameterInt> (ParameterID { "pos", 1 }, "Posizione", 0, 12, 2));
     fl ("density", "Densita'", 0.5f); fl ("dyn", "Dinamica", 0.6f); fl ("strum", "Pennata", 0.35f); fl ("human", "Umano", 0.4f); fl ("swing", "Swing", 0.0f);
     fl ("ring", "Risuona", 0.7f); fl ("emb", "Abbellimenti", 0.3f); fl ("tech", "Tecnica", 0.5f); fl ("borrow", "Interscambio", 0.0f); fl ("vary", "Variazione", 0.45f);
@@ -179,7 +180,15 @@ void Processor::generaGiro()
         { { 1, 0 }, { 5, 0 }, { 0, 3 }, { 4, 0 } },                    // ROCK
         { { 2 }, { 4 }, { 11, 7 }, { 3, 4 } },                         // FUNK
         { { 0, 4 }, { 8, 0 }, { 2, 3 }, { 0 } },                       // FOLK
-        { { 6, 0 }, { 3, 7 }, { 8, 9 }, { 5, 0 } } };                  // LATIN
+        { { 6, 0 }, { 3, 7 }, { 8, 9 }, { 5, 0 } },                    // LATIN
+        { { 2, 5, 1 }, { 10, 4 }, { 10, 0, 9 }, { 0, 3 } },            // HOUSE: stab in levare, pedale
+        { { 3, 2, 4 }, { 10, 4 }, { 6, 11 }, { 3, 4 } },               // NEO SOUL
+        { { 0, 4, 6 }, { 9, 1 }, { 0, 9, 1, 10 }, { 0, 1 } },          // PLUGG: campanelle che salgono e cascate
+        { { 2, 6 }, { 6, 10 }, { 11, 7, 10 }, { 0, 3 } },              // AMAPIANO
+        { { 6, 1 }, { 5, 9 }, { 5, 1, 10 }, { 1, 2 } },                // PHONK
+        { { 2, 5 }, { 10, 4 }, { 6, 11 }, { 3, 0 } },                  // UK GARAGE
+        { { 3, 4, 1 }, { 1, 10 }, { 3, 6 }, { 3, 4 } },                // GOSPEL
+        { { 0, 4 }, { 1, 7 }, { 9, 0, 4, 10 }, { 0 } } };              // CINEMATICO
     const auto& G = gp[juce::jlimit (0, kGenres - 1, g)];
     auto pick = [&R] (const std::vector<int>& v) { return v[(size_t) R.nextInt ((int) v.size())]; };
     if (mode == ACCORDI) setV ("pat", (float) pick (G.acc));
@@ -208,7 +217,7 @@ void Processor::aCaso()
     static const int modes[] = { ARPEGGIO, ARPEGGIO, ARPEGGIO, COMPOSIZIONE, COMPOSIZIONE, ACCORDI, RITMICA, RITMICA, LEAD, LEAD };
     setV ("mode", (float) modes[R.nextInt (10)]); setV ("vstyle", (float) R.nextInt (kVStyles)); setV ("pos", (float) R.nextInt (8));
     setV ("density", rr (0.3f, 0.75f)); setV ("dyn", rr (0.4f, 0.8f)); setV ("human", rr (0.25f, 0.55f)); setV ("strum", rr (0.2f, 0.6f));
-    const bool swingy = g == RNB || g == LOFI || g == BOOMBAP || g == AFRO || g == FUNK;
+    const bool swingy = g == RNB || g == LOFI || g == BOOMBAP || g == AFRO || g == FUNK || g == NEOSOUL || g == GOSPEL || g == GARAGE || g == AMAPIANO;
     setV ("swing", swingy ? rr (0.1f, 0.35f) : (R.nextFloat() < 0.15f ? rr (0.05f, 0.2f) : 0.0f));
     setV ("rest", rr (0.1f, 0.45f)); setV ("ring", rr (0.5f, 0.9f)); setV ("emb", rr (0.1f, 0.5f)); setV ("tech", rr (0.3f, 0.7f)); setV ("vary", rr (0.25f, 0.6f));
     setV ("color", (float) (R.nextFloat() < 0.5f ? 0 : 1 + R.nextInt (4))); setV ("borrow", R.nextFloat() < 0.25f ? rr (0.2f, 0.6f) : 0.0f);
@@ -237,7 +246,7 @@ Settings Processor::settings() const
     S.figSeq = apvts.state.getProperty ("figSeq", "1 3 4 2").toString();
     S.color = (float) (vi ("color") - 1); S.pos = vi ("pos");
     S.density = v ("density"); S.dyn = v ("dyn"); S.strum = v ("strum"); S.human = v ("human"); S.swing = v ("swing");
-    S.ring = v ("ring"); S.emb = v ("emb"); S.tech = v ("tech"); S.borrow = v ("borrow"); S.vary = v ("vary"); S.octave = vi ("octave");
+    S.ring = v ("ring"); S.emb = v ("emb"); S.tech = v ("tech"); S.borrow = v ("borrow"); S.vary = v ("vary"); S.octave = vi ("octave"); S.half = v ("half") > 0.5f;
     S.prog = prog(); S.seed = seed(); S.bpm = genBpm;
     return S;
 }
@@ -248,7 +257,7 @@ juce::String Processor::settingsKey() const
     k << S.key << "|" << S.scale << "|" << S.genre << "|" << S.mode << "|" << S.pattern << "|" << S.vstyle << "|" << S.tuning << "|" << S.bars << "|" << S.perBar << "|" << f (S.color) << "|" << S.pos
       << "|" << f (S.density) << "|" << f (S.dyn) << "|" << f (S.strum) << "|" << f (S.human) << "|" << f (S.swing) << "|" << f (S.ring) << "|" << f (S.emb) << "|" << f (S.tech) << "|" << f (S.borrow) << "|" << f (S.vary) << "|" << S.octave << "|" << S.mood << "|" << f (S.space)
       << "|" << S.lyBase << "|" << S.lyArp << "|" << S.lyLead << "|" << (int) S.seed << "|" << (int) S.seedB << "|" << (int) S.seedA << "|" << (int) S.seedL << "|" << apvts.state.getProperty ("prog").toString()
-      << "|" << S.arpFig << "|" << S.arpRit << "|" << apvts.state.getProperty ("grid").toString() << "|" << S.arpRot << "|" << S.figSeq;
+      << "|" << S.arpFig << "|" << S.arpRit << "|" << apvts.state.getProperty ("grid").toString() << "|" << S.arpRot << "|" << S.figSeq << "|" << (int) S.half;
     return k;
 }
 static juce::String serialize (const Part& P)

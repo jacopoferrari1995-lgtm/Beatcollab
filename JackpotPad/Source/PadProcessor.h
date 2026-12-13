@@ -189,6 +189,7 @@ public:
     // VARIA: quantita (0..1) e dove (0 fine frase 4a/8a, 1 seconda meta, 2 ovunque). Ogni VARIA riparte dal pattern di base,
     // cosi' la manopola dosa davvero e non si accumulano variazioni su variazioni
     std::atomic<float> varAmt { 0.35f }; std::atomic<int> varWhere { 0 };
+    std::atomic<bool> genHalf { false };   // HALF TIME: GENERA fa il giro a meta' tempo (cassa, rullante e il resto il doppio piu' lenti, hat come prima)
     std::vector<PatEv> varBase, varOut; int varBaseBars = 0;
     // cronologia dei pattern (GENERA, VARIA, RANDOM, preset, lunghezza): si torna indietro con < e >
     struct PatHist { std::vector<PatEv> ev; int bars = 2; int style = 0; juce::String info; };

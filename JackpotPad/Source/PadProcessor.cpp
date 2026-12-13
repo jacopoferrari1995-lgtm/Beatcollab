@@ -1519,7 +1519,10 @@ static std::vector<const KitPad*> arrangeKit (const std::vector<KitPad>& src)
     // seconda meta: prima 808 e melodici, poi tutto il resto nell'ordine del kit
     int w = 8;
     for (auto c : { "808", "MELODICI" }) while (w < kPads) { auto* k = take (is ({ c })); if (! k) break; out[(size_t) w++] = k; }
-    for (int p = 0; p < 8; ++p) if (! out[(size_t) p]) out[(size_t) p] = take ([] (const KitPad&) { return true; });
+    // buchi nei pad 1-8: solo con colpi compatibili (mai un hat o un melodico al posto del rullante); se non c'e' niente resta vuoto
+    if (! out[1]) out[1] = take (is ({ "CLAP / SNAP" }));
+    if (! out[0]) out[0] = take (is ({ "808" }));
+    for (int p = 4; p < 8; ++p) if (! out[(size_t) p]) out[(size_t) p] = take (is ({ "PERC", "TOM", "CLAP / SNAP", "CYMBAL", "HAT", "OPEN HAT" }));
     while (w < kPads) { auto* k = take ([] (const KitPad&) { return true; }); if (! k) break; out[(size_t) w++] = k; }
     return out;
 }
@@ -1613,7 +1616,7 @@ void Processor::getStateInformation (juce::MemoryBlock& dest)
     x.createNewChildElement ("PATTERN")->addTextElement (ev);
     x.setAttribute ("pattern", patternIndex); x.setAttribute ("genStyle", genStyle); x.setAttribute ("bars", patternBars.load()); x.setAttribute ("loopOn", loopOn.load() ? 1 : 0); x.setAttribute ("qFx", qFx.load() ? 1 : 0); x.setAttribute ("ctrlOn", ctrlOn.load() ? 1 : 0);
     { juce::String m; for (int k = 0; k < kFx; ++k) m << ccMap[k].load() << (k < kFx - 1 ? "," : ""); x.setAttribute ("ccMap", m); }
-    x.setAttribute ("uiTheme", uiTheme.load()); x.setAttribute ("seqMute", seqMute.load()); x.setAttribute ("varAmt", (double) varAmt.load()); x.setAttribute ("varWhere", varWhere.load());
+    x.setAttribute ("uiTheme", uiTheme.load()); x.setAttribute ("seqMute", seqMute.load()); x.setAttribute ("varAmt", (double) varAmt.load()); x.setAttribute ("varWhere", varWhere.load()); x.setAttribute ("genHalf", genHalf.load() ? 1 : 0);
     { juce::StringArray ch; for (int p = 0; p < kPads; ++p) { juce::String c; for (int k = 0; k < chordN[p].load(); ++k) c << (k ? " " : "") << chordIv[p][k].load(); ch.add (c); } x.setAttribute ("chords", ch.joinIntoString (",")); }
     copyXmlToBinary (x, dest);
 }
@@ -1622,7 +1625,7 @@ void Processor::setStateInformation (const void* data, int size)
     pendingRandom = false;
     auto x = getXmlFromBinary (data, size); if (x == nullptr || ! x->hasTagName ("JPAD")) return;
     uiTheme = x->getIntAttribute ("uiTheme", 3); seqMute = x->getIntAttribute ("seqMute", 0) & 3;
-    varAmt = (float) juce::jlimit (0.01, 1.0, x->getDoubleAttribute ("varAmt", 0.35)); varWhere = juce::jlimit (0, 2, x->getIntAttribute ("varWhere", 0));
+    varAmt = (float) juce::jlimit (0.01, 1.0, x->getDoubleAttribute ("varAmt", 0.35)); varWhere = juce::jlimit (0, 2, x->getIntAttribute ("varWhere", 0)); genHalf = x->getIntAttribute ("genHalf", 0) != 0;
     if (auto* ps = x->getChildByName (apvts.state.getType())) apvts.replaceState (juce::ValueTree::fromXml (*ps));
     if (auto* pads = x->getChildByName ("PADS")) padsFromXml (*pads);
     for (int p = 0; p < kPads; ++p) for (int k = 0; k < kAutoN; ++k) lastHost[p][k] = hpRaw[p][k]->load();   // i pad salvati vincono; il timer riallinea Ableton

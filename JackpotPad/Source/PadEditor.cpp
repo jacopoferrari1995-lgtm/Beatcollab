@@ -862,9 +862,19 @@ void Screen::pageSample (juce::Graphics& g, juce::Rectangle<float> c)
         }
         // l'onda si alza e si abbassa con il GAIN, come la clip gain di Ableton
         const float gl = juce::Decibels::decibelsToGain (pd.get (GAIN)), half = w.getHeight() * 0.47f;
+        // i fade sfumano la sagoma stessa dell'onda (come le clip di Ableton), con la stessa rampa che sente l'audio
+        const float lenAll = (float) (n / smp->sr * 1000.0) * (s1 - s0), fiMs = pd.get (FADEIN), foMs = pd.get (FADEOUT);
+        auto fadeAt = [&] (float fx)
+        {
+            if (fx < s0 || fx > s1 || lenAll <= 0) return 1.0f;
+            const float ms = (fx - s0) / juce::jmax (1e-6f, s1 - s0) * lenAll; float f = 1.0f;
+            if (fiMs > 0.5f && ms < fiMs) f *= ms / fiMs;
+            if (foMs > 0.5f && lenAll - ms < foMs) f *= (lenAll - ms) / foMs;
+            return juce::jlimit (0.0f, 1.0f, f);
+        };
         for (int x = 0; x < Wd; ++x)
         {
-            const float fx = (float) x / Wd, v = wfPk[(size_t) x] * gl, h = juce::jmin (1.0f, v) * half;
+            const float fx = (float) x / Wd, v = wfPk[(size_t) x] * gl * fadeAt (fx), h = juce::jmin (1.0f, v) * half;
             g.setColour (fx >= s0 && fx <= s1 ? pc.withAlpha (0.85f) : Col::phos.withAlpha (0.15f));
             g.drawVerticalLine ((int) w.getX() + x, w.getCentreY() - h, w.getCentreY() + h + 1);
             if (v > 1.0f && fx >= s0 && fx <= s1) { g.setColour (Col::red); g.drawVerticalLine ((int) w.getX() + x, w.getCentreY() - half - 2, w.getCentreY() - half + 2); g.drawVerticalLine ((int) w.getX() + x, w.getCentreY() + half - 2, w.getCentreY() + half + 2); }
@@ -892,8 +902,9 @@ void Screen::pageSample (juce::Graphics& g, juce::Rectangle<float> c)
         g.setColour (Col::amber.withAlpha (0.18f)); g.strokePath (env, juce::PathStrokeType (5.0f)); g.setColour (Col::amber.withAlpha (0.85f)); g.strokePath (env, juce::PathStrokeType (1.4f));
         {   // FADE IN / FADE OUT: rampe verdi sui bordi del pezzo che suona
             const float fi = pd.get (FADEIN), fo = pd.get (FADEOUT), lenMs = juce::jmax (1.0f, len);
-            if (fi > 0.5f) { const float fx = x0 + xw * juce::jmin (1.0f, fi / lenMs); juce::Path fp; fp.startNewSubPath (x0, w.getBottom()); fp.lineTo (fx, w.getY() + 4); g.setColour (Col::green.withAlpha (0.9f)); g.strokePath (fp, juce::PathStrokeType (1.8f)); glowText (g, "FADE IN", juce::Rectangle<float> (x0 + 4, w.getY() + 52, 80, 13), Col::green, ft (10.0f, true, true)); }
-            if (fo > 0.5f) { const float fx = x0 + xw - xw * juce::jmin (1.0f, fo / lenMs); juce::Path fp; fp.startNewSubPath (fx, w.getY() + 4); fp.lineTo (x0 + xw, w.getBottom()); g.setColour (Col::green.withAlpha (0.9f)); g.strokePath (fp, juce::PathStrokeType (1.8f)); glowText (g, "FADE OUT", juce::Rectangle<float> (x0 + xw - 84, w.getY() + 52, 80, 13), Col::green, ft (10.0f, true, true), juce::Justification::centredRight); }
+            const float cy = w.getCentreY(), hh = w.getHeight() * 0.47f;
+            if (fi > 0.5f) { const float fx = x0 + xw * juce::jmin (1.0f, fi / lenMs); juce::Path fp; fp.startNewSubPath (fx, cy - hh); fp.lineTo (x0, cy); fp.lineTo (fx, cy + hh); g.setColour (Col::green.withAlpha (0.55f)); g.strokePath (fp, juce::PathStrokeType (1.2f)); glowText (g, "FADE IN", juce::Rectangle<float> (x0 + 4, w.getY() + 52, 80, 13), Col::green, ft (10.0f, true, true)); }
+            if (fo > 0.5f) { const float fx = x0 + xw - xw * juce::jmin (1.0f, fo / lenMs); juce::Path fp; fp.startNewSubPath (fx, cy - hh); fp.lineTo (x0 + xw, cy); fp.lineTo (fx, cy + hh); g.setColour (Col::green.withAlpha (0.55f)); g.strokePath (fp, juce::PathStrokeType (1.2f)); glowText (g, "FADE OUT", juce::Rectangle<float> (x0 + xw - 84, w.getY() + 52, 80, 13), Col::green, ft (10.0f, true, true), juce::Justification::centredRight); }
             if (chopMode == 0)
             {   // maniglie dei fade dentro l'onda (come le clip di Ableton): si trascinano verso il centro
                 auto handle = [&] (float hx, bool act, const juce::String& v)
@@ -1577,6 +1588,8 @@ void PatternView::paint (juce::Graphics& g)
         extendPattern (PP, L, juce::Random::getSystemRandom().nextInt()); barPage = juce::jmin (barPage, L - 1);
         PP.patRemember (juce::String (L) + (L == 1 ? " battuta" : " battute"));
     });
+    hd.removeFromLeft (4);
+    chipH (hd.removeFromLeft (52).reduced (1, 2), "HALF", P.genHalf.load(), Col::amber, [this] { ed.proc.genHalf = ! ed.proc.genHalf.load(); ed.patNote (ed.proc.genHalf.load() ? "HALF TIME acceso: il prossimo GENERA suona a meta' tempo (hat come prima)" : "HALF TIME spento"); });
     hd.removeFromLeft (8);
     // cronologia dei pattern: GENERA, VARIA, RANDOM, preset e lunghezze si possono sempre riprendere
     {
