@@ -46,13 +46,17 @@ public:
     // 1 parti da
     juce::Rectangle<float> grooveR, giroR, keyR, halfR;
     // 2 genera
-    juce::Rectangle<float> casR, ideaR, prevR, nextR, varR, abR;
+    juce::Rectangle<float> casR, ideaR, presetR, prevR, nextR, varR, abR, humR;
     // 3 porta fuori
     juce::Rectangle<float> playR, fmtR, midiR;
     // corsie
-    juce::Rectangle<float> laneR[NL], nameR[NL], muteR[NL], varLR[NL], diceR[NL], groupR[kGroups];
+    juce::Rectangle<float> laneR[NL], nameR[NL], muteR[NL], varLR[NL], diceR[NL], lockR[NL], groupR[kGroups];
+    // 5 brano
+    juce::Rectangle<float> songOnR, formR, addPartR, songDragR, timelineR; std::vector<juce::Rectangle<float>> partR;
+    void partMenu (int i);
+    juce::Rectangle<float> lockOf (juce::Rectangle<float> r) const { return r.removeFromRight (20); }
     // fallo vivere, suono
-    juce::Rectangle<float> secR[NSEC], memR[8], addR, drumR, soundR, volR, followR, kitR, themeR; float volStart = 0;
+    juce::Rectangle<float> secR[NSEC], memR[8], addR, drumR, soundR, volR, fxR, followR, kitR, themeR; float volStart = 0, humStart = 0, fxStart = 0;
     struct RuleUI { juce::Rectangle<float> on, from, to, type, del; }; std::vector<RuleUI> ruleUI;
     bool dragging = false; int dragLane = -2, flash = 0, flashIdea = 0; juce::String info;
     static juce::Colour groupCol (int g);

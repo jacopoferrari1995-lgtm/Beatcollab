@@ -14,7 +14,7 @@
 
 namespace flux
 {
-constexpr int NL = 12, BARS = 4, BPB = 4;   // corsie, battute del pattern, battiti per battuta
+constexpr int NL = 12, BARS = 8, BPB = 4;   // corsie, battute del pattern, battiti per battuta
 enum Lane { KICK = 0, SNARE, HATS, PERC, BASS, CHORDS, GUITAR, PAD, ARP, MEL, COUNTER, CHOP };
 inline const char* laneName (int l) { static const char* n[NL] = { "CASSA", "RULLANTE", "HI-HAT", "PERC", "808", "ACCORDI", "CHITARRA", "PAD", "ARPEGGIO", "MELODIA", "CONTRO", "CHOP" }; return n[juce::jlimit (0, NL - 1, l)]; }
 inline bool isDrum (int l) { return l <= PERC; }
@@ -34,19 +34,26 @@ inline const char* ruleDesc (int r)
                                          "quando la sorgente cambia nota, la destinazione fa un roll" };
     return n[juce::jlimit (0, kRuleTypes - 1, r)];
 }
-constexpr int NSEC = 5;
-inline const char* secName (int s) { static const char* n[NSEC] = { "INTRO", "STROFA", "HOOK", "BRIDGE", "OUTRO" }; return n[juce::jlimit (0, NSEC - 1, s)]; }
+// sezioni (l'ordine dei numeri resta quello delle versioni con 5 sezioni, per l'automazione salvata)
+constexpr int NSEC = 7;
+enum Sec { S_INTRO = 0, S_STROFA, S_HOOK, S_BRIDGE, S_OUTRO, S_PRE, S_BREAK };
+inline const char* secName (int s) { static const char* n[NSEC] = { "INTRO", "STROFA", "HOOK", "BRIDGE", "OUTRO", "PRE-HOOK", "BREAK" }; return n[juce::jlimit (0, NSEC - 1, s)]; }
+inline const char* secShort (int s) { static const char* n[NSEC] = { "INTRO", "STROFA", "HOOK", "BRIDGE", "OUTRO", "PRE", "BREAK" }; return n[juce::jlimit (0, NSEC - 1, s)]; }
+inline int secAt (int i) { static const int o[NSEC] = { S_INTRO, S_STROFA, S_PRE, S_HOOK, S_BRIDGE, S_BREAK, S_OUTRO }; return o[juce::jlimit (0, NSEC - 1, i)]; }   // ordine musicale
 
-struct Note { float t, len; int note; int vel; };          // t e len in battiti dall'inizio del pattern (0..16)
+struct Note { float t, len; int note; int vel; };          // t e len in battiti dall'inizio del pattern (0..32)
 struct Rule { int from = BASS, to = MEL, type = DIRADA; bool on = true; };
 struct Snap
 {
     std::array<std::vector<Note>, NL> lane;
     std::vector<Rule> rules;
     std::array<bool, NL> var {}, mute {};
-    int key = 9; bool minor = true;
+    int key = 9; bool minor = true; int fam = 0;
 };
-struct Macros { float density = 0.5f, energy = 0.5f, movement = 0.3f, space = 0.0f; };
+struct Macros { float density = 0.5f, energy = 0.5f, movement = 0.3f, space = 0.0f, human = 0.5f; };
+// contesto di una battuta nel brano: mute della sezione e ruolo della battuta
+enum BarRole { R_NORMAL = 0, R_FILL, R_BUILD, R_DROP };
+struct BarCtx { std::array<bool, NL> mute {}; int role = R_NORMAL; bool useMute = false; };
 struct Ev { int lane, note, vel; float t, len; };            // t in battiti dentro la battuta
 struct BarEvents { int n = 0; Ev ev[640]; void add (const Ev& e) { if (n < 640) ev[n++] = e; } };
 
@@ -161,9 +168,12 @@ inline Snap makeFromGroove (int g, int giro, int key, bool minor, bool half, juc
     const int dBars = half ? BARS / 2 : BARS;   // in half time si scrivono due battute e si allungano
     const char* kA = pick (D.kick); const char* kB = pick (D.kick); const char* bk = pick (D.back);
     const int snNote = D.backInst == 1 ? 39 : D.backInst == 2 ? 37 : 38;
+    std::vector<const char*> kRow;
     for (int b = 0; b < dBars; ++b)
     {
-        const char* kr = (b % 2 == 0) ? kA : (r.nextFloat() < 0.5f ? kB : pick (D.kick));
+        // seconda meta' = prima meta' (stessa frase), tranne l'ultima battuta che cambia
+        const char* kr = b >= dBars / 2 && b < dBars - 1 && dBars >= 4 ? kRow[(size_t) (b - dBars / 2)] : (b % 2 == 0) ? kA : (r.nextFloat() < 0.5f ? kB : pick (D.kick));
+        kRow.push_back (kr);
         for (int st = 0; st < 16; ++st)
         {
             const char c = jpg::rowAt (kr, st); if (c != '.') add (KICK, tOf (b, st), 0.25f, 36, jpg::rowVel (c));
@@ -173,7 +183,7 @@ inline Snap makeFromGroove (int g, int giro, int key, bool minor, bool half, juc
             const char pr = jpg::rowAt (pick (D.perc), st); if (pr != '.') add (PERC, tOf (b, st), 0.25f, 75, jpg::rowVel (pr) - 10);
         }
         // fine frase: piccolo fill di rullante
-        if (b == dBars - 1 && r.nextFloat() < 0.6f) for (int st = 13; st < 16; ++st) if (r.nextFloat() < 0.6f) add (SNARE, tOf (b, st), 0.2f, 38, 60 + (st - 13) * 14);
+        if ((b == dBars - 1 && r.nextFloat() < 0.6f) || (b == dBars / 2 - 1 && dBars >= 4 && r.nextFloat() < 0.25f)) for (int st = 13; st < 16; ++st) if (r.nextFloat() < 0.6f) add (SNARE, tOf (b, st), 0.2f, 38, 60 + (st - 13) * 14);
     }
     if (half) for (int l : { KICK, SNARE, PERC }) for (auto& n : S.lane[(size_t) l]) { n.t *= 2; n.len *= 2; }
     // hat sempre a velocita' piena
@@ -219,7 +229,8 @@ inline Snap makeFromGroove (int g, int giro, int key, bool minor, bool half, juc
         }
     }
     // armonia, chitarra, pad, arpeggio, melodia a motivo, contro, chop: dalla famiglia del groove
-    { Composer C (S, famOf (D), half, seed, ch); C.all(); }
+    S.fam = famOf (D);
+    { Composer C (S, S.fam, half, seed, ch); C.all(); }
     S.rules = { { BASS, MEL, DIRADA, false }, { SNARE, HATS, DIRADA, true }, { BASS, HATS, ROLL, false }, { MEL, COUNTER, RISPONDE, false }, { MEL, ARP, DIRADA, false } };
     return S;
 }
@@ -230,21 +241,22 @@ inline float metricWeight (float tInBar)
     const float s = tInBar * 4; const bool on16 = std::abs (s - std::round (s)) < 0.05f; const int st = (int) std::round (s) % 16;
     if (! on16) return 0.25f; if (st == 0) return 1.0f; if (st % 4 == 0) return 0.85f; if (st % 2 == 0) return 0.6f; return 0.4f;
 }
-inline void renderBar (const Snap& S, const Macros& M, juce::uint32 seed, int absBar, BarEvents& out)
+inline void renderBar (const Snap& S, const Macros& M, juce::uint32 seed, int absBar, BarEvents& out, const BarCtx* ctx = nullptr)
 {
     out.n = 0;
+    const auto& mute = ctx != nullptr && ctx->useMute ? ctx->mute : S.mute; const int role = ctx != nullptr ? ctx->role : R_NORMAL;
     const int pb = ((absBar % BARS) + BARS) % BARS, phrase = ((absBar % 8) + 8) % 8; const float b0 = (float) pb * BPB;
     const bool phraseEnd = phrase == 7, barOdd = phrase % 2 == 1;
     BarEvents tmp; tmp.n = 0;
     static const float laneImp[NL] = { 0.35f, 0.4f, 0.0f, 0.0f, 0.3f, 0.2f, 0.1f, 0.35f, 0.0f, 0.15f, 0.0f, 0.0f };
     for (int l = 0; l < NL; ++l)
     {
-        if (S.mute[(size_t) l]) continue;
+        if (mute[(size_t) l]) continue;
         const bool canVar = S.var[(size_t) l];
         // SPACE: le corsie si tolgono in ordine
         const float sp = M.space;
         if ((l == PERC && sp > 0.2f) || (l == ARP && sp > 0.3f) || (l == COUNTER && sp > 0.35f) || (l == GUITAR && sp > 0.45f) || (l == CHOP && sp > 0.6f)
-            || (l == CHORDS && sp > 0.7f && ! S.mute[PAD]) || (l == HATS && sp > 0.5f && barOdd) || (l == HATS && sp > 0.8f)) continue;
+            || (l == CHORDS && sp > 0.7f && ! mute[PAD]) || (l == HATS && sp > 0.5f && barOdd) || (l == HATS && sp > 0.8f)) continue;
         const auto& notes = S.lane[(size_t) l];
         for (size_t i = 0; i < notes.size(); ++i)
         {
@@ -331,6 +343,37 @@ inline void renderBar (const Snap& S, const Macros& M, juce::uint32 seed, int ab
             }
         }
     }
+    // passaggi fra le sezioni del brano
+    auto drop = [&tmp] (auto pred) { int k = 0; for (int q = 0; q < tmp.n; ++q) if (! pred (tmp.ev[q])) tmp.ev[k++] = tmp.ev[q]; tmp.n = k; };
+    if (role == R_FILL && ! mute[SNARE])
+    {   // fill: l'ultimo battito diventa un giro di rullante che cresce, la cassa si ferma
+        drop ([] (const Ev& e) { return e.t >= 3.0f && (e.lane == SNARE || e.lane == PERC || (e.lane == KICK && e.t >= 3.25f)); });
+        const bool trip = (hsh (seed, 400u, (juce::uint32) absBar) & 1) != 0; const float st = trip ? 1.0f / 6.0f : 0.25f;
+        int k = 0; for (float t = 3.0f; t < 4.0f - 1e-3f; t += st, ++k) tmp.add ({ SNARE, 38, juce::jlimit (1, 127, 62 + k * 12), t, st * 0.8f });
+    }
+    else if (role == R_BUILD)
+    {   // salita verso l'hook: rullante a ottavi poi sedicesimi in crescendo, cassa solo sull'uno, tutto si ferma sull'ultimo mezzo battito
+        drop ([] (const Ev& e) { return e.lane == SNARE || e.lane == PERC || (e.lane == KICK && e.t > 0.01f); });
+        if (! mute[SNARE] || ! mute[KICK]) { int k = 0; for (float t = 0; t < 3.5f - 1e-3f; t += (t < 2.0f ? 0.5f : 0.25f), ++k) tmp.add ({ SNARE, 38, juce::jlimit (1, 127, 50 + k * 5), t, 0.2f }); }
+        drop ([] (const Ev& e) { return e.t >= 3.5f; });
+    }
+    else if (role == R_DROP)
+    {   // arrivo: cassa e 808 sull'uno, pieni
+        bool k0 = false; for (int q = 0; q < tmp.n; ++q) if (tmp.ev[q].lane == KICK && tmp.ev[q].t < 0.05f) { k0 = true; tmp.ev[q].vel = 124; }
+        if (! k0 && ! mute[KICK]) tmp.add ({ KICK, 36, 124, 0.0f, 0.25f });
+        for (int q = 0; q < tmp.n; ++q) if (tmp.ev[q].lane == BASS && tmp.ev[q].t < 0.05f) tmp.ev[q].vel = 124;
+    }
+    // umanita': ogni genere ha il suo modo di stare sul tempo (la cassa resta il riferimento), piu' piccole oscillazioni
+    if (M.human > 0.001f)
+        for (int q = 0; q < tmp.n; ++q)
+        {
+            auto& e = tmp.ev[q]; if (e.lane == KICK) continue;
+            const juce::uint32 h = hsh (seed ^ 0x5bd1e995u, (juce::uint32) e.lane, (juce::uint32) absBar, (juce::uint32) std::lround (e.t * 96) * 131u + (juce::uint32) e.note);
+            const float jit = (rnd01 (h) - 0.5f) * 2.0f * (isPoly (e.lane) ? 0.006f : 0.012f);
+            e.t = juce::jlimit (0.0f, 3.98f, e.t + (famFeel (S.fam, e.lane) * 2.0f + jit) * M.human);
+            const float vj = (rnd01 (h * 2654435761u) - 0.5f) * 0.18f * M.human;
+            e.vel = juce::jlimit (1, 127, (int) std::round (e.vel * (1.0f + vj)));
+        }
     // SPACE alto: pausa sull'ultimo battito della frase (tutto si ferma tranne l'808)
     for (int q = 0; q < tmp.n; ++q)
     {

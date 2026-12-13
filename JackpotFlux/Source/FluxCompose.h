@@ -21,6 +21,20 @@ inline int famOf (const jpg::DStyle& D)
     return F_TRAP;
 }
 inline int famOfGroove (int g) { const auto& D = jpg::dstyles(); return g < 0 || g >= (int) D.size() ? F_TRAP : famOf (D[(size_t) g]); }
+// dove sta ogni corsia rispetto al tempo (battiti: + indietro, - avanti), per famiglia
+inline float famFeel (int f, int l)
+{
+    if (l == KICK || l == BASS) return 0.0f;
+    switch (f)
+    {
+        case F_BOOM: return l == SNARE ? 0.035f : l == HATS ? 0.02f : l == PERC ? 0.015f : 0.02f;
+        case F_RNB:  return l == SNARE ? 0.025f : l == HATS ? 0.015f : l == CHORDS || l == GUITAR ? 0.02f : 0.012f;
+        case F_AFRO: return l == HATS || l == PERC ? -0.01f : l == GUITAR ? -0.005f : 0.0f;
+        case F_AMB:  return 0.01f;
+        case F_TRAP: return l == SNARE ? 0.005f : 0.0f;
+        default: return 0.0f;
+    }
+}
 // i giri della banca adatti a ogni famiglia
 inline bool giroFits (const jpg::ProgDef& P, const jpg::DStyle& D)
 {
@@ -252,32 +266,42 @@ struct Composer
         auto oA = onsets (rA); if (oA.empty()) { oA = { 0 }; }
         static const int steps[] = { -2, -1, -1, 0, 1, 1, 2, 3, -3, -1, 1 };
         std::vector<int> cont (16, 0); for (auto& c : cont) c = steps[r.nextInt ((int) (sizeof (steps) / sizeof (int)))];
+        // seconda frase: la parte B diventa C (altro ritmo, profilo rovesciato)
+        juce::String rC = rA; for (int k = 0; k < 3; ++k) { const int i = 1 + r.nextInt (15); rC = rC.replaceSection (i, 1, rC[i] == 'x' ? "." : "x"); }
+        if (onsets (rC).empty()) rC = rB;
         int idx = snapCT (0, ladIdx ((lo + hi) / 2), 3);
-        const int peakBar = 2;
         for (int b = 0; b < BARS; ++b)
         {
-            const bool isB = b == peakBar, cad = b == BARS - 1;
-            auto on = isB ? onsets (rB) : oA;
+            const int role = b % 4;                       // 0 A, 1 A', 2 B o C, 3 chiusura
+            const bool isB = role == 2, cad = role == 3, last = b == BARS - 1, second = b >= 4;
+            auto on = isB ? onsets (second ? rC : rB) : oA;
             if (cad) { std::vector<int> o2; for (int s : on) if (s <= 10) o2.push_back (s); if (! o2.empty()) on = o2; }
             for (size_t k = 0; k < on.size(); ++k)
             {
                 const int st = on[k];
                 int d = cont[k % cont.size()];
                 if (b == 1 && k + 1 >= on.size()) d = -d;                 // A': risposta, l'ultima nota va dall'altra parte
-                if (isB) d = k < on.size() / 2 ? std::abs (d) : -std::abs (d);   // B: sale verso il punto piu' alto e ridiscende
+                if (isB) d = (k < on.size() / 2) != second ? std::abs (d) : -std::abs (d);   // B sale e ridiscende, C scende e risale
                 if (k > 0 || b > 0) idx += d;
                 if (k == 0) idx = snapCT (b, idx, 3);                     // l'inizio della battuta sta sull'accordo
                 else if (st % 4 == 0) idx = snapCT (b, idx, 2);
                 while (ladAt (idx) > hi) idx -= 7; while (ladAt (idx) < lo) idx += 7;
                 if (cad && k + 1 == on.size())
-                {   // chiusura: fondamentale (o terza) dell'accordo
+                {   // chiusura: a meta' frase aperta (terza o quinta), alla fine chiusa (fondamentale della tonalita' se c'e')
                     int best = idx, bd = 99;
-                    for (int j = idx - 4; j <= idx + 4; ++j) { const int pc = ladAt (j) % 12; if (pc == rootPc (b) || (isCT (b, ladAt (j)) && hasIv (b, { 3, 4 }) && (pc == (rootPc (b) + 3) % 12 || pc == (rootPc (b) + 4) % 12))) { const int dd = std::abs (j - idx) + (pc == rootPc (b) ? 0 : 2); if (dd < bd) { bd = dd; best = j; } } }
+                    for (int j = idx - 4; j <= idx + 4; ++j)
+                    {
+                        const int n = ladAt (j), pc = n % 12; if (! isCT (b, n)) continue;
+                        const int iv = (pc - rootPc (b) + 12) % 12;
+                        const int pen = last ? (pc == S.key ? 0 : iv == 0 ? 1 : 3) : (iv == 3 || iv == 4 || iv == 7 ? 0 : 2);
+                        const int dd = std::abs (j - idx) + pen; if (dd < bd) { bd = dd; best = j; }
+                    }
                     idx = best;
                 }
                 const float t = stepT (b, st);
                 const float nx = k + 1 < on.size() ? stepT (b, on[k + 1]) : b * 4.0f + 4.0f;
                 const float len = cad && k + 1 == on.size() ? (b * 4.0f + 4.0f - t - 0.05f) : juce::jmin (nx - t - 0.04f, 1.5f);
+                (void) last;
                 add (MEL, t, len, ladAt (idx), st % 4 == 0 ? 100 : 84);
                 melOn[b].push_back ((float) st * 0.25f);
             }

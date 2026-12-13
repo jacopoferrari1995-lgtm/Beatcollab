@@ -134,6 +134,40 @@ int main (int argc, char** argv)
         bool same = r.groove == q.groove && r.giro == q.giro; for (int l = 0; l < NL; ++l) { const auto& a = (*q.sounds())[(size_t) l]; const auto& b = (*r.sounds())[(size_t) l]; same &= a.kind == b.kind && a.synth == b.synth; }
         std::printf ("STATO suoni e groove: %s\n", same ? "ok" : "DIVERSO");
     }
+    {   // FASE 3: brano, passaggi, idee pronte, umanita', lucchetti, 8 battute
+        Processor q; const auto& F = songForms();
+        int bad = 0; for (auto& pr : fluxPresets()) if (jpg::styleIndex (pr.groove) < 0 || giroIndex (pr.giro) < 0) { ++bad; std::printf ("  idea rotta: %s (%s / %s)\n", pr.name, pr.groove, pr.giro); }
+        std::printf ("IDEE: %d, rotte %d, forme del brano %d\n", (int) fluxPresets().size(), bad, (int) F.size());
+        q.loadPreset (0); auto S = q.snap(); float mx = 0; for (auto& ln : S->lane) for (auto& n : ln) mx = std::max (mx, n.t);
+        std::printf ("PATTERN: ultima nota a %.2f battiti (8 battute = 32)\n", mx);
+        // ruoli: nella forma CLASSICA
+        q.setSong (F[0].parts); int fills = 0, builds = 0, drops = 0; const int tot = songBars (*q.song());
+        for (int b = 0; b < tot; ++b) { Macros M; BarCtx c; q.barFor (b, M, c, true); fills += c.role == R_FILL; builds += c.role == R_BUILD; drops += c.role == R_DROP; }
+        std::printf ("BRANO CLASSICA: %d battute, fill %d, salite %d, arrivi %d\n", tot, fills, builds, drops);
+        // intro senza cassa e 808, hook con piu' corsie della strofa
+        auto lanesOn = [&] (int sec) { int n = 0; for (int l = 0; l < NL; ++l) n += ! q.sections[(size_t) sec].mute[(size_t) l]; return n; };
+        std::printf ("CORSIE ACCESE: intro %d strofa %d pre %d hook %d bridge %d break %d outro %d | intro cassa %s 808 %s\n", lanesOn (S_INTRO), lanesOn (S_STROFA), lanesOn (S_PRE), lanesOn (S_HOOK), lanesOn (S_BRIDGE), lanesOn (S_BREAK), lanesOn (S_OUTRO),
+                     q.sections[S_INTRO].mute[KICK] ? "spenta" : "ACCESA", q.sections[S_INTRO].mute[BASS] ? "spento" : "ACCESO");
+        // il salto della salita: ultimo mezzo battito vuoto
+        { Macros M; BarCtx c; int bb = -1; for (int b = 0; b < tot && bb < 0; ++b) { q.barFor (b, M, c, true); if (c.role == R_BUILD) bb = b; }
+          BarEvents be; q.barFor (bb, M, c, true); renderBar (*q.snap(), M, q.seed.load(), bb, be, &c); int late = 0, sn = 0; for (int k = 0; k < be.n; ++k) { late += be.ev[k].t >= 3.5f; sn += be.ev[k].lane == SNARE; }
+          std::printf ("SALITA (battuta %d): rullante %d colpi, note nell'ultimo mezzo battito %d\n", bb + 1, sn, late); }
+        // export del brano
+        q.uiBpm = 140; auto mf = q.exportMidi (BARS, -1, true); juce::MidiFile m2; { juce::FileInputStream is (mf); m2.readFrom (is); } double last = 0; for (int t = 0; t < m2.getNumTracks(); ++t) for (auto* ev : *m2.getTrack (t)) last = std::max (last, ev->message.getTimeStamp());
+        std::printf ("MIDI BRANO: %s, fine a battuta %.1f\n", mf.getFileName().toRawUTF8(), last / 960.0 / 4.0);
+        auto wf = q.exportWav (BARS, -1, true); { juce::AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (wf)); if (rd) { juce::AudioBuffer<float> b (2, (int) rd->lengthInSamples); rd->read (&b, 0, b.getNumSamples(), 0, true, true); std::printf ("WAV BRANO: %.1f s, picco %.2f\n", rd->lengthInSamples / rd->sampleRate, b.getMagnitude (0, b.getNumSamples())); } }
+        // umanita': con 0 tutto in griglia, con 1 si sposta (la cassa no)
+        { Macros M; M.human = 0; BarEvents a, b; renderBar (*q.snap(), M, 7, 0, a); M.human = 1; renderBar (*q.snap(), M, 7, 0, b); double mv = 0; int kickMoved = 0;
+          for (int k = 0; k < a.n && k < b.n; ++k) { mv += std::abs (a.ev[k].t - b.ev[k].t); if (a.ev[k].lane == KICK && std::abs (a.ev[k].t - b.ev[k].t) > 1e-5f) ++kickMoved; }
+          std::printf ("UMANITA': spostamento medio %.4f battiti, casse spostate %d\n", mv / std::max (1, a.n), kickMoved); }
+        // lucchetti
+        q.lockGroove = true; q.lockLane[MEL] = true; const int g0 = q.groove; const auto mel0 = q.snap()->lane[MEL]; q.casuale (true);
+        bool same = q.snap()->lane[MEL].size() == mel0.size(); for (size_t i = 0; same && i < mel0.size(); ++i) same = q.snap()->lane[MEL][i].note == mel0[i].note && q.snap()->lane[MEL][i].t == mel0[i].t;
+        std::printf ("LUCCHETTI: groove %s, melodia %s\n", q.groove == g0 ? "uguale" : "CAMBIATO", same ? "uguale" : "CAMBIATA");
+        // stato del brano
+        juce::MemoryBlock mb; q.getStateInformation (mb); Processor r; r.setStateInformation (mb.getData(), (int) mb.getSize());
+        std::printf ("STATO brano %s, lucchetti %s\n", songBars (*r.song()) == tot ? "ok" : "DIVERSO", r.lockLane[MEL] && r.lockGroove ? "ok" : "PERSI");
+    }
     if (std::getenv ("JLEV"))
     {   // livello di ogni corsia (RMS) con ogni synth, per bilanciare
         juce::AudioFormatManager fm; fm.registerBasicFormats();

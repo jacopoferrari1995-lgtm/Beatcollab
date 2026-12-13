@@ -1,5 +1,6 @@
 #pragma once
 #include "FluxSound.h"
+#include "FluxPresets.h"
 #include "SampleScan.h"
 
 namespace flux
@@ -33,7 +34,17 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     float v (const char* id) const { return apvts.getRawParameterValue (id)->load(); }
     void setV (const char* id, float real) { if (auto* p = apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (real)); }
-    Macros macros() const { return { v ("density"), v ("energy"), v ("movement"), v ("space") }; }
+    Macros macros() const { return { v ("density"), v ("energy"), v ("movement"), v ("space"), v ("human") }; }
+    // brano: sequenza di sezioni; con "song" acceso la sezione la decide la posizione nella timeline
+    std::shared_ptr<const Song> song() const { return std::atomic_load (&songPtr); }
+    void setSong (Song s) { std::atomic_store (&songPtr, std::shared_ptr<const Song> (std::make_shared<Song> (std::move (s)))); }
+    int songForm = 0;
+    void barFor (int absBar, Macros& M, BarCtx& c, bool forceSong = false) const;
+    void arrangeSections();                                              // macro e corsie di ogni sezione dal genere
+    std::atomic<int> uiPart { -1 };
+    // lucchetti: CASUALE e NUOVA IDEA non toccano quello che e' bloccato
+    bool lockGroove = false, lockGiro = false, lockKey = false; std::array<bool, NL> lockLane {};
+    void loadPreset (int i); int curPreset = -1;
 
     std::shared_ptr<const Snap> snap() const { return std::atomic_load (&snapPtr); }
     void edit (const std::function<void (Snap&)>& fn) { auto s = std::make_shared<Snap> (*snap()); fn (*s); publish (std::shared_ptr<const Snap> (s)); }
@@ -46,8 +57,8 @@ public:
     void newIdea();                                                       // stesso groove, giro e tonalita': parti nuove
     void rerollLane (int lane);                                           // ridisegna una corsia sola                                          // groove, giro e seme nuovi (e suoni se richiesto)
     bool importLane (int lane, const juce::File& f);
-    juce::File exportMidi (int bars = 8, int lane = -1);                 // -1 tutte le corsie (una traccia per corsia)
-    juce::File exportWav (int bars = 8, int lane = -1);                  // con i suoni interni; -1 tutto il beat
+    juce::File exportMidi (int bars = 8, int lane = -1, bool wholeSong = false);   // -1 tutte le corsie (una traccia per corsia)
+    juce::File exportWav (int bars = 8, int lane = -1, bool wholeSong = false);    // con i suoni interni; -1 tutto il beat
     void variate() { remember(); seed = hsh (seed.load(), (juce::uint32) juce::Time::getMillisecondCounter()) | 1u; remember(); }
     // cronologia: ogni generazione, variazione, casuale e import si puo' riprendere
     struct Hist { std::shared_ptr<const Snap> s; juce::uint32 seed; int groove, giro; bool half; };
@@ -75,6 +86,8 @@ private:
     void handleAsyncUpdate() override;
     void parameterChanged (const juce::String& id, float) override;
     std::shared_ptr<const Snap> snapPtr, audioSnap;
+    std::shared_ptr<const Song> songPtr { std::make_shared<Song> (songForms()[0].parts) };
+    void keepLocked (const std::shared_ptr<const Snap>& old, const std::shared_ptr<const Sounds>& oldSnd);
     // i pattern sostituiti restano qui finche' l'audio non li usa piu': la memoria non si libera mai nel thread audio
     std::vector<std::shared_ptr<const Snap>> retired; juce::CriticalSection retiredLock;
     void publish (std::shared_ptr<const Snap> s) { auto old = std::atomic_exchange (&snapPtr, std::move (s)); if (old != nullptr) { const juce::ScopedLock l (retiredLock); retired.push_back (std::move (old)); } }

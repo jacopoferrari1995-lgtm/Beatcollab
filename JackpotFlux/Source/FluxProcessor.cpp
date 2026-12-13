@@ -17,6 +17,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "sound", 1 }, "Suono interno", true));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "vol", 1 }, "Volume suono", NormalisableRange<float> (-30, 6), -6));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "follow", 1 }, "Segui la tastiera", true));
+    F ("human", "Umanita'", 0.5f); F ("fx", "Effetti", 1.0f);
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "song", 1 }, "Segui il brano", false));
     return l;
 }
 Processor::Processor()
@@ -27,7 +29,7 @@ Processor::Processor()
     { auto s = std::make_shared<Sounds>(); for (int l = 0; l < NL; ++l) (*s)[(size_t) l].synth = famSynth (F_TRAP, l); eng.setSounds (s); }
     // sezioni di partenza: intro rada, strofa media, hook piena, bridge vuoto, outro che si spegne
     const Macros sm[NSEC] = { { 0.35f, 0.4f, 0.2f, 0.55f }, { 0.5f, 0.5f, 0.3f, 0.1f }, { 0.7f, 0.8f, 0.5f, 0.0f }, { 0.4f, 0.45f, 0.4f, 0.75f }, { 0.3f, 0.35f, 0.1f, 0.85f } };
-    for (int s = 0; s < NSEC; ++s) { sections[(size_t) s].m = sm[s]; sections[(size_t) s].mute = snap()->mute; }
+    (void) sm; arrangeSections();
     for (auto id : { "density", "energy", "movement", "space", "section" }) apvts.addParameterListener (id, this);
     startTimer (500);
 }
@@ -66,23 +68,37 @@ void Processor::loadGroove (int g, int gi, int key, bool minor, bool h, bool rem
     // e i suoni consigliati sulle corsie che usano i synth interni
     if (! newGroove) { auto old = snap(); S->mute = old->mute; }
     else { const int fm = famOfGroove (g); auto n = std::make_shared<Sounds> (*eng.sounds()); for (int l = CHORDS; l <= CHOP; ++l) { auto& x = (*n)[(size_t) l]; if (x.kind == 0) x.synth = famSynth (fm, l); } eng.setSounds (n); }
-    if (newGroove) for (auto& sc : sections) sc.mute = S->mute;   // le sezioni partono dall'arrangiamento del genere
     publish (std::shared_ptr<const Snap> (S)); allOff = true;
+    if (newGroove) arrangeSections();   // le sezioni partono dall'arrangiamento del genere
     if (rem) remember();
+}
+void Processor::keepLocked (const std::shared_ptr<const Snap>& old, const std::shared_ptr<const Sounds>& oldSnd)
+{
+    bool any = false; for (bool b : lockLane) any |= b; if (! any) return;
+    edit ([this, &old] (Snap& s) { for (int l = 0; l < NL; ++l) if (lockLane[(size_t) l]) { s.lane[(size_t) l] = old->lane[(size_t) l]; s.mute[(size_t) l] = old->mute[(size_t) l]; s.var[(size_t) l] = old->var[(size_t) l]; } });
+    auto n = std::make_shared<Sounds> (*eng.sounds()); for (int l = 0; l < NL; ++l) if (lockLane[(size_t) l]) (*n)[(size_t) l] = (*oldSnd)[(size_t) l]; eng.setSounds (n);
 }
 void Processor::casuale (bool snds)
 {
     remember();
-    const int n = (int) jpg::dstyles().size(); int g = groove; while (g == groove && n > 1) g = rng.nextInt (n);
+    const auto old = snap(); const auto oldSnd = sounds();
+    const int n = (int) jpg::dstyles().size(); int g = groove; if (! lockGroove) while (g == groove && n > 1) g = rng.nextInt (n);
+    const int oldAuto = giro >= 0 ? giro : autoGiro (groove, old->minor, seed.load());
     seed = (juce::uint32) rng.nextInt() | 1u;
-    const bool mn = rng.nextFloat() < 0.75f;
-    loadGroove (g, -1, rng.nextInt (12), mn, rng.nextFloat() < 0.2f, false);
-    if (snds) randomKit (kitSource);
+    const bool mn = lockKey ? old->minor : lockGiro && oldAuto >= 0 ? jpg::progBank()[(size_t) oldAuto].minor : rng.nextFloat() < 0.75f;
+    const int key = lockKey ? old->key : rng.nextInt (12);
+    loadGroove (g, lockGiro ? oldAuto : -1, key, mn, lockGroove ? half : rng.nextFloat() < 0.2f, false);
+    if (snds) for (int l = 0; l < NL; ++l) if (! lockLane[(size_t) l]) randomSound (l, kitSource);
+    keepLocked (old, oldSnd);
+    curPreset = -1;
     remember();
 }
 void Processor::newIdea()
 {
-    remember(); seed = (juce::uint32) rng.nextInt() | 1u; auto S = snap(); loadGroove (groove, giro, S->key, S->minor, half, false); remember();
+    remember(); const auto old = snap(); const auto oldSnd = sounds();
+    seed = (juce::uint32) rng.nextInt() | 1u; loadGroove (groove, giro, old->key, old->minor, half, false);
+    keepLocked (old, oldSnd);
+    remember();
 }
 void Processor::rerollLane (int lane)
 {
@@ -90,6 +106,35 @@ void Processor::rerollLane (int lane)
     auto S = snap(); const auto other = makeFromGroove (groove, giro, S->key, S->minor, half, (juce::uint32) rng.nextInt() | 1u);
     edit ([lane, &other] (Snap& s) { s.lane[(size_t) lane] = other.lane[(size_t) lane]; });
     remember();
+}
+void Processor::loadPreset (int i)
+{
+    const auto& P = fluxPresets(); if (i < 0 || i >= (int) P.size()) return;
+    const auto& p = P[(size_t) i]; remember();
+    const int gi = giroIndex (p.giro); const bool mn = gi >= 0 ? jpg::progBank()[(size_t) gi].minor : true;
+    seed = p.seed; groove = -2;   // forza l'arrangiamento del genere
+    loadGroove (jpg::styleIndex (p.groove), gi, p.key, mn, p.half, false);
+    loadingSec = true; setV ("density", p.m.density); setV ("energy", p.m.energy); setV ("movement", p.m.movement); setV ("space", p.m.space); loadingSec = false;
+    songForm = p.form; setSong (songForms()[(size_t) juce::jlimit (0, (int) songForms().size() - 1, p.form)].parts);
+    curPreset = i; remember();
+}
+void Processor::arrangeSections()
+{
+    auto S = snap();
+    for (int s = 0; s < NSEC; ++s) { sections[(size_t) s].m = secMacros (s); sections[(size_t) s].mute = secMute (s, S->mute, *S); }
+}
+void Processor::barFor (int absBar, Macros& M, BarCtx& c, bool forceSong) const
+{
+    c = {};
+    const auto sg = song();
+    if ((forceSong || v ("song") > 0.5f) && sg != nullptr && ! sg->empty())
+    {
+        int part = 0, in = 0; songAt (*sg, absBar, part, in);
+        const int sec = (*sg)[(size_t) part].sec;
+        M = sections[(size_t) sec].m; c.mute = sections[(size_t) sec].mute; c.useMute = true; c.role = roleAt (*sg, part, in);
+    }
+    else M = macros();
+    M.human = v ("human");
 }
 void Processor::remember()
 {
@@ -189,9 +234,10 @@ bool Processor::importLane (int lane, const juce::File& f)
     remember(); edit ([lane, &full] (Snap& S) { S.lane[(size_t) lane] = full; }); remember();
     return true;
 }
-juce::File Processor::exportMidi (int bars, int only)
+juce::File Processor::exportMidi (int bars, int only, bool whole)
 {
-    auto S = snap(); const auto M = macros(); const double ppqT = 960;
+    auto S = snap(); const double ppqT = 960;
+    if (whole) bars = songBars (*song());
     juce::MidiFile mf; mf.setTicksPerQuarterNote ((int) ppqT);
     juce::MidiMessageSequence tempo; tempo.addEvent (juce::MidiMessage::tempoMetaEvent ((int) (60000000.0 / juce::jmax (40.0, uiBpm.load()))), 0); mf.addTrack (tempo);
     for (int l = 0; l < NL; ++l)
@@ -201,7 +247,7 @@ juce::File Processor::exportMidi (int bars, int only)
         BarEvents be;
         for (int b = 0; b < bars; ++b)
         {
-            renderBar (*S, M, seed.load(), b, be);
+            Macros M; BarCtx bc; barFor (b, M, bc, whole); renderBar (*S, M, seed.load(), b, be, &bc);
             for (int k = 0; k < be.n; ++k) if (be.ev[k].lane == l)
             {
                 const double t = (b * BPB + be.ev[k].t) * ppqT;
@@ -212,26 +258,27 @@ juce::File Processor::exportMidi (int bars, int only)
         seq.updateMatchedPairs(); mf.addTrack (seq);
     }
     auto dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot").getChildFile ("Flux"); dir.createDirectory();
-    auto f = dir.getChildFile (juce::File::createLegalFileName ("Flux " + grooveName (groove) + (only >= 0 ? juce::String (" ") + laneName (only) : juce::String()) + " seme " + juce::String ((int) (seed.load() % 10000)) + ".mid"));
+    auto f = dir.getChildFile (juce::File::createLegalFileName ("Flux " + grooveName (groove) + (whole ? juce::String (" BRANO") : juce::String()) + (only >= 0 ? juce::String (" ") + laneName (only) : juce::String()) + " seme " + juce::String ((int) (seed.load() % 10000)) + ".mid"));
     f.deleteFile(); juce::FileOutputStream os (f); if (os.openedOk()) mf.writeTo (os); return f;
 }
 
-juce::File Processor::exportWav (int bars, int only)
+juce::File Processor::exportWav (int bars, int only, bool whole)
 {
     // stesso pattern e stesse macro del MIDI, suonato offline con i suoni interni a 48 kHz
-    auto S = snap(); const auto M = macros(); const double wsr = 48000, bpm = juce::jmax (40.0, uiBpm.load()), spp = wsr * 60.0 / bpm;
-    Engine e; e.prepare (wsr); e.setSounds (eng.sounds()); e.solo = only; e.master = juce::Decibels::decibelsToGain (v ("vol"));
+    auto S = snap(); const double wsr = 48000, bpm = juce::jmax (40.0, uiBpm.load()), spp = wsr * 60.0 / bpm;
+    if (whole) bars = songBars (*song());
+    auto ep = std::make_unique<Engine>(); auto& e = *ep; e.prepare (wsr); e.setSounds (eng.sounds()); e.solo = only; e.master = juce::Decibels::decibelsToGain (v ("vol")); e.bpm = (float) bpm; e.fx = v ("fx");
     const int total = (int) (bars * BPB * spp + wsr * 2.0);
     juce::AudioBuffer<float> out (2, total); out.clear();
     struct T { juce::int64 at; int lane, note, vel; double len; }; std::vector<T> ev;
     BarEvents be;
-    for (int b = 0; b < bars; ++b) { renderBar (*S, M, seed.load(), b, be); for (int k = 0; k < be.n; ++k) ev.push_back ({ (juce::int64) std::llround ((b * BPB + be.ev[k].t) * spp), be.ev[k].lane, be.ev[k].note, be.ev[k].vel, juce::jmax (0.02f, be.ev[k].len) * spp }); }
+    for (int b = 0; b < bars; ++b) { Macros M; BarCtx bc; barFor (b, M, bc, whole); renderBar (*S, M, seed.load(), b, be, &bc); for (int k = 0; k < be.n; ++k) ev.push_back ({ (juce::int64) std::llround ((b * BPB + be.ev[k].t) * spp), be.ev[k].lane, be.ev[k].note, be.ev[k].vel, juce::jmax (0.02f, be.ev[k].len) * spp }); }
     std::stable_sort (ev.begin(), ev.end(), [] (const T& a, const T& b2) { return a.at < b2.at; });
     e.begin(); juce::int64 cur = 0; float* L = out.getWritePointer (0); float* R = out.getWritePointer (1);
     for (auto& x : ev) { const auto at = juce::jlimit ((juce::int64) 0, (juce::int64) total, x.at); if (at > cur) { e.render (L + cur, R + cur, (int) (at - cur)); cur = at; } e.trigger (x.lane, x.note, x.vel, x.len); }
     if (cur < total) e.render (L + cur, R + cur, (int) (total - cur));
     auto dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot").getChildFile ("Flux"); dir.createDirectory();
-    auto f = dir.getChildFile (juce::File::createLegalFileName ("Flux " + grooveName (groove) + (only >= 0 ? juce::String (" ") + laneName (only) : juce::String()) + " " + juce::String (juce::roundToInt (bpm)) + " bpm.wav"));
+    auto f = dir.getChildFile (juce::File::createLegalFileName ("Flux " + grooveName (groove) + (whole ? juce::String (" BRANO") : juce::String()) + (only >= 0 ? juce::String (" ") + laneName (only) : juce::String()) + " " + juce::String (juce::roundToInt (bpm)) + " bpm.wav"));
     f.deleteFile();
     juce::WavAudioFormat wav; std::unique_ptr<juce::FileOutputStream> os (f.createOutputStream());
     if (os != nullptr) if (auto* w = wav.createWriterFor (os.get(), wsr, 2, 24, {}, 0)) { os.release(); std::unique_ptr<juce::AudioFormatWriter> ww (w); ww->writeFromAudioSampleBuffer (out, 0, total); }
@@ -274,14 +321,19 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
         if (a < s1) { midi.addEvent (juce::MidiMessage::noteOff (pend[i].ch, pend[i].note), (int) juce::jlimit ((juce::int64) 0, (juce::int64) N - 1, a - s0)); pend[i] = pend[--np]; }
         else ++i;
     }
-    audioSnap = snap(); const Snap* S = audioSnap.get(); Macros M = macros(); juce::uint32 sd = seed.load();   // il pattern vecchio lo libera il timer
-    if (abOriginal.load()) { M = { 0.5f, 0.5f, 0.0f, 0.0f }; sd = 1; }
-    const juce::uint32 key = hsh ((juce::uint32) (size_t) S, sd, (juce::uint32) (M.density * 1000) ^ ((juce::uint32) (M.energy * 1000) << 10), (juce::uint32) (M.movement * 1000) ^ ((juce::uint32) (M.space * 1000) << 10));
+    audioSnap = snap(); const Snap* S = audioSnap.get(); juce::uint32 sd = seed.load();   // il pattern vecchio lo libera il timer
+    const bool ab = abOriginal.load(); if (ab) sd = 1;
+    const auto sgp = song(); const juce::uint32 sgk = (juce::uint32) (size_t) sgp.get();
     const int barA = juce::jmax (p0 >= 0 ? 0 : -100000, (int) std::floor (p0 / BPB - 0.01)), barB = (int) std::floor (p1 / BPB + 0.01);
+    { int part = -1, in = 0; if (v ("song") > 0.5f && sgp != nullptr && ! sgp->empty()) songAt (*sgp, juce::jmax (0, (int) std::floor (p0 / BPB)), part, in); uiPart = part; }
     for (int bar = barA; bar <= barB; ++bar)
     {
+        Macros M; BarCtx bc; barFor (bar, M, bc); if (ab) { M = { 0.5f, 0.5f, 0.0f, 0.0f, 0.0f }; bc = {}; }
+        juce::uint32 mk = 0; for (int l = 0; l < NL; ++l) mk = mk * 2u + (bc.mute[(size_t) l] ? 1u : 0u);
+        const juce::uint32 key = hsh (hsh ((juce::uint32) (size_t) S, sd, (juce::uint32) (M.density * 1000) ^ ((juce::uint32) (M.energy * 1000) << 10), (juce::uint32) (M.movement * 1000) ^ ((juce::uint32) (M.space * 1000) << 10)),
+                                      (juce::uint32) (M.human * 1000) + ((juce::uint32) bc.role << 12), mk + (bc.useMute ? 1u << 20 : 0u), sgk);
         const int ci = bar & 1;
-        if (cacheBar[ci] != bar || cacheKey[ci] != key) { renderBar (*S, M, sd, bar, cache[ci]); cacheBar[ci] = bar; cacheKey[ci] = key; }
+        if (cacheBar[ci] != bar || cacheKey[ci] != key) { renderBar (*S, M, sd, bar, cache[ci], &bc); cacheBar[ci] = bar; cacheKey[ci] = key; }
         const auto& be = cache[ci];
         for (int k = 0; k < be.n; ++k)
         {
@@ -302,7 +354,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
 void Processor::renderKit (juce::AudioBuffer<float>& b)
 {
     const int N = b.getNumSamples(); if (N <= 0 || b.getNumChannels() < 2) return;
-    eng.master = juce::Decibels::decibelsToGain (v ("vol")); eng.begin();
+    eng.master = juce::Decibels::decibelsToGain (v ("vol")); eng.bpm = (float) uiBpm.load(); eng.fx = v ("fx"); eng.begin();
     const bool on = v ("sound") > 0.5f;
     float* L = b.getWritePointer (0); float* R = b.getWritePointer (1);
     std::stable_sort (hits, hits + nh, [] (const Hit& a, const Hit& c) { return a.at < c.at; });
@@ -319,11 +371,13 @@ void Processor::renderKit (juce::AudioBuffer<float>& b)
 void Processor::getStateInformation (juce::MemoryBlock& d)
 {
     auto st = apvts.copyState(); auto S = snap();
-    juce::ValueTree fl ("FLUX"); fl.setProperty ("seed", (int) seed.load(), nullptr); fl.setProperty ("key", S->key, nullptr); fl.setProperty ("minor", S->minor, nullptr); fl.setProperty ("starter", starter, nullptr); fl.setProperty ("lv", 2, nullptr);
+    juce::ValueTree fl ("FLUX"); fl.setProperty ("seed", (int) seed.load(), nullptr); fl.setProperty ("key", S->key, nullptr); fl.setProperty ("minor", S->minor, nullptr); fl.setProperty ("starter", starter, nullptr); fl.setProperty ("lv", 3, nullptr);
     fl.setProperty ("groove", groove, nullptr); fl.setProperty ("giro", giro, nullptr); fl.setProperty ("half", half, nullptr); fl.setProperty ("kitSrc", kitSource, nullptr); fl.setProperty ("fmtWav", fmtWav, nullptr);
     { auto snd = sounds(); for (int l = 0; l < NL; ++l) { const auto& s = (*snd)[(size_t) l]; juce::ValueTree t ("SND");
         t.setProperty ("kind", s.kind, nullptr); t.setProperty ("synth", s.synth, nullptr); t.setProperty ("desc", joc::descToString (s.desc), nullptr); t.setProperty ("path", s.path, nullptr);
-        t.setProperty ("root", s.root, nullptr); t.setProperty ("gain", s.gainDb, nullptr); fl.appendChild (t, nullptr); } }
+        t.setProperty ("root", s.root, nullptr); t.setProperty ("gain", s.gainDb, nullptr); t.setProperty ("rev", s.rev, nullptr); t.setProperty ("dly", s.dly, nullptr); fl.appendChild (t, nullptr); } }
+    { juce::StringArray sp; for (auto& p : *song()) sp.add (juce::String (p.sec) + ":" + juce::String (p.bars)); fl.setProperty ("song", sp.joinIntoString (","), nullptr); fl.setProperty ("songForm", songForm, nullptr); }
+    { juce::String lk; for (bool b : lockLane) lk << (b ? "1" : "0"); fl.setProperty ("lockLane", lk, nullptr); fl.setProperty ("locks", (lockGroove ? 1 : 0) + (lockGiro ? 2 : 0) + (lockKey ? 4 : 0), nullptr); fl.setProperty ("preset", curPreset, nullptr); }
     for (int l = 0; l < NL; ++l)
     {
         juce::ValueTree ln ("LANE"); ln.setProperty ("var", S->var[(size_t) l], nullptr); ln.setProperty ("mute", S->mute[(size_t) l], nullptr);
@@ -331,7 +385,11 @@ void Processor::getStateInformation (juce::MemoryBlock& d)
         ln.setProperty ("notes", ns.joinIntoString (";"), nullptr); fl.appendChild (ln, nullptr);
     }
     for (auto& r : S->rules) { juce::ValueTree rt ("RULE"); rt.setProperty ("f", r.from, nullptr); rt.setProperty ("t", r.to, nullptr); rt.setProperty ("y", r.type, nullptr); rt.setProperty ("on", r.on, nullptr); fl.appendChild (rt, nullptr); }
-    for (int s = 0; s < NSEC; ++s) { juce::ValueTree sc ("SEC"); const auto& m = sections[(size_t) s].m; sc.setProperty ("m", juce::String (m.density) + ";" + juce::String (m.energy) + ";" + juce::String (m.movement) + ";" + juce::String (m.space), nullptr); fl.appendChild (sc, nullptr); }
+    for (int s = 0; s < NSEC; ++s)
+    {
+        juce::ValueTree sc ("SEC"); const auto& m = sections[(size_t) s].m; sc.setProperty ("m", juce::String (m.density) + ";" + juce::String (m.energy) + ";" + juce::String (m.movement) + ";" + juce::String (m.space), nullptr);
+        juce::String mu; for (bool b : sections[(size_t) s].mute) mu << (b ? "1" : "0"); sc.setProperty ("mu", mu, nullptr); fl.appendChild (sc, nullptr);
+    }
     st.appendChild (fl, nullptr);
     if (auto x = st.createXml()) copyXmlToBinary (*x, d);
 }
@@ -352,13 +410,15 @@ void Processor::setStateInformation (const void* data, int size)
       {
           auto& s = (*snd)[(size_t) mapL (li)]; s.kind = c2.getProperty ("kind", 0); s.synth = c2.getProperty ("synth", 0); joc::descFromString (c2.getProperty ("desc").toString(), s.desc);
           s.path = c2.getProperty ("path").toString(); s.root = c2.getProperty ("root", 60); s.gainDb = (float) (double) c2.getProperty ("gain", 0.0);
+          s.rev = (float) (double) c2.getProperty ("rev", -1.0); s.dly = (float) (double) c2.getProperty ("dly", -1.0);
           if (s.kind == 1) { s.smp = joc::makeCyber (s.desc); if (s.smp) { const float pk = s.smp->buf.getMagnitude (0, s.smp->buf.getNumSamples()); if (pk > 1e-4f) s.smp->buf.applyGain (0.5f / pk); } }
           ++li;
       }
       eng.setSounds (snd);
       for (int l = 0; l < NL; ++l) if ((*snd)[(size_t) l].kind == 2) { const auto g = (*snd)[(size_t) l].gainDb; if (! loadLaneFile (l, juce::File ((*snd)[(size_t) l].path))) { auto n = (*sounds())[(size_t) l]; n.kind = 0; n.smp = nullptr; setSound (l, n); } else { auto n = (*sounds())[(size_t) l]; n.gainDb = g; setSound (l, n); } } }
     auto S = std::make_shared<Snap>(); S->key = fl.getProperty ("key", 9); S->minor = fl.getProperty ("minor", true);
-    int l = 0, s = 0;
+    int l = 0, s = 0, secMuteSaved = 0;
+    for (int k = 0; k < NSEC; ++k) sections[(size_t) k].m = secMacros (k);
     for (auto c : fl)
     {
         if (c.hasType ("LANE") && l < (old8 ? 8 : NL))
@@ -369,10 +429,25 @@ void Processor::setStateInformation (const void* data, int size)
             ++l;
         }
         else if (c.hasType ("RULE")) S->rules.push_back ({ mapL ((int) c.getProperty ("f")), mapL ((int) c.getProperty ("t")), (int) c.getProperty ("y"), (bool) c.getProperty ("on") });
-        else if (c.hasType ("SEC") && s < NSEC) { auto p = juce::StringArray::fromTokens (c.getProperty ("m").toString(), ";", ""); if (p.size() == 4) sections[(size_t) s].m = { p[0].getFloatValue(), p[1].getFloatValue(), p[2].getFloatValue(), p[3].getFloatValue() }; ++s; }
+        else if (c.hasType ("SEC") && s < NSEC)
+        {
+            auto p = juce::StringArray::fromTokens (c.getProperty ("m").toString(), ";", ""); if (p.size() == 4) sections[(size_t) s].m = { p[0].getFloatValue(), p[1].getFloatValue(), p[2].getFloatValue(), p[3].getFloatValue() };
+            const juce::String mu = c.getProperty ("mu").toString(); if (mu.length() == NL) { for (int i = 0; i < NL; ++i) sections[(size_t) s].mute[(size_t) i] = mu[i] == '1'; secMuteSaved |= 1 << s; }
+            ++s;
+        }
     }
     if (old8) for (int L : { CHORDS, GUITAR, PAD, ARP }) S->mute[(size_t) L] = true;
+    // sessioni con il pattern da 4 battute: la seconda meta' ripete la prima
+    if ((int) fl.getProperty ("lv", 1) < 3) for (auto& ln : S->lane) { const auto n0 = ln.size(); for (size_t i = 0; i < n0; ++i) { auto n = ln[i]; if (n.t < 16) { n.t += 16; ln.push_back (n); } } }
+    S->fam = famOfGroove (groove);
+    {
+        Song sg; for (auto& tok : juce::StringArray::fromTokens (fl.getProperty ("song").toString(), ",", "")) { auto p = juce::StringArray::fromTokens (tok, ":", ""); if (p.size() == 2) sg.push_back ({ juce::jlimit (0, NSEC - 1, p[0].getIntValue()), juce::jlimit (1, 64, p[1].getIntValue()) }); }
+        if (sg.empty()) sg = songForms()[0].parts; setSong (sg); songForm = fl.getProperty ("songForm", 0);
+        const juce::String lk = fl.getProperty ("lockLane").toString(); for (int i = 0; i < NL && i < lk.length(); ++i) lockLane[(size_t) i] = lk[i] == '1';
+        const int lks = fl.getProperty ("locks", 0); lockGroove = lks & 1; lockGiro = lks & 2; lockKey = lks & 4; curPreset = fl.getProperty ("preset", -1);
+    }
     publish (std::shared_ptr<const Snap> (S)); lastSection = juce::roundToInt (v ("section"));
+    for (int k = 0; k < NSEC; ++k) if (! (secMuteSaved & (1 << k))) sections[(size_t) k].mute = secMute (k, S->mute, *S);
 }
 juce::AudioProcessorEditor* Processor::createEditor() { return new Editor (*this); }
 }

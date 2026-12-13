@@ -46,8 +46,14 @@ struct LaneSound
     joc::SamplePtr smp;           // per cyber e campione
     int root = 60;                // nota del campione (corsie melodiche)
     float gainDb = 0;
+    float rev = -1, dly = -1;     // mandate a riverbero e delay (-1 = quelle della corsia)
 };
+// mandate di partenza per corsia: spazio su pad, contro, chop e melodie, batteria e 808 asciutti
+inline float defRev (int l) { static const float r[NL] = { 0, 0.08f, 0.03f, 0.05f, 0, 0.15f, 0.2f, 0.35f, 0.18f, 0.22f, 0.28f, 0.25f }; return r[juce::jlimit (0, NL - 1, l)]; }
+inline float defDly (int l) { static const float d[NL] = { 0, 0, 0, 0, 0, 0, 0.05f, 0, 0.18f, 0.15f, 0.08f, 0.3f }; return d[juce::jlimit (0, NL - 1, l)]; }
 using Sounds = std::array<LaneSound, NL>;
+inline float sendRev (int l, const LaneSound& s) { return s.rev >= 0 ? s.rev : defRev (l); }
+inline float sendDly (int l, const LaneSound& s) { return s.dly >= 0 ? s.dly : defDly (l); }
 inline juce::String soundLabel (int lane, const LaneSound& s) { return s.kind == 0 ? juce::String (synthName (lane, s.synth)) : s.kind == 1 ? "CYBER " + joc::descName (s.desc) : (s.smp ? s.smp->name : juce::String ("-")); }
 
 // livello base per corsia: un colpo a velocity piena arriva intorno a -10 dBFS, le corsie melodiche piu' basse (suonano accordi)
@@ -59,7 +65,10 @@ public:
     void prepare (double s)
     {
         sr = s; for (auto& v : vs) v = {}; m8 = {}; nz = 0x12345u; limG = 1; dcL = dcR = dxL = dxR = 0;
+        rv.setSampleRate (s); juce::Reverb::Parameters p; p.roomSize = 0.72f; p.damping = 0.55f; p.wetLevel = 1.0f; p.dryLevel = 0.0f; p.width = 1.0f; rv.setParameters (p); rv.reset();
+        dlN = (int) (s * 3.0) + 8; dlL.assign ((size_t) dlN, 0.0f); dlR.assign ((size_t) dlN, 0.0f); dlW = 0; dlLp = 0; dlLpR = 0;
     }
+    float bpm = 120, fx = 1.0f;   // tempo (delay in sincrono) e quantita' di effetti
     void setSounds (std::shared_ptr<const Sounds> s) { std::atomic_store (&snd, std::move (s)); }
     std::shared_ptr<const Sounds> sounds() const { return std::atomic_load (&snd); }
     float master = 0.5f; int solo = -1;   // solo: una corsia sola (export WAV di una corsia)
@@ -101,23 +110,45 @@ public:
         if (v.model == M_VOX) { const float fm = (lane == PAD || lane == COUNTER) ? 1.0f : 1.15f; v.bp.bp (sr, 700 * fm, 4); v.hp1.bp (sr, 1150 * fm, 5); }
     }
     // da chiamare all'inizio di ogni blocco (una sola lettura del puntatore per blocco)
-    void begin() { cur = sounds(); }
+    void begin()
+    {
+        cur = sounds();
+        if (cur != nullptr) for (int l = 0; l < NL; ++l) { sRev[l] = sendRev (l, (*cur)[(size_t) l]) * fx; sDly[l] = sendDly (l, (*cur)[(size_t) l]) * fx; }
+    }
     void render (float* L, float* R, int n)
     {
-        for (int i = 0; i < n; ++i)
+        if (dlL.empty()) prepare (sr);
+        // a pezzi: prima le voci (secco + mandate), poi riverbero e delay, poi limitatore
+        while (n > 0)
         {
-            float l = 0, r = 0;
-            for (auto& v : vs) if (v.on) { float pl = 0, pr = 0; tick (v, pl, pr); l += pl; r += pr; }
-            const float b = tick808(); l += b; r += b;
-            l *= master; r *= master;
-            // DC e limitatore (picco istantaneo, rilascio 120 ms): l'uscita non supera mai -1 dBFS
-            const float yl = l - dxL + 0.9995f * dcL; dxL = l; dcL = yl; const float yr = r - dxR + 0.9995f * dcR; dxR = r; dcR = yr;
-            const float pk = juce::jmax (std::abs (yl), std::abs (yr)), thr = 0.89f;
-            const float want = pk * limG > thr ? thr / juce::jmax (1e-9f, pk) : 1.0f;
-            limG = want < limG ? want : limG + (1.0f - limG) * relK;
-            float ol = yl * limG, orr = yr * limG;
-            if (! std::isfinite (ol) || ! std::isfinite (orr)) { ol = orr = 0; for (auto& v : vs) v = {}; m8 = {}; limG = 1; dcL = dcR = dxL = dxR = 0; }
-            L[i] += ol; R[i] += orr;
+            const int m = juce::jmin (n, kChunk);
+            for (int i = 0; i < m; ++i)
+            {
+                float l = 0, r = 0, sr2 = 0, sd = 0;
+                for (auto& v : vs) if (v.on) { float pl = 0, pr = 0; tick (v, pl, pr); l += pl; r += pr; const float mono = (pl + pr) * 0.5f; sr2 += mono * sRev[v.lane]; sd += mono * sDly[v.lane]; }
+                const float b = tick808(); l += b; r += b;
+                bL[i] = l; bR[i] = r; rL[i] = sr2; rR[i] = sr2; dS[i] = sd;
+            }
+            rv.processStereo (rL, rR, m);
+            const int dT = juce::jlimit (16, dlN - 2, (int) std::lround (0.75 * 60.0 / juce::jmax (40.0f, bpm) * sr));   // ottavo puntato
+            for (int i = 0; i < m; ++i)
+            {
+                // delay ping-pong, ritorno filtrato
+                const int rd = (dlW - dT + dlN) % dlN;
+                const float oL = dlL[(size_t) rd], oR = dlR[(size_t) rd];
+                dlLp += (oR - dlLp) * 0.35f; dlLpR += (oL - dlLpR) * 0.35f;
+                dlL[(size_t) dlW] = dS[i] + dlLp * 0.38f; dlR[(size_t) dlW] = dlLpR * 0.38f; dlW = (dlW + 1) % dlN;
+                float l = (bL[i] + rL[i] * 0.9f + oL) * master, r = (bR[i] + rR[i] * 0.9f + oR) * master;
+                // DC e limitatore (picco istantaneo, rilascio 120 ms): l'uscita non supera mai -1 dBFS
+                const float yl = l - dxL + 0.9995f * dcL; dxL = l; dcL = yl; const float yr = r - dxR + 0.9995f * dcR; dxR = r; dcR = yr;
+                const float pk = juce::jmax (std::abs (yl), std::abs (yr)), thr = 0.89f;
+                const float want = pk * limG > thr ? thr / juce::jmax (1e-9f, pk) : 1.0f;
+                limG = want < limG ? want : limG + (1.0f - limG) * relK;
+                float ol = yl * limG, orr = yr * limG;
+                if (! std::isfinite (ol) || ! std::isfinite (orr)) { ol = orr = 0; for (auto& v : vs) v = {}; m8 = {}; limG = 1; dcL = dcR = dxL = dxR = 0; rv.reset(); std::fill (dlL.begin(), dlL.end(), 0.0f); std::fill (dlR.begin(), dlR.end(), 0.0f); }
+                L[i] += ol; R[i] += orr;
+            }
+            L += m; R += m; n -= m;
         }
     }
     float gainReduction() const { return limG; }
@@ -137,6 +168,10 @@ private:
     struct M8 { bool on = false, slide = false; int kind = 0; float f = 55, tgt = 55, ph = 0, ph2 = 0, t = 0, amp = 0, rel = 1, lp = 0; double left = 0; } m8;
     std::array<Voice, 72> vs; double sr = 48000; juce::uint32 nz = 0x12345u;
     std::shared_ptr<const Sounds> snd { std::make_shared<Sounds>() }, cur;
+    static constexpr int kChunk = 256;
+    float bL[kChunk] {}, bR[kChunk] {}, rL[kChunk] {}, rR[kChunk] {}, dS[kChunk] {};
+    float sRev[NL] {}, sDly[NL] {};
+    juce::Reverb rv; std::vector<float> dlL, dlR; int dlN = 0, dlW = 0; float dlLp = 0, dlLpR = 0;
     float limG = 1, relK = 0.00012f, dcL = 0, dcR = 0, dxL = 0, dxR = 0;
     static float hz (int n) { return 440.0f * std::pow (2.0f, (n - 69) / 12.0f); }
     static float panOf (int l) { static const float p[NL] = { 0, -0.05f, 0.25f, -0.3f, 0, -0.15f, 0.35f, 0, -0.35f, -0.05f, 0.2f, 0.3f }; return p[juce::jlimit (0, NL - 1, l)]; }
