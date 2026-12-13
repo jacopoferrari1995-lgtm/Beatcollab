@@ -133,7 +133,7 @@ public:
     void openEditor (int lane); void closeEditor(); void edRange(); void edCommit(); bool editKey (const juce::KeyPress&);
     void paintEditor (juce::Graphics&);
     // ---- analisi di un file trascinato
-    juce::Rectangle<float> openFileR { 990, 22, 154, 22 }, fixR { 600, 160, 290, 18 }, anKeyR, anGrooveR, anBuildR, anGiroR, anCloseR; std::vector<juce::Rectangle<float>> anChordR;
+    juce::Rectangle<float> openFileR { 990, 22, 154, 22 }, capR { 830, 22, 156, 22 }, seqGenR { 644, 195, 142, 15 }, seqKitR { 198, 195, 88, 15 }, fixR { 600, 160, 290, 18 }, anKeyR, anGrooveR, anBuildR, anGiroR, anCloseR; std::vector<juce::Rectangle<float>> anChordR;
     int anGroove = -1; void openAnalysis (const juce::File&); void paintAnalysis (juce::Graphics&); bool anMouseDown (juce::Point<float>); void edMouseDown (const juce::MouseEvent&, juce::Point<float>); void edMouseDrag (const juce::MouseEvent&, juce::Point<float>); void edMouseUp (juce::Point<float>);
     float edX (float t) const { return edGridR.getX() + edGridR.getWidth() * t / (BARS * BPB); }
     float edRowH() const { return edGridR.getHeight() / (float) (edHi - edLo + 1); }

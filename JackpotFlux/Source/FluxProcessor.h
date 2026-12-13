@@ -139,16 +139,24 @@ public:
 
     // ---- carattere della melodia (-1 automatico) e varianti da ascoltare una dopo l'altra
     int melCharSel = -1;
-    struct Variants { int lane = -1; std::vector<std::array<std::vector<Note>, NL>> v; juce::StringArray label; std::array<std::vector<Note>, NL> orig; int cur = -1; bool open = false; };
+    struct Variants { int lane = -1; int style = -1; std::vector<std::array<std::vector<Note>, NL>> v; juce::StringArray label; std::array<std::vector<Note>, NL> orig; int cur = -1; bool open = false; };
     Variants vars;
-    void makeVariants (int lane, int n = 8, bool append = false);          // lane -4 = tutta la batteria
+    void makeVariants (int lane, int n = 8, bool append = false, int style = -1);   // lane -4 = tutta la batteria; style: groove della batteria
     void auditionVariant (int i); void keepVariant(); void cancelVariants();
     // ---- consigli
     struct Tip { juce::String text; int action = 0; juce::String button; };
     std::vector<Tip> tips(); void doTip (int action);
+    // ---- cattura del MIDI in ingresso (la clip sulla traccia di Flux)
+    std::atomic<int> capState { 0 };                                     // 0 spento, 1 pronto (aspetta il play), 2 ascolta, 3 finito
+    struct CapEv { float t; int note, vel, ch; bool on; };
+    std::array<CapEv, 4096> capBuf {}; std::atomic<int> capN { 0 }; std::atomic<float> capPos { 0 }; double capStart = 0;
+    bool finishCapture();                                                // costruisce il MIDI e lo analizza (dal timer)
+    // ---- batteria da uno stile scelto, kit dalla libreria
+    int drumStyle = -1;
+    void drumKit (int source);                                           // 0 synth, 1 cyber, 2 tuoi campioni, 3 cartella del kit
 private:
     void publish (std::shared_ptr<const Snap> s) { ++snapGen; auto old = std::atomic_exchange (&snapPtr, std::move (s)); if (old != nullptr) { const juce::ScopedLock l (retiredLock); retired.push_back (std::move (old)); } if (secDiff) rebuildSecSnaps(); }
-    void timerCallback() override { const juce::ScopedLock l (retiredLock); retired.erase (std::remove_if (retired.begin(), retired.end(), [] (const std::shared_ptr<const Snap>& x) { return x.use_count() == 1; }), retired.end()); }
+    void timerCallback() override { if (capState.load() == 3) finishCapture(); const juce::ScopedLock l (retiredLock); retired.erase (std::remove_if (retired.begin(), retired.end(), [] (const std::shared_ptr<const Snap>& x) { return x.use_count() == 1; }), retired.end()); }
     double sr = 48000, ownPpq = 0, lastEnd = -1; int lastSection = -1; bool loadingSec = false;
     BarEvents cache[2]; int cacheBar[2] { -9999, -9999 }; juce::uint32 cacheKey[2] {};
     struct Pending { double end; int ch, note; }; Pending pend[512]; int np = 0;

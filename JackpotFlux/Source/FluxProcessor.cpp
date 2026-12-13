@@ -51,10 +51,11 @@ void Processor::handleAsyncUpdate()
     edit ([this, s] (Snap& S) { S.mute = sections[(size_t) s].mute; });
 }
 // ---------------------------------------------------------------------------------------------------- varianti
-void Processor::makeVariants (int lane, int n, bool append)
+void Processor::makeVariants (int lane, int n, bool append, int style)
 {
     const auto M = snap();
     if (! append || ! vars.open || vars.lane != lane) { remember(); vars = {}; vars.lane = lane; vars.orig = M->lane; vars.open = true; }
+    vars.style = style;
     auto target = [lane] (int l) { return lane == -4 ? l <= PERC : l == lane; };
     // tutto il resto resta com'e': la contro risponde alla tua melodia, l'808 segue la tua cassa
     Fixed F = fixedOn ? fixed : Fixed();
@@ -64,10 +65,13 @@ void Processor::makeVariants (int lane, int n, bool append)
     {
         GenOpts o; o.section = mainSec;
         if (lane == MEL) o.melChar = melCharSel >= 0 ? melCharSel : (base + k) % kMelChars;
-        const Snap A = makeFromGroove (groove, giro, M->key, M->minor, half, (juce::uint32) rng.nextInt() | 1u, &F, o);
+        Fixed F2 = F;
+        if (style >= 0 && lane == -4) F2.has[BASS] = false;   // batteria di un altro stile: l'808 la segue
+        const Snap A = makeFromGroove (style >= 0 && lane == -4 ? style : groove, giro, M->key, M->minor, half, (juce::uint32) rng.nextInt() | 1u, &F2, o);
         std::array<std::vector<Note>, NL> v {}; int cnt = 0;
+        if (style >= 0 && lane == -4) { v[BASS] = A.lane[BASS]; }
         for (int l = 0; l < NL; ++l) if (target (l)) { v[(size_t) l] = A.lane[(size_t) l]; cnt += (int) A.lane[(size_t) l].size(); }
-        juce::String lab = lane == MEL ? juce::String (melCharName (A.melChar)) : lane == -4 ? juce::String ("BATTERIA") : juce::String (laneName (lane));
+        juce::String lab = lane == MEL ? juce::String (melCharName (A.melChar)) : lane == -4 ? (style >= 0 ? grooveName (style) : juce::String ("BATTERIA")) : juce::String (laneName (lane));
         lab << "  -  " << juce::String (cnt) << " note";
         vars.v.push_back (v); vars.label.add (lab);
     }
@@ -75,10 +79,45 @@ void Processor::makeVariants (int lane, int n, bool append)
 void Processor::auditionVariant (int i)
 {
     if (! vars.open) return;
-    const int lane = vars.lane; auto target = [lane] (int l) { return lane == -4 ? l <= PERC : l == lane; };
+    const int lane = vars.lane; const bool withBass = lane == -4 && vars.style >= 0;
+    auto target = [lane, withBass] (int l) { return lane == -4 ? (l <= PERC || (withBass && l == BASS)) : l == lane; };
     const auto src = i < 0 || i >= (int) vars.v.size() ? vars.orig : vars.v[(size_t) i];
     edit ([&] (Snap& s) { for (int l = 0; l < NL; ++l) if (target (l)) s.lane[(size_t) l] = src[(size_t) l]; });
     vars.cur = i < 0 || i >= (int) vars.v.size() ? -1 : i;
+}
+bool Processor::finishCapture()
+{
+    capState = 0;
+    const int n = capN.load(); if (n <= 0) return false;
+    // coppie nota accesa / spenta -> note
+    std::vector<std::pair<int, std::vector<Note>>> outTracks;   // canale 10 = batteria
+    juce::MidiMessageSequence mel, drm;
+    for (int i = 0; i < n; ++i)
+    {
+        const auto& e = capBuf[(size_t) i]; auto& seq = e.ch == 10 ? drm : mel;
+        seq.addEvent (e.on ? juce::MidiMessage::noteOn (e.ch, e.note, (juce::uint8) juce::jlimit (1, 127, e.vel)) : juce::MidiMessage::noteOff (e.ch, e.note), e.t * 960.0);
+    }
+    juce::MidiFile mf; mf.setTicksPerQuarterNote (960);
+    for (auto* s : { &mel, &drm }) if (s->getNumEvents() > 0) { s->updateMatchedPairs(); s->addEvent (juce::MidiMessage::tempoMetaEvent ((int) (60000000.0 / juce::jmax (40.0, uiBpm.load()))), 0); mf.addTrack (*s); }
+    auto dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot").getChildFile ("Flux").getChildFile ("Catture"); dir.createDirectory();
+    auto f = dir.getNonexistentChildFile ("cattura " + juce::Time::getCurrentTime().formatted ("%d-%m %H.%M"), ".mid");
+    { juce::FileOutputStream os (f); if (! os.openedOk()) return false; mf.writeTo (os); }
+    return analyseFile (f);
+}
+void Processor::drumKit (int source)
+{
+    auto d = std::make_shared<DrumSounds> (defaultDrumSounds()); eng.setDrumSounds (d);
+    for (int l = KICK; l <= PERC; ++l)
+    {
+        if (lockLane[(size_t) l]) continue;
+        LaneSound s = (*sounds())[(size_t) l];
+        if (source == 0) { s.kind = 0; s.smp = nullptr; s.synth = rng.nextInt (synthCount (l)); s.folder = {}; setSound (l, s); }
+        else if (source == 1) { for (int k = 0; k < 20; ++k) { randomSound (l, 0); if ((*sounds())[(size_t) l].kind == 1) break; } }
+        else randomSound (l, source == 3 ? 3 : 2);
+    }
+    if (source >= 2)
+        for (int r : { (int) DR_CLAP, (int) DR_OHAT, (int) DR_CRASH, (int) DR_RIM })
+        { auto pool = rowPool (r); if (! pool.empty()) for (int k = 0; k < 4; ++k) if (loadRowFile (r, pool[(size_t) rng.nextInt ((int) pool.size())])) break; }
 }
 void Processor::keepVariant() { vars.open = false; remember(); }
 void Processor::cancelVariants() { auditionVariant (-1); vars.open = false; }
@@ -217,7 +256,7 @@ void Processor::loadGroove (int g, int gi, int key, bool minor, bool h, bool rem
     if (fixedOn && key != fixedKey)
     {   // le parti del file seguono la nuova tonalita' (spostamento piu' corto)
         int d = ((key - fixedKey) % 12 + 12) % 12; if (d > 6) d -= 12;
-        for (int l = BASS; l < NL; ++l) for (auto& n : fixed.lane[(size_t) l]) n.note = juce::jlimit (0, 127, n.note + d);
+        for (int l = BASS; l < NL; ++l) if (! (l == CHOP && fixed.loopChop)) for (auto& n : fixed.lane[(size_t) l]) n.note = juce::jlimit (0, 127, n.note + d);
         fixedKey = key;
     }
     GenOpts opt; opt.melChar = melCharSel; opt.section = S_HOOK;
@@ -436,6 +475,7 @@ void Processor::applyAnalysis (int mode, int grooveChoice)
     int gi = -1;
     if (! an.chords.empty()) { if (an.giroMatch >= 0) gi = an.giroMatch; else F.giro = an.chords; }
     if (mode == 0) for (int l = 0; l < NL; ++l) if (an.has[(size_t) l]) { F.lane[(size_t) l] = an.lane[(size_t) l]; F.has[(size_t) l] = true; lockLane[(size_t) l] = true; }
+    F.loopChop = mode == 0 && an.kind == AK_AUDIO_MEL;
     fixed = F; fixedOn = fixed.any(); fixedKey = an.key; fixedName = an.name;
     const bool hasHarm = ! an.chords.empty();
     const int key = hasHarm ? an.key : snap()->key; const bool mn = hasHarm ? an.minor : snap()->minor;
@@ -640,6 +680,25 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     const bool preview = ! playing && v ("play") > 0.5f;
     if (preview) { p0 = ownPpq; ownPpq += N * bpm / 60.0 / sr; } else if (! playing) ownPpq = 0;
     uiBpm = bpm;
+    // CATTURA: il MIDI che arriva sulla traccia (la tua clip) viene registrato per 8 battute e poi analizzato
+    if (playing && capState.load() == 1) { capStart = std::floor (p0 / BPB) * BPB; capN = 0; capState = 2; }
+    if (capState.load() == 2)
+    {
+        if (! playing) capState = 3;
+        else
+        {
+            for (const auto m : in)
+            {
+                const auto& msg = m.getMessage(); if (! msg.isNoteOnOrOff()) continue;
+                const float t = (float) (p0 + m.samplePosition * bpm / 60.0 / sr - capStart);
+                if (t < -0.1f) continue;
+                const int k = capN.load(); if (k < (int) capBuf.size()) { capBuf[(size_t) k] = { juce::jmax (0.0f, t), msg.getNoteNumber(), msg.getVelocity(), msg.getChannel(), msg.isNoteOn() }; capN = k + 1; }
+            }
+            capPos = (float) (p0 - capStart);
+            if (p0 - capStart >= BARS * BPB) capState = 3;
+        }
+        if (capState.load() == 2) { lastEnd = -1; return; }   // mentre ascolta, Flux sta zitto
+    }
     const bool drum1 = v ("drum1") > 0.5f;
     auto chOf = [drum1] (int l) { return drum1 && isDrum (l) ? 1 : l + 1; };
     auto flushAll = [&] (int at) { for (int i = 0; i < np; ++i) midi.addEvent (juce::MidiMessage::noteOff (pend[i].ch, pend[i].note), at); np = 0; for (int c = 1; c <= 16; ++c) midi.addEvent (juce::MidiMessage::allNotesOff (c), at); };
@@ -682,7 +741,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
             if (a < s0 || a >= s1) continue;
             const int off = (int) (a - s0), ch = chOf (e.lane);
             // la stessa nota ancora accesa (roll, ripetizioni): si chiude subito prima, cosi' il suo note-off non taglia quella nuova
-            const int note = juce::jlimit (0, 127, e.note + (isDrum (e.lane) ? 0 : trans));
+            const int note = juce::jlimit (0, 127, e.note + (isDrum (e.lane) || (e.lane == CHOP && SB->chopLoop) ? 0 : trans));
             for (int i = 0; i < np; ++i) if (pend[i].ch == ch && pend[i].note == note) { midi.addEvent (juce::MidiMessage::noteOff (ch, note), off); pend[i] = pend[--np]; break; }
             midi.addEvent (juce::MidiMessage::noteOn (ch, note, (juce::uint8) e.vel), off);
             if (np < 512) pend[np++] = { t + juce::jmax (0.02f, e.len), ch, note };

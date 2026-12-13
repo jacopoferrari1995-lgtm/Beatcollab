@@ -202,6 +202,36 @@ int main (int argc, char** argv)
         bool st = true; for (int s = 0; s < NSEC; ++s) st &= same (r.snapForSec (s)->lane[MEL], q.snapForSec (s)->lane[MEL]);
         std::printf ("STATO sezioni %s\n", st ? "ok" : "DIVERSO");
     }
+    {   // CATTURA del MIDI in ingresso, SAMPLE come parte principale, BATTERIA da uno stile
+        Processor q; q.capState = 1; PH ph; ph.bpm = 100; q.setPlayHead (&ph); q.prepareToPlay (44100, 512);
+        // una clip: accordi Am F C G una battuta ciascuno, ripetuti
+        const int ch[4][3] = { { 57, 60, 64 }, { 53, 57, 60 }, { 48, 52, 55 }, { 55, 59, 62 } };
+        juce::int64 t = 0; const double spb = 44100.0 * 60 / 100;
+        while (t < (juce::int64) (spb * 4 * 9))
+        {
+            juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; ph.ppq = t / spb;
+            for (int i = 0; i < 512; ++i) { const double beat = (t + i) / spb; const double fr = beat - std::floor (beat);
+                if (std::fmod (beat, 4.0) < 1e-9 + 1.0 / spb || (fr < 1.0 / spb && ((int) std::floor (beat)) % 4 == 0)) { const int bar = ((int) std::floor (beat) / 4) % 4; for (int n : ch[bar]) m.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 90), i); }
+                if (fr < 1.0 / spb && ((int) std::floor (beat)) % 4 == 3) { const int bar = ((int) std::floor (beat) / 4) % 4; for (int n : ch[bar]) m.addEvent (juce::MidiMessage::noteOff (1, n), i); } }
+            q.processBlock (b, m); t += 512;
+            if (q.capState.load() == 3) break;
+        }
+        q.setPlayHead (nullptr); const bool done = q.capState.load() == 3; q.finishCapture();
+        juce::StringArray cs; for (auto& c2 : q.an.chords) cs.add (chordName (q.an.key, c2));
+        std::printf ("CATTURA: finita %s, analisi %s, %s, giro %s\n", done ? "si" : "NO", q.an.ok ? anKindName (q.an.kind) : "NO", keyNameIt (q.an.key, q.an.minor).toRawUTF8(), cs.joinIntoString (" ").toRawUTF8());
+        // sample come parte principale: un loop armonico audio di Flux stesso
+        Processor a; a.loadGroove (jpg::styleIndex ("Boom Bap"), -1, 2, true, false); a.uiBpm = 90; a.edit ([] (Snap& s) { for (int l = 0; l < NL; ++l) s.mute[(size_t) l] = ! (l == CHORDS || l == PAD); });
+        auto w = a.exportWav (4, -1); const auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("mio loop 90bpm.wav"); f.deleteFile(); w.copyFileTo (f);
+        a.analyseFile (f); a.applyAnalysis (0, jpg::styleIndex ("Boom Bap")); auto S = a.snap();
+        a.setV ("song", 1); a.setSong (songForms()[0].parts); int heard = 0, tb = songBars (*a.song()), transp = 0; a.setV ("movement", 1); a.setV ("space", 1);
+        for (int b2 = 0; b2 < tb; ++b2) { Macros M; BarCtx bc; a.barFor (b2, M, bc); BarEvents be; renderBar (*a.snapForSec (bc.sec), M, 3, b2, be, &bc); for (int k = 0; k < be.n; ++k) if (be.ev[k].lane == CHOP) { ++heard; transp += be.ev[k].note != 60; } }
+        std::printf ("SAMPLE: tipo %s, loop nel beat %s, suona in %d battute su %d del brano (attacchi), trasposto %d, accordi Flux spenti %s\n", anKindName (a.an.kind), S->chopLoop ? "si" : "NO", heard, tb, transp, S->mute[CHORDS] && S->mute[MEL] ? "si" : "NO");
+        // batteria da uno stile: varianti con l'808 che segue
+        Processor d; d.loadGroove (jpg::styleIndex ("Trap"), -1, 9, true, false); d.makeVariants (-4, 4, false, jpg::styleIndex ("Boom Bap")); d.auditionVariant (0);
+        int with = 0; auto D2 = d.snap(); for (auto& bn : D2->lane[BASS]) { bool k = false; for (auto& x : D2->lane[KICK]) k |= std::abs (x.t - bn.t) < 0.3f; with += k; }
+        std::printf ("BATTERIA DA STILE: %s, 808 sulla cassa %d/%d\n", d.vars.label[0].toRawUTF8(), with, (int) D2->lane[BASS].size()); d.keepVariant();
+        d.drumKit (0); d.drumKit (1); std::printf ("KIT: cyber cassa tipo %d\n", (*d.sounds())[KICK].kind);
+    }
     {   // FASE 3: brano, passaggi, idee pronte, umanita', lucchetti, 8 battute
         Processor q; const auto& F = songForms();
         int bad = 0; for (auto& pr : fluxPresets()) if (jpg::styleIndex (pr.groove) < 0 || giroIndex (pr.giro) < 0) { ++bad; std::printf ("  idea rotta: %s (%s / %s)\n", pr.name, pr.groove, pr.giro); }

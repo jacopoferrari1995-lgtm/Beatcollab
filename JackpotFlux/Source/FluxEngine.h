@@ -67,13 +67,14 @@ struct Snap
     int key = 9; bool minor = true; int fam = 0;
     std::array<bool, kDR> rowMute {};   // righe del sequencer di batteria spente
     int melChar = 0;                     // carattere con cui e' stata scritta la melodia
+    bool chopLoop = false;               // la corsia CHOP e' il tuo sample: suona intero, a tempo, senza effetti di macro e regole
 };
 struct Macros { float density = 0.5f, energy = 0.5f, movement = 0.3f, space = 0.0f, human = 0.5f; };
 // contesto di una battuta nel brano: mute della sezione e ruolo della battuta
 enum BarRole { R_NORMAL = 0, R_FILL, R_BUILD, R_DROP };
 struct BarCtx { std::array<bool, NL> mute {}; int role = R_NORMAL; bool useMute = false; int sec = -1; juce::uint32 seedAdd = 0; };
 // parti che vengono da un file dell'utente (MIDI o audio analizzato): restano come sono, Flux costruisce il resto intorno
-struct Fixed { std::array<std::vector<Note>, NL> lane; std::array<bool, NL> has {}; std::vector<jpg::Chd> giro; bool any() const { for (bool b : has) if (b) return true; return ! giro.empty(); } };
+struct Fixed { std::array<std::vector<Note>, NL> lane; std::array<bool, NL> has {}; std::vector<jpg::Chd> giro; bool loopChop = false; bool any() const { for (bool b : has) if (b) return true; return ! giro.empty(); } };
 // porta una parte lunga N battiti a 8 battute (ripetuta o tagliata)
 inline std::vector<Note> loopTo32 (const std::vector<Note>& v, float lenBeats)
 {
@@ -262,6 +263,12 @@ inline Snap makeFromGroove (int g, int giro, int key, bool minor, bool half, juc
     // armonia, chitarra, pad, arpeggio, melodia a motivo, contro, chop: dalla famiglia del groove
     S.fam = famOf (D);
     { Composer C (S, S.fam, half, seed, ch); C.fx = fx; C.melChar = opt.melChar; C.secRole = opt.section; C.all(); S.melChar = C.usedMelChar; }
+    if (fx != nullptr && fx->loopChop)
+    {   // il sample e' la parte principale: armonia e melodia di Flux si fanno da parte (le riaccendi se vuoi)
+        S.chopLoop = true;
+        for (int l : { CHORDS, GUITAR, PAD, ARP, MEL, COUNTER }) S.mute[(size_t) l] = true;
+        S.mute[CHOP] = false;
+    }
     S.rules = { { BASS, MEL, DIRADA, false }, { SNARE, HATS, DIRADA, true }, { BASS, HATS, ROLL, false }, { MEL, COUNTER, RISPONDE, false }, { MEL, ARP, DIRADA, false } };
     return S;
 }
@@ -283,6 +290,11 @@ inline void renderBar (const Snap& S, const Macros& M, juce::uint32 seed, int ab
     for (int l = 0; l < NL; ++l)
     {
         if (mute[(size_t) l]) continue;
+        if (l == CHOP && S.chopLoop)
+        {   // il sample dell'utente: le note cosi' come sono (niente spazio, densita', umanita')
+            for (auto& n : S.lane[CHOP]) { const float t = n.t - pb * BPB; if (t >= -1e-3f && t < BPB) tmp.add ({ CHOP, n.note, n.vel, juce::jmax (0.0f, t), n.len }); }
+            continue;
+        }
         const bool canVar = S.var[(size_t) l];
         // SPACE: le corsie si tolgono in ordine
         const float sp = M.space;
@@ -399,7 +411,7 @@ inline void renderBar (const Snap& S, const Macros& M, juce::uint32 seed, int ab
     if (M.human > 0.001f)
         for (int q = 0; q < tmp.n; ++q)
         {
-            auto& e = tmp.ev[q]; if (e.lane == KICK) continue;
+            auto& e = tmp.ev[q]; if (e.lane == KICK || (e.lane == CHOP && S.chopLoop)) continue;
             const juce::uint32 h = hsh (seed ^ 0x5bd1e995u, (juce::uint32) e.lane, (juce::uint32) absBar, (juce::uint32) std::lround (e.t * 96) * 131u + (juce::uint32) e.note);
             const float jit = (rnd01 (h) - 0.5f) * 2.0f * (isPoly (e.lane) ? 0.006f : 0.012f);
             e.t = juce::jlimit (0.0f, 3.98f, e.t + (famFeel (S.fam, e.lane) * 2.0f + jit) * M.human);

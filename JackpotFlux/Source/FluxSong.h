@@ -72,6 +72,7 @@ inline std::array<bool, NL> secMute (int s, const std::array<bool, NL>& base, co
         case S_BREAK:  off ({ KICK, SNARE, PERC, BASS, CHORDS, GUITAR }); on ({ PAD }); break;
         default:       off ({ KICK, SNARE, PERC, BASS, ARP, CHOP }); break;
     }
+    if (S.chopLoop && ! base[CHOP]) m[CHOP] = false;   // il tuo sample suona in tutte le sezioni
     return m;
 }
 }

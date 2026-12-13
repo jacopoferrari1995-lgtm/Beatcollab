@@ -367,7 +367,7 @@ inline Analysis analyseAudio (const juce::File& f, const juce::File& sliceDir)
     }
     A.bpm = std::round (bpm * 10) / 10;
     const double spb = 60.0 / A.bpm;   // secondi per battito
-    { double beats = lenSec / spb; int bars = (int) std::round (beats / 4); bars = juce::jlimit (1, 8, bars <= 1 ? 1 : bars <= 2 ? 2 : bars <= 4 ? 4 : 8); A.loopBeats = bars * 4.0f; }
+    { const double beats = lenSec / spb; const int bars = juce::jlimit (1, 8, 1 << juce::jlimit (0, 3, (int) std::round (std::log2 (juce::jmax (1.0, beats / 4))))); A.loopBeats = bars * 4.0f; }
     // ---- attacchi (picchi del flusso)
     std::vector<int> onF; { float mx = 0; for (float v : flux) mx = juce::jmax (mx, v);
       for (size_t i = 1; i + 1 < flux.size(); ++i)

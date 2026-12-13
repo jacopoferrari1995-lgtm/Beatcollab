@@ -160,6 +160,11 @@ void Editor::paint (juce::Graphics& g)
     auto S = proc.snap(); const auto M = proc.macros(); auto snd = proc.sounds();
     skin::chipDraw (g, themeR, false);
     chip (g, openFileR, U ("PARTI DA UN MIDI O WAV"), proc.fixedOn, K::cyan, 7.0f);
+    {
+        const int cs = proc.capState.load(); const bool blink = (juce::Time::getMillisecondCounter() / 400) % 2 == 0;
+        const juce::String t = cs == 1 ? U ("PRONTO: PREMI PLAY") : cs == 2 ? U ("ASCOLTO ") + juce::String (juce::jmin (8, (int) (proc.capPos.load() / 4) + 1)) + U ("/8  (clic = basta)") : U ("CATTURA IL MIDI");
+        chip (g, capR, t, cs > 0 && (cs == 2 || blink), K::red, 6.5f);
+    }
     // ---------------- 1 parti da
     chip (g, grooveR.withTrimmedRight (20), grooveName (proc.groove) + "  v", false, K::cyan, 8.5f);
     chip (g, giroR.withTrimmedRight (20), (proc.fixedOn && ! proc.fixed.giro.empty() ? U ("GIRO DEL TUO FILE") : proc.giro < 0 ? juce::String ("GIRO AUTO") : giroName (proc.giro).toUpperCase()) + "  v", proc.giro >= 0 || proc.fixedOn, K::cyan, 7.5f);
@@ -439,6 +444,14 @@ void Editor::mouseDown (const juce::MouseEvent& e)
     if (tipsR.contains (p)) { tipsOpen = ! tipsOpen; if (tipsOpen) tipList = proc.tips(); repaint(); return; }
     if (secDiffR.contains (p)) { proc.secDiff = ! proc.secDiff; if (proc.secDiff) proc.buildSectionPatterns(); info = proc.secDiff ? U ("Strofa, pre-hook e bridge hanno parti loro: il brano non ripete sempre le stesse 8 battute.") : U ("Tutte le sezioni usano lo stesso pattern."); repaint(); return; }
     if (proc.anOpen && edR.contains (p)) { anMouseDown (p); return; }
+    if (capR.contains (p))
+    {
+        const int cs = proc.capState.load();
+        if (cs == 0) { proc.capState = 1; info = U ("Metti la clip MIDI sulla traccia di Flux (o un'altra traccia con MIDI To = Flux) e premi play: Flux ascolta 8 battute e poi la analizza."); }
+        else if (cs == 1) { proc.capState = 0; info = {}; }
+        else proc.capState = 3;   // basta cosi': analizza quello che ha sentito
+        repaint(); return;
+    }
     if (openFileR.contains (p))
     {
         chooser = std::make_unique<juce::FileChooser> (U ("Un MIDI o un audio da cui partire"), juce::File(), "*.mid;*.midi;*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
@@ -951,11 +964,13 @@ void Editor::paintAnalysis (juce::Graphics& g)
     // cosa tiene
     juce::StringArray keep; for (int l = 0; l < NL; ++l) if (A.has[(size_t) l]) keep.add (laneName (l));
     g.setFont (f (8.5f)); g.setColour (K::sub);
-    g.drawFittedText (U ("COSTRUISCI INTORNO: tiene ") + keep.joinIntoString (", ") + U (" come sono (bloccate) e scrive il resto nel giro.   SOLO IL GIRO: usa tonalita' e accordi, riscrive tutto."),
+    g.drawFittedText (A.kind == AK_AUDIO_MEL ? U ("USA IL SAMPLE NEL BEAT: il loop suona intero e a tempo in tutte le sezioni (corsia CHOP), Flux scrive batteria e 808 sul suo giro e lascia spazio. Imposta Ableton a ") + juce::String (A.bpm, 1) + U (" BPM.   PRENDI ISPIRAZIONE: tonalita', tempo e giro, il sample non suona.")
+                                            : U ("COSTRUISCI INTORNO: tiene ") + keep.joinIntoString (", ") + U (" come sono (bloccate) e scrive il resto nel giro.   SOLO IL GIRO: usa tonalita' e accordi, riscrive tutto."),
                       juce::Rectangle<int> (42, 588, 840, 28), juce::Justification::topLeft, 2);
-    anBuildR = { 42, 622, 200, 30 }; anGiroR = { 248, 622, 150, 30 }; anCloseR = { 790, 622, 100, 30 };
-    chip (g, anBuildR, U ("COSTRUISCI INTORNO"), true, K::mint, 9.0f);
-    chip (g, anGiroR, U ("SOLO IL GIRO"), false, K::cyan, 8.5f, ! harm);
+    anBuildR = { 42, 622, 220, 30 }; anGiroR = { 268, 622, 170, 30 }; anCloseR = { 790, 622, 100, 30 };
+    const bool aud = A.kind == AK_AUDIO_MEL;
+    chip (g, anBuildR, aud ? U ("USA IL SAMPLE NEL BEAT") : U ("COSTRUISCI INTORNO"), true, K::mint, 8.5f);
+    chip (g, anGiroR, aud ? U ("PRENDI ISPIRAZIONE") : U ("SOLO IL GIRO"), false, K::cyan, 8.5f, ! harm);
     chip (g, anCloseR, "CHIUDI", false, K::sub, 8.5f);
 }
 bool Editor::anMouseDown (juce::Point<float> p)
@@ -1045,6 +1060,8 @@ void Editor::paintSeq (juce::Graphics& g, const BarEvents* be, int base)
     { if (allLock) { g.setColour (K::cyan.withAlpha (0.15f)); g.fillRoundedRectangle (seqLockR, 4); } padlock (g, seqLockR, allLock, K::cyan); }
     for (int i = 0; i < 4; ++i) chip (g, seqPageR[i], juce::String (i * 2 + 1) + "-" + juce::String (i * 2 + 2), seqPage == i, K::amber, 6.5f);
     chip (g, seqCopyR, U ("COPIA SU TUTTE"), false, K::amber, 6.0f);
+    chip (g, seqGenR, U ("GENERA PER GENERE  v"), false, K::amber, 6.0f);
+    chip (g, seqKitR, U ("KIT  v"), false, K::mint, 6.0f);
     chip (g, seqDragR, proc.fmtWav ? U ("BATTERIA WAV \xe2\x87\xa2") : U ("BATTERIA MIDI \xe2\x87\xa2"), dragging && dragLane == -4, K::mint, 6.0f);
     { // la pagina che sta suonando
         const double ppq = proc.uiPpq.load(); const int pb = (int) std::floor (std::fmod (ppq / BPB, (double) BARS)) / 2;
@@ -1124,6 +1141,37 @@ bool Editor::seqMouseDown (const juce::MouseEvent& e, juce::Point<float> p)
         proc.remember(); info = U ("Battute ") + juce::String (pg * 2 + 1) + "-" + juce::String (pg * 2 + 2) + U (" copiate su tutto il pattern."); repaint(); return true;
     }
     if (seqDragR.contains (p)) return false;   // trascinamento: export
+    if (seqGenR.contains (p))
+    {
+        juce::PopupMenu m; std::map<int, juce::PopupMenu> sub; const auto& D = jpg::dstyles();
+        for (int i = 0; i < (int) D.size(); ++i) sub[famOf (D[(size_t) i])].addItem (1 + i, D[(size_t) i].name, true, proc.groove == i);
+        m.addSectionHeader (U ("BATTERIA NUOVA DA UNO STILE  (8 varianti da ascoltare)"));
+        for (auto& kv : sub) m.addSubMenu (famName (kv.first), kv.second);
+        juce::Component::SafePointer<Editor> sp (this);
+        m.showMenuAsync (menuOpts (K::amber), [sp] (int r) { if (sp == nullptr || r <= 0) return; sp->editLane = -1; sp->tipsOpen = false; sp->proc.makeVariants (-4, 8, false, r - 1); sp->proc.auditionVariant (0); sp->repaint(); });
+        return true;
+    }
+    if (seqKitR.contains (p))
+    {
+        juce::PopupMenu m; m.addSectionHeader (U ("SUONI DELLA BATTERIA"));
+        m.addItem (1, U ("Synth interni")); m.addItem (2, U ("Cyber (motore di Overclock)")); m.addItem (3, U ("Dalla tua libreria (cartelle del Sampler e SCAN)"));
+        m.addItem (4, proc.kitFolder.isEmpty() ? U ("Dalla cartella del kit (scegline una)") : U ("Dalla cartella del kit: ") + juce::File (proc.kitFolder).getFileName(), proc.kitFolder.isNotEmpty());
+        m.addItem (5, U ("Scegli la cartella del kit..."));
+        juce::Component::SafePointer<Editor> sp (this);
+        m.showMenuAsync (menuOpts (K::mint), [sp] (int r)
+        {
+            if (sp == nullptr || r <= 0) return;
+            if (r == 5)
+            {
+                sp->chooser = std::make_unique<juce::FileChooser> (U ("Cartella del kit"), juce::File (sp->proc.kitFolder));
+                sp->chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [sp] (const juce::FileChooser& fc)
+                { if (sp == nullptr || ! fc.getResult().isDirectory()) return; const int n = sp->proc.setKitFolder (fc.getResult()); sp->proc.kitSource = 3; sp->proc.drumKit (3); sp->info = U ("Kit dalla cartella: ") + juce::String (n) + U (" suoni divisi per tipo."); sp->repaint(); });
+                return;
+            }
+            sp->proc.drumKit (r - 1); sp->repaint();
+        });
+        return true;
+    }
     for (int r = 0; r < kDR; ++r)
     {
         if (seqPrevR (r).contains (p) || seqNextR (r).contains (p))
