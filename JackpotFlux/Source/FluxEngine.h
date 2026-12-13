@@ -54,6 +54,15 @@ struct Macros { float density = 0.5f, energy = 0.5f, movement = 0.3f, space = 0.
 // contesto di una battuta nel brano: mute della sezione e ruolo della battuta
 enum BarRole { R_NORMAL = 0, R_FILL, R_BUILD, R_DROP };
 struct BarCtx { std::array<bool, NL> mute {}; int role = R_NORMAL; bool useMute = false; };
+// parti che vengono da un file dell'utente (MIDI o audio analizzato): restano come sono, Flux costruisce il resto intorno
+struct Fixed { std::array<std::vector<Note>, NL> lane; std::array<bool, NL> has {}; std::vector<jpg::Chd> giro; bool any() const { for (bool b : has) if (b) return true; return ! giro.empty(); } };
+// porta una parte lunga N battiti a 8 battute (ripetuta o tagliata)
+inline std::vector<Note> loopTo32 (const std::vector<Note>& v, float lenBeats)
+{
+    std::vector<Note> o; if (v.empty() || lenBeats <= 0.01f) return o;
+    for (float off = 0; off < 32.0f - 1e-3f; off += lenBeats) for (auto n : v) { n.t += off; if (n.t < 32.0f - 1e-3f) { n.len = juce::jmin (n.len, 32.0f - n.t); o.push_back (n); } }
+    return o;
+}
 struct Ev { int lane, note, vel; float t, len; };            // t in battiti dentro la battuta
 struct BarEvents { int n = 0; Ev ev[640]; void add (const Ev& e) { if (n < 640) ev[n++] = e; } };
 
@@ -151,7 +160,7 @@ inline int autoGiro (int g, bool minor, juce::uint32 seed)
     auto& v = c.empty() ? any : c; if (v.empty()) return -1;
     return v[(size_t) (seed % (juce::uint32) v.size())];
 }
-inline Snap makeFromGroove (int g, int giro, int key, bool minor, bool half, juce::uint32 seed)
+inline Snap makeFromGroove (int g, int giro, int key, bool minor, bool half, juce::uint32 seed, const Fixed* fx = nullptr)
 {
     Snap S; S.key = key; S.minor = minor; for (auto& v : S.var) v = true; S.var[KICK] = false; S.var[SNARE] = false;
     const auto& DS = jpg::dstyles(); if (g < 0 || g >= (int) DS.size()) return S;
@@ -164,6 +173,7 @@ inline Snap makeFromGroove (int g, int giro, int key, bool minor, bool half, juc
     // giro
     const auto& PB = jpg::progBank(); int gi = giro >= 0 && giro < (int) PB.size() ? giro : autoGiro (g, minor, seed);
     std::vector<jpg::Chd> ch; if (gi >= 0) { ch = PB[(size_t) gi].ch; S.minor = PB[(size_t) gi].minor; } else ch = { { 0, minor ? 0 : 1 } };
+    if (fx != nullptr && ! fx->giro.empty()) { ch = fx->giro; S.minor = minor; }
     // ---- batteria
     const int dBars = half ? BARS / 2 : BARS;   // in half time si scrivono due battute e si allungano
     const char* kA = pick (D.kick); const char* kB = pick (D.kick); const char* bk = pick (D.back);
@@ -203,9 +213,11 @@ inline Snap makeFromGroove (int g, int giro, int key, bool minor, bool half, juc
         for (int l : { KICK, SNARE, HATS, PERC })
         {
             auto& v = S.lane[(size_t) l]; std::vector<Note> o;
-            for (auto n : v) { const bool down = std::fmod (n.t, 4.0f) < 0.01f; if (! down && r.nextFloat() < D.drop) continue; if (! down) n.t = juce::jlimit (0.0f, 15.9f, n.t + (r.nextFloat() * 2 - 1) * D.drift / 96.0f); o.push_back (n); }
+            for (auto n : v) { const bool down = std::fmod (n.t, 4.0f) < 0.01f; if (! down && r.nextFloat() < D.drop) continue; if (! down) n.t = juce::jlimit (0.0f, BARS * BPB - 0.1f, n.t + (r.nextFloat() * 2 - 1) * D.drift / 96.0f); o.push_back (n); }
             v = o;
         }
+    // batteria del file: sostituisce quella del groove (l'808 poi segue la cassa del file)
+    if (fx != nullptr && (fx->has[KICK] || fx->has[SNARE] || fx->has[HATS] || fx->has[PERC])) for (int l = KICK; l <= PERC; ++l) S.lane[(size_t) l] = fx->lane[(size_t) l];
     // ---- armonia: un accordo per battuta (giro da 2 accordi: due battute ciascuno se serve)
     auto chordAt = [&] (int bar) { return ch[(size_t) ((ch.size() == 2 ? bar / 2 : bar) % (int) ch.size())]; };
     auto rootNote = [&] (const jpg::Chd& c, int base) { int n = base + ((key + c.root) % 12); return n; };
@@ -230,7 +242,7 @@ inline Snap makeFromGroove (int g, int giro, int key, bool minor, bool half, juc
     }
     // armonia, chitarra, pad, arpeggio, melodia a motivo, contro, chop: dalla famiglia del groove
     S.fam = famOf (D);
-    { Composer C (S, S.fam, half, seed, ch); C.all(); }
+    { Composer C (S, S.fam, half, seed, ch); C.fx = fx; C.all(); }
     S.rules = { { BASS, MEL, DIRADA, false }, { SNARE, HATS, DIRADA, true }, { BASS, HATS, ROLL, false }, { MEL, COUNTER, RISPONDE, false }, { MEL, ARP, DIRADA, false } };
     return S;
 }

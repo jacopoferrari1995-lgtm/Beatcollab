@@ -38,7 +38,10 @@ public:
     int edMode = 0, edHit = -1, edLo = 48, edHi = 84; juce::Point<float> edDown; std::vector<Note> edOrig; juce::Rectangle<float> band; bool edChanged = false;
     juce::Rectangle<float> edR { 24, 152, 880, 512 }, edGridR { 84, 196, 808, 444 }, edDnR, edUpR, edGridChipR, edScaleR, edDelR, edAllR, edDoneR;
     void openEditor (int lane); void closeEditor(); void edRange(); void edCommit(); bool editKey (const juce::KeyPress&);
-    void paintEditor (juce::Graphics&); void edMouseDown (const juce::MouseEvent&, juce::Point<float>); void edMouseDrag (const juce::MouseEvent&, juce::Point<float>); void edMouseUp (juce::Point<float>);
+    void paintEditor (juce::Graphics&);
+    // ---- analisi di un file trascinato
+    juce::Rectangle<float> openFileR { 990, 22, 154, 22 }, fixR { 600, 160, 290, 18 }, anKeyR, anGrooveR, anBuildR, anGiroR, anCloseR; std::vector<juce::Rectangle<float>> anChordR;
+    int anGroove = -1; void openAnalysis (const juce::File&); void paintAnalysis (juce::Graphics&); bool anMouseDown (juce::Point<float>); void edMouseDown (const juce::MouseEvent&, juce::Point<float>); void edMouseDrag (const juce::MouseEvent&, juce::Point<float>); void edMouseUp (juce::Point<float>);
     float edX (float t) const { return edGridR.getX() + edGridR.getWidth() * t / (BARS * BPB); }
     float edRowH() const { return edGridR.getHeight() / (float) (edHi - edLo + 1); }
     float edY (int p) const { return edGridR.getBottom() - (p - edLo + 1) * edRowH(); }

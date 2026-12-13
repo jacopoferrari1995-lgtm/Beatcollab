@@ -134,6 +134,19 @@ int main (int argc, char** argv)
         bool same = r.groove == q.groove && r.giro == q.giro; for (int l = 0; l < NL; ++l) { const auto& a = (*q.sounds())[(size_t) l]; const auto& b = (*r.sounds())[(size_t) l]; same &= a.kind == b.kind && a.synth == b.synth; }
         std::printf ("STATO suoni e groove: %s\n", same ? "ok" : "DIVERSO");
     }
+    {   // VOCI: dopo un minuto di play ogni corsia suona ancora (le voci riusate ripartono da zero)
+        int dead = 0; juce::String deadL;
+        for (int solo = 0; solo < NL; ++solo)
+        {
+            Processor q; q.loadGroove (jpg::styleIndex ("Trap"), -1, 9, true, false); q.edit ([solo] (Snap& s) { for (int l = 0; l < NL; ++l) s.mute[(size_t) l] = l != solo; });
+            PH ph; ph.bpm = 140; q.setPlayHead (&ph); q.prepareToPlay (44100, 512); double eFirst = 0, eLast = 0; juce::int64 t = 0;
+            while (t < 44100 * 70) { juce::AudioBuffer<float> b (2, 512); b.clear(); juce::MidiBuffer m; ph.ppq = t / 44100.0 * 140 / 60; q.processBlock (b, m);
+                double e = 0; for (int i = 0; i < 512; ++i) e += b.getSample (0, i) * b.getSample (0, i); if (t < 44100 * 10) eFirst += e; else if (t > 44100 * 60) eLast += e; t += 512; }
+            q.setPlayHead (nullptr);
+            if (eLast < eFirst * 0.3) { ++dead; deadL << laneName (solo) << " "; }
+        }
+        std::printf ("VOCI dopo 60 s: corsie che si spengono %d %s\n", dead, deadL.toRawUTF8());
+    }
     {   // FASE 3: brano, passaggi, idee pronte, umanita', lucchetti, 8 battute
         Processor q; const auto& F = songForms();
         int bad = 0; for (auto& pr : fluxPresets()) if (jpg::styleIndex (pr.groove) < 0 || giroIndex (pr.giro) < 0) { ++bad; std::printf ("  idea rotta: %s (%s / %s)\n", pr.name, pr.groove, pr.giro); }
@@ -172,6 +185,107 @@ int main (int argc, char** argv)
           const int n0 = q.snap()->lane[MEL].empty() ? 0 : q.snap()->lane[MEL][0].note; q.octave (MEL, 1); const int n1 = q.snap()->lane[MEL].empty() ? 0 : q.snap()->lane[MEL][0].note;
           std::printf ("ON/OFF: brano sezione %d %s->%s | pattern %s->%s | ottava %d->%d\n", sec, a ? "off" : "on", b ? "off" : "on", pat ? "off" : "on", pat2 ? "off" : "on", n0, n1); }
         std::printf ("STATO brano %s, lucchetti %s\n", songBars (*r.song()) == tot ? "ok" : "DIVERSO", r.lockLane[MEL] && r.lockGroove ? "ok" : "PERSI");
+    }
+    if (std::getenv ("JENG"))
+    {
+        for (float fxv : { 0.0f, 1.0f })
+        {
+            auto e = std::make_unique<Engine>(); e->prepare (48000); auto s = std::make_shared<Sounds>(); e->setSounds (s); e->master = 0.35f; e->bpm = 120; e->fx = fxv; e->begin();
+            std::vector<float> L (48000 * 12), R (48000 * 12); int cur = 0;
+            for (int k = 0; k < 24; ++k) { const int at = k * 24000; e->render (L.data() + cur, R.data() + cur, at - cur); cur = at; e->trigger (KICK, 36, 110, 4800); if (k % 2 == 0) std::printf ("[g %.3f] ", e->gainReduction()); }
+            e->render (L.data() + cur, R.data() + cur, (int) L.size() - cur);
+            std::printf ("fx %.0f:", fxv); for (int sec = 0; sec < 12; ++sec) { float m = 0; bool nan = false; for (int i = sec * 48000; i < (sec + 1) * 48000; ++i) { m = std::max (m, std::abs (L[(size_t) i])); nan |= ! std::isfinite (L[(size_t) i]); } std::printf (" %.3f%s", m, nan ? "N" : ""); } std::printf ("\n");
+        }
+        return 0;
+    }
+    if (std::getenv ("JWAVDBG"))
+    {
+        const int g = std::atoi (std::getenv ("JWAVDBG"));
+        Processor q; q.loadGroove (g, -1, 3, true, false); q.uiBpm = 120;
+        q.edit ([] (Snap& s) { for (int l = 0; l < NL; ++l) s.mute[(size_t) l] = l > PERC; });
+        { auto S = q.snap(); std::printf ("note per battuta:"); for (int b = 0; b < 8; ++b) { Macros M; BarCtx bc; q.barFor (b, M, bc); BarEvents be; renderBar (*S, M, q.seed.load(), b, be, &bc); std::printf (" %d", be.n); } std::printf ("\n");
+          int pb[8] {}; for (int l = 0; l <= PERC; ++l) for (auto& n : S->lane[(size_t) l]) pb[juce::jlimit (0, 7, (int) (n.t / 4))]++; std::printf ("pattern:"); for (int x : pb) std::printf (" %d", x); std::printf ("\n"); }
+        for (int solo : { -1, (int) KICK, (int) SNARE, (int) HATS, (int) PERC })
+        {
+            auto w = q.exportWav (8, solo); juce::AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (w));
+            juce::AudioBuffer<float> b (2, (int) rd->lengthInSamples); rd->read (&b, 0, b.getNumSamples(), 0, true, true);
+            std::printf ("%-6d", solo); for (int s = 0; s + 48000 <= b.getNumSamples(); s += 48000) std::printf (" %.3f", b.getMagnitude (0, s, 48000)); std::printf ("\n");
+        }
+        return 0;
+    }
+    if (std::getenv ("JAN"))
+    {   // ANALISI: file prodotti da Flux stesso, di cui sappiamo tonalita', accordi, groove e tempo
+        const auto& D = jpg::dstyles(); const auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("fluxan"); tmp.createDirectory();
+        auto truth = [] (Processor& q, std::vector<jpg::Chd>& ch) { const auto& B = jpg::progBank(); int gi = q.giro >= 0 ? q.giro : autoGiro (q.groove, q.snap()->minor, q.seed.load()); ch = gi >= 0 ? B[(size_t) gi].ch : std::vector<jpg::Chd> { { 0, q.snap()->minor ? 0 : 1 } }; };
+        auto chordAt = [] (const std::vector<jpg::Chd>& ch, int bar) { return ch[(size_t) ((ch.size() == 2 ? bar / 2 : bar) % (int) ch.size())]; };
+        auto isMin = [] (int q) { const auto& iv = jpg::qualIv (q); return std::find (iv.begin(), iv.end(), 3) != iv.end(); };
+        auto onlyLanes = [] (Processor& q, std::initializer_list<int> ls) { q.edit ([ls] (Snap& s) { for (int l = 0; l < NL; ++l) s.mute[(size_t) l] = true; for (int l : ls) s.mute[(size_t) l] = false; }); };
+        int keyOk = 0, keyRel = 0, keyN = 0, chOk = 0, chRoot = 0, chN = 0, melKey = 0, melKeyRel = 0, melN = 0, melCh = 0, melChN = 0;
+        int gTop1 = 0, gTop3 = 0, gFam = 0, gN = 0;
+        int aKey = 0, aKeyRel = 0, aCh = 0, aChN = 0, aN = 0, aBpm = 0, aDr = 0, aDrN = 0, aDrBpm = 0, aG3 = 0, aKind = 0;
+        juce::Random rr (5);
+        auto trimCopy = [] (const juce::File& src, const juce::File& dst, double sec)
+        {   // un loop vero: lungo esattamente le sue battute
+            juce::AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (src)); if (! rd) return;
+            const int n = (int) juce::jmin<juce::int64> (rd->lengthInSamples, (juce::int64) std::lround (sec * rd->sampleRate)); juce::AudioBuffer<float> b (2, n); rd->read (&b, 0, n, 0, true, true);
+            dst.deleteFile(); juce::WavAudioFormat wav; std::unique_ptr<juce::FileOutputStream> os (dst.createOutputStream());
+            if (auto* w = wav.createWriterFor (os.get(), rd->sampleRate, 2, 24, {}, 0)) { os.release(); std::unique_ptr<juce::AudioFormatWriter> ww (w); ww->writeFromAudioSampleBuffer (b, 0, n); }
+        };
+        for (int g = 0; g < (int) D.size(); ++g)
+        {
+            Processor q; q.loadGroove (g, -1, rr.nextInt (12), rr.nextFloat() < 0.7f, false); q.uiBpm = 90 + rr.nextInt (60);
+            q.setV ("movement", 0); q.setV ("human", 0); q.setV ("density", 0.5f); q.setV ("energy", 0.5f);
+            std::vector<jpg::Chd> ch; truth (q, ch); const int K = q.snap()->key; const bool mn = q.snap()->minor;
+            auto relOf = [] (int k, bool m) { return m ? (k + 3) % 12 : (k + 9) % 12; };
+            // 1) MIDI accordi
+            {
+                onlyLanes (q, { CHORDS }); auto f = q.exportMidi (8, CHORDS); auto A = analyseMidi (f); ++keyN;
+                if (A.key == K && A.minor == mn) ++keyOk; else if (A.key == relOf (K, mn) && A.minor != mn) ++keyRel;
+                for (int b = 0; b < (int) A.chords.size() && b < 8; ++b) { const auto t = chordAt (ch, b); const int ar = (A.key + A.chords[(size_t) b].root) % 12, tr = (K + t.root) % 12; ++chN; chRoot += ar == tr; chOk += ar == tr && isMin (A.chords[(size_t) b].q) == isMin (t.q); }
+            }
+            // 2) MIDI melodia
+            {
+                onlyLanes (q, { MEL }); auto f = q.exportMidi (8, MEL); auto A = analyseMidi (f); ++melN;
+                if (A.key == K && A.minor == mn) ++melKey; else if (A.key == relOf (K, mn) && A.minor != mn) ++melKeyRel;
+                for (int b = 0; b < (int) A.chords.size() && b < 8; ++b) { const auto t = chordAt (ch, b); ++melChN; melCh += (A.key + A.chords[(size_t) b].root) % 12 == (K + t.root) % 12; }
+            }
+            // 3) MIDI batteria in una traccia sola (canale 10)
+            {
+                juce::MidiFile mf; mf.setTicksPerQuarterNote (960); juce::MidiMessageSequence sq; auto S = q.snap();
+                for (int l = KICK; l <= PERC; ++l) for (auto& n : S->lane[(size_t) l]) { if (n.t >= 16) continue; sq.addEvent (juce::MidiMessage::noteOn (10, n.note, (juce::uint8) n.vel), n.t * 960); sq.addEvent (juce::MidiMessage::noteOff (10, n.note), (n.t + 0.1) * 960); }
+                sq.updateMatchedPairs(); mf.addTrack (sq); auto f = tmp.getChildFile ("drums.mid"); f.deleteFile(); { juce::FileOutputStream os (f); mf.writeTo (os); }
+                auto A = analyseMidi (f); ++gN;
+                if (A.groove == g) ++gTop1; bool in3 = false; for (size_t i = 0; i < A.grooveAlts.size() && i < 3; ++i) in3 |= A.grooveAlts[i].first == g; gTop3 += in3;
+                gFam += A.groove >= 0 && famOf (D[(size_t) A.groove]) == famOf (D[(size_t) g]);
+            }
+            // 4) audio accordi (accordi + pad + 808), nome senza bpm
+            if (g % 2 == 0)
+            {
+                onlyLanes (q, { CHORDS, PAD, BASS }); auto w = q.exportWav (8, -1); auto f = tmp.getChildFile ("loop armonico.wav"); trimCopy (w, f, 32 * 60.0 / q.uiBpm.load());
+                auto A = analyseAudio (f, tmp); ++aN;
+                if (A.kind == AK_AUDIO_MEL) ++aKind;
+                if (A.key == K && A.minor == mn) ++aKey; else if (A.key == relOf (K, mn) && A.minor != mn) ++aKeyRel;
+                if (std::abs (A.bpm - q.uiBpm.load()) < 1.5) ++aBpm; else if (std::getenv ("JDBG")) std::printf ("  bpm arm %s: vero %.0f trovato %.1f tipo %d\n", D[(size_t) g].name, q.uiBpm.load(), A.bpm, A.kind);
+                for (int b = 0; b < (int) A.chords.size() && b < 8; ++b) { const auto t = chordAt (ch, b); ++aChN; aCh += (A.key + A.chords[(size_t) b].root) % 12 == (K + t.root) % 12; }
+            }
+            // 5) audio batteria
+            if (g % 2 == 1)
+            {
+                onlyLanes (q, { KICK, SNARE, HATS, PERC }); auto w = q.exportWav (8, -1); auto f = tmp.getChildFile ("loop batteria.wav"); trimCopy (w, f, 32 * 60.0 / q.uiBpm.load());
+                auto A = analyseAudio (f, tmp); ++aDrN;
+                if (std::getenv ("JDBG") && A.kind != AK_AUDIO_DRUMS) std::printf ("  non batteria: %s\n", D[(size_t) g].name);
+                aDr += A.kind == AK_AUDIO_DRUMS;
+                if (std::abs (A.bpm - q.uiBpm.load()) < 1.5) ++aDrBpm; else if (std::getenv ("JDBG")) std::printf ("  bpm %s: vero %.0f trovato %.1f\n", D[(size_t) g].name, q.uiBpm.load(), A.bpm);
+                bool in3 = false; for (size_t i = 0; i < A.grooveAlts.size() && i < 3; ++i) in3 |= famOf (D[(size_t) A.grooveAlts[i].first]) == famOf (D[(size_t) g]); aG3 += in3;
+            }
+        }
+        auto pc = [] (int a, int n) { return n ? 100.0 * a / n : 0.0; };
+        std::printf ("MIDI ACCORDI (%d): tonalita' esatta %.0f%%, relativa %.0f%% | accordi giusti %.0f%% (fondamentale %.0f%%)\n", keyN, pc (keyOk, keyN), pc (keyRel, keyN), pc (chOk, chN), pc (chRoot, chN));
+        std::printf ("MIDI MELODIA (%d): tonalita' esatta %.0f%%, relativa %.0f%% | fondamentale dell'accordo dalla sola melodia %.0f%%\n", melN, pc (melKey, melN), pc (melKeyRel, melN), pc (melCh, melChN));
+        std::printf ("MIDI BATTERIA (%d): groove esatto %.0f%%, nei primi 3 %.0f%%, famiglia giusta %.0f%%\n", gN, pc (gTop1, gN), pc (gTop3, gN), pc (gFam, gN));
+        std::printf ("AUDIO ARMONICO (%d): riconosciuto melodico %.0f%%, tempo %.0f%%, tonalita' esatta %.0f%% relativa %.0f%%, fondamentali %.0f%%\n", aN, pc (aKind, aN), pc (aBpm, aN), pc (aKey, aN), pc (aKeyRel, aN), pc (aCh, aChN));
+        std::printf ("AUDIO BATTERIA (%d): riconosciuto batteria %.0f%%, tempo %.0f%%, famiglia nei primi 3 %.0f%%\n", aDrN, pc (aDr, aDrN), pc (aDrBpm, aDrN), pc (aG3, aDrN));
+        return 0;
     }
     if (std::getenv ("JLIVE"))
     {   // il percorso del plugin (processBlock), corsia per corsia: note MIDI uscite e audio prodotto

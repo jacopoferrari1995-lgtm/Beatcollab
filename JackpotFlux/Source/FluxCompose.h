@@ -59,7 +59,8 @@ inline int famSynth (int f, int lane)
 
 struct Composer
 {
-    Snap& S; int fam; bool half; juce::Random r;
+    Snap& S; int fam; bool half; juce::Random r; const Fixed* fx = nullptr;
+    bool fixedHas (int l) const { return fx != nullptr && fx->has[(size_t) l]; }
     std::vector<jpg::Chd> giro;
     bool inSc[12] {};
     std::vector<int> ladder;              // tutte le note della scala, dal grave all'acuto
@@ -247,6 +248,12 @@ struct Composer
     std::vector<float> melOn[BARS];   // attacchi della melodia, per la contromelodia
     void melody()
     {
+        if (fixedHas (MEL))
+        {   // la melodia del file: la contromelodia le risponde
+            S.lane[MEL] = fx->lane[MEL];
+            for (auto& n : S.lane[MEL]) { const int b = juce::jlimit (0, BARS - 1, (int) (n.t / 4)); melOn[b].push_back (n.t - b * 4.0f); }
+            return;
+        }
         int lo = 67, hi = 83;
         switch (fam) { case F_TRAP: lo = 70; hi = 86; break; case F_BOOM: lo = 64; hi = 79; break; case F_RNB: lo = 65; hi = 81; break; case F_DANCE: lo = 67; hi = 84; break; case F_AFRO: lo = 67; hi = 83; break; case F_AMB: lo = 69; hi = 86; break; default: lo = 64; hi = 79; break; }
         std::vector<const char*> cells;
@@ -378,5 +385,10 @@ struct Composer
         for (int l = 0; l < NL; ++l) S.mute[(size_t) l] = ! on[(size_t) l];
     }
 
-    void all() { chords(); guitar(); pad(); arp(); melody(); counter(); chop(); arrange(); }
+    void all()
+    {
+        chords(); guitar(); pad(); arp(); melody(); counter(); chop(); arrange();
+        if (fx != nullptr) for (int l = CHORDS; l <= CHOP; ++l) if (fx->has[(size_t) l]) { S.lane[(size_t) l] = fx->lane[(size_t) l]; S.mute[(size_t) l] = false; }
+        if (fx != nullptr) for (int l = KICK; l <= PERC; ++l) if (fx->has[(size_t) l]) S.mute[(size_t) l] = false;
+    }
 };

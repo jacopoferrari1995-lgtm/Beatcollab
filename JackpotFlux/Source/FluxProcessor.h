@@ -1,6 +1,7 @@
 #pragma once
 #include "FluxSound.h"
 #include "FluxPresets.h"
+#include "FluxAnalyze.h"
 #include "SampleScan.h"
 
 namespace flux
@@ -75,7 +76,14 @@ public:
     void setSound (int lane, const LaneSound& s) { auto n = std::make_shared<Sounds> (*eng.sounds()); (*n)[(size_t) lane] = s; eng.setSounds (n); }
     void randomSound (int lane, int source);                             // 0 synth/cyber, 1 misto, 2 solo i tuoi campioni
     void randomKit (int source) { for (int l = 0; l < NL; ++l) randomSound (l, source); }
-    bool loadLaneFile (int lane, const juce::File&);
+    bool loadLaneFile (int lane, const juce::File&, int forceRoot = -1);
+    // file trascinato: analisi e costruzione intorno
+    Analysis an; bool anOpen = false;
+    bool analyseFile (const juce::File&);
+    void applyAnalysis (int mode, int grooveChoice);                      // 0 costruisci intorno, 1 solo il giro
+    Fixed fixed; bool fixedOn = false; int fixedKey = 0; juce::String fixedName;
+    const Fixed* fx() const { return fixedOn ? &fixed : nullptr; }
+    void clearFixed();
     std::vector<juce::File> userPool (int lane) const;
     juce::SharedResourcePointer<jp::SampleIndex> sampleIndex;
     int kitSource = 1; bool fmtWav = false; juce::Random rng;

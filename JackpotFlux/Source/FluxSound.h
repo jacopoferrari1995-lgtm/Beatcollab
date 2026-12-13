@@ -85,7 +85,7 @@ public:
         {   // campione o cyber
             if (lane == HATS || (lane == PERC && note == 46)) for (auto& x : vs) if (x.on && x.lane == lane && x.smp) x.choke = true;   // l'hat chiude l'hat
             if (lane == BASS) for (auto& x : vs) if (x.on && x.lane == BASS) x.choke = true;                                         // 808 monofonico
-            auto& v = grab(); v.on = true; v.lane = lane; v.smp = ls.smp; v.pos = 0; v.a = vel / 127.0f * sampleBase (lane) * juce::Decibels::decibelsToGain (ls.gainDb);
+            auto& v = grab(); v = Voice(); v.on = true; v.lane = lane; v.smp = ls.smp; v.pos = 0; v.a = vel / 127.0f * sampleBase (lane) * juce::Decibels::decibelsToGain (ls.gainDb);
             const bool pitched = lane >= BASS && lane != CHOP ? true : lane == CHOP;
             v.rate = ls.smp->sr / sr * (pitched ? std::pow (2.0, (note - ls.root) / 12.0) : 1.0);
             v.left = lane >= BASS ? lenSamples : 1e12; v.env = 1; v.pan = panOf (lane);
@@ -98,7 +98,7 @@ public:
             m8.amp = a; m8.on = true; m8.left = lenSamples; m8.rel = 1.0f; m8.slide = slide; m8.kind = ls.synth; m8.lp = 0;
             return;
         }
-        auto& v = grab(); v.on = true; v.lane = lane; v.var = ls.synth; v.note = note; v.a = a * juce::Decibels::decibelsToGain (synthTrimDb (lane, ls.synth)); v.left = lenSamples; v.f = hz (note); v.env = 1; v.pan = panOf (lane);
+        auto& v = grab(); v = Voice(); v.on = true; v.lane = lane; v.var = ls.synth; v.note = note; v.a = a * juce::Decibels::decibelsToGain (synthTrimDb (lane, ls.synth)); v.left = lenSamples; v.f = hz (note); v.env = 1; v.pan = panOf (lane);
         if (lane == HATS || (lane == PERC && note == 46)) { v.open = note == 46 || lenSamples > 0.2 * sr; v.hp1.hp (sr, 7000, 0.7); v.hp2.hp (sr, 9000, 0.7); v.bp.bp (sr, 6500, 1.2); }
         if (lane == SNARE || lane == PERC) v.bp.bp (sr, lane == SNARE ? (ls.synth == 1 ? 1300 : 2200) : 1250, lane == SNARE ? 0.8 : 1.4);
         v.model = modelOf (lane, ls.synth);
