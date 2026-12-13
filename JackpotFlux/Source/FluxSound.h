@@ -57,7 +57,10 @@ inline float sendDly (int l, const LaneSound& s) { return s.dly >= 0 ? s.dly : d
 inline juce::String soundLabel (int lane, const LaneSound& s) { return s.kind == 0 ? juce::String (synthName (lane, s.synth)) : s.kind == 1 ? "CYBER " + joc::descName (s.desc) : (s.smp ? s.smp->name : juce::String ("-")); }
 
 // livello base per corsia: un colpo a velocity piena arriva intorno a -10 dBFS, le corsie melodiche piu' basse (suonano accordi)
-inline float laneBase (int lane) { static const float g[NL] = { 0.55f, 0.45f, 0.30f, 0.32f, 0.48f, 0.11f, 0.15f, 0.07f, 0.16f, 0.22f, 0.13f, 0.20f }; return g[juce::jlimit (0, NL - 1, lane)]; }
+// (rifatto sul mix intero: 808 e cassa non coprono piu' tutto, hi-hat e melodie si sentono)
+inline float laneBase (int lane) { static const float g[NL] = { 0.62f, 0.71f, 0.75f, 0.50f, 0.27f, 0.155f, 0.21f, 0.10f, 0.225f, 0.31f, 0.18f, 0.28f }; return g[juce::jlimit (0, NL - 1, lane)]; }
+// campioni e suoni cyber (normalizzati a -6 dB di picco)
+inline float sampleBase (int lane) { static const float g[NL] = { 1.0f, 0.9f, 0.45f, 0.55f, 0.8f, 0.35f, 0.4f, 0.3f, 0.35f, 0.45f, 0.35f, 0.45f }; return g[juce::jlimit (0, NL - 1, lane)]; }
 
 class Engine
 {
@@ -82,7 +85,7 @@ public:
         {   // campione o cyber
             if (lane == HATS || (lane == PERC && note == 46)) for (auto& x : vs) if (x.on && x.lane == lane && x.smp) x.choke = true;   // l'hat chiude l'hat
             if (lane == BASS) for (auto& x : vs) if (x.on && x.lane == BASS) x.choke = true;                                         // 808 monofonico
-            auto& v = grab(); v.on = true; v.lane = lane; v.smp = ls.smp; v.pos = 0; v.a = a * 1.6f;
+            auto& v = grab(); v.on = true; v.lane = lane; v.smp = ls.smp; v.pos = 0; v.a = vel / 127.0f * sampleBase (lane) * juce::Decibels::decibelsToGain (ls.gainDb);
             const bool pitched = lane >= BASS && lane != CHOP ? true : lane == CHOP;
             v.rate = ls.smp->sr / sr * (pitched ? std::pow (2.0, (note - ls.root) / 12.0) : 1.0);
             v.left = lane >= BASS ? lenSamples : 1e12; v.env = 1; v.pan = panOf (lane);

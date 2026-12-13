@@ -173,6 +173,24 @@ int main (int argc, char** argv)
           std::printf ("ON/OFF: brano sezione %d %s->%s | pattern %s->%s | ottava %d->%d\n", sec, a ? "off" : "on", b ? "off" : "on", pat ? "off" : "on", pat2 ? "off" : "on", n0, n1); }
         std::printf ("STATO brano %s, lucchetti %s\n", songBars (*r.song()) == tot ? "ok" : "DIVERSO", r.lockLane[MEL] && r.lockGroove ? "ok" : "PERSI");
     }
+    if (std::getenv ("JLIVE"))
+    {   // il percorso del plugin (processBlock), corsia per corsia: note MIDI uscite e audio prodotto
+        for (int g : { jpg::styleIndex ("Trap"), jpg::styleIndex ("R&B"), jpg::styleIndex ("House") })
+        {
+            std::printf ("%s\n", grooveName (g).toRawUTF8());
+            for (int solo = 0; solo < NL; ++solo)
+            {
+                Processor q; q.loadGroove (g, -1, 9, true, false); q.edit ([solo] (Snap& s) { for (int l = 0; l < NL; ++l) s.mute[(size_t) l] = l != solo; });
+                PH ph; ph.bpm = 120; q.setPlayHead (&ph); q.prepareToPlay (44100, 512);
+                double e = 0; int notes = 0; juce::int64 t = 0; const int blk = 512;
+                while (t < 44100 * 16) { juce::AudioBuffer<float> b (2, blk); b.clear(); juce::MidiBuffer m; ph.ppq = t / 44100.0 * 2.0; q.processBlock (b, m);
+                    for (auto ev : m) notes += ev.getMessage().isNoteOn(); for (int i = 0; i < blk; ++i) e += b.getSample (0, i) * b.getSample (0, i); t += blk; }
+                q.setPlayHead (nullptr);
+                std::printf ("  %-9s note %4d  pattern %4d  rms %6.1f dB\n", laneName (solo), notes, (int) q.snap()->lane[(size_t) solo].size(), 10 * std::log10 (e / (44100.0 * 16) + 1e-12));
+            }
+        }
+        return 0;
+    }
     if (std::getenv ("JLEV"))
     {   // livello di ogni corsia (RMS) con ogni synth, per bilanciare
         juce::AudioFormatManager fm; fm.registerBasicFormats();

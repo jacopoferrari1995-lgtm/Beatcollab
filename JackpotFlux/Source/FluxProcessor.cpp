@@ -280,7 +280,7 @@ juce::File Processor::exportWav (int bars, int only, bool whole)
     // stesso pattern e stesse macro del MIDI, suonato offline con i suoni interni a 48 kHz
     auto S = snap(); const double wsr = 48000, bpm = juce::jmax (40.0, uiBpm.load()), spp = wsr * 60.0 / bpm;
     if (whole) bars = songBars (*song());
-    auto ep = std::make_unique<Engine>(); auto& e = *ep; e.prepare (wsr); e.setSounds (eng.sounds()); e.solo = only; e.master = juce::Decibels::decibelsToGain (v ("vol")); e.bpm = (float) bpm; e.fx = v ("fx");
+    auto ep = std::make_unique<Engine>(); auto& e = *ep; e.prepare (wsr); e.setSounds (eng.sounds()); e.solo = only; e.master = juce::Decibels::decibelsToGain (v ("vol")) * 0.7f; e.bpm = (float) bpm; e.fx = v ("fx");
     const int total = (int) (bars * BPB * spp + wsr * 2.0);
     juce::AudioBuffer<float> out (2, total); out.clear();
     struct T { juce::int64 at; int lane, note, vel; double len; }; std::vector<T> ev;
@@ -367,7 +367,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
 void Processor::renderKit (juce::AudioBuffer<float>& b)
 {
     const int N = b.getNumSamples(); if (N <= 0 || b.getNumChannels() < 2) return;
-    eng.master = juce::Decibels::decibelsToGain (v ("vol")); eng.bpm = (float) uiBpm.load(); eng.fx = v ("fx"); eng.begin();
+    eng.master = juce::Decibels::decibelsToGain (v ("vol")) * 0.7f; eng.bpm = (float) uiBpm.load(); eng.fx = v ("fx"); eng.begin();
     const bool on = v ("sound") > 0.5f;
     float* L = b.getWritePointer (0); float* R = b.getWritePointer (1);
     std::stable_sort (hits, hits + nh, [] (const Hit& a, const Hit& c) { return a.at < c.at; });
