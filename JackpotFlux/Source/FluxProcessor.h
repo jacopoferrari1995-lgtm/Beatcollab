@@ -42,7 +42,9 @@ public:
     // groove (banca comune, -1 vuoto), giro (-1 automatico), tonalita', half time
     void loadGroove (int g, int giro, int key, bool minor, bool half, bool remember = true);
     int groove = 0, giro = -1; bool half = false;
-    void casuale (bool sounds);                                          // groove, giro e seme nuovi (e suoni se richiesto)
+    void casuale (bool sounds);
+    void newIdea();                                                       // stesso groove, giro e tonalita': parti nuove
+    void rerollLane (int lane);                                           // ridisegna una corsia sola                                          // groove, giro e seme nuovi (e suoni se richiesto)
     bool importLane (int lane, const juce::File& f);
     juce::File exportMidi (int bars = 8, int lane = -1);                 // -1 tutte le corsie (una traccia per corsia)
     juce::File exportWav (int bars = 8, int lane = -1);                  // con i suoni interni; -1 tutto il beat

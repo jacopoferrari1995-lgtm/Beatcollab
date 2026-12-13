@@ -1,6 +1,7 @@
-// JACKPOT FLUX: grafica scura come FX e Master.
-// A sinistra le 8 corsie con le 4 battute che stanno suonando (in chiaro le note vere, in trasparenza il pattern di partenza),
-// a destra la mappa delle relazioni e le regole, sotto le 4 macro, le sezioni e la memoria.
+// JACKPOT FLUX: interfaccia a passi numerati.
+// In alto: 1 PARTI DA (groove, giro, tonalita', half) - 2 GENERA (casuale, nuova idea, cronologia) - 3 PORTA FUORI.
+// Al centro le 12 corsie divise per gruppo (in chiaro le note che suonano davvero, in trasparenza il pattern di partenza);
+// a destra 4 FALLO VIVERE (macro, variate, sezioni, memoria) e le relazioni fra corsie; sotto il suono interno.
 #include "FluxEditor.h"
 
 namespace flux
@@ -16,12 +17,25 @@ static void panel (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour edg
     juce::ColourGradient tint (edge.withAlpha (0.10f), 0, r.getY(), edge.withAlpha (0.0f), 0, r.getY() + juce::jmin (140.0f, r.getHeight()), false); g.setGradientFill (tint); g.fillRoundedRectangle (r, rad);
     g.setColour (K::hi.withAlpha (0.07f)); g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f);
 }
+// titolo di un passo: numero nel cerchio + nome + sottotitolo
+static void step (juce::Graphics& g, float x, float y, int n, const juce::String& t, const juce::String& sub, juce::Colour c)
+{
+    g.setColour (c.withAlpha (0.18f)); g.fillEllipse (x, y, 18, 18); g.setColour (c); g.drawEllipse (x, y, 18, 18, 1.2f);
+    g.setFont (num (9.5f)); g.drawText (juce::String (n), juce::Rectangle<float> (x, y, 18, 18), juce::Justification::centred);
+    g.setFont (cap (9.0f)); g.drawText (t, juce::Rectangle<float> (x + 26, y + 1, 300, 16), juce::Justification::centredLeft);
+    if (sub.isNotEmpty()) { const float tw = juce::GlyphArrangement::getStringWidth (cap (9.0f), t); g.setFont (f (8.0f)); g.setColour (K::faint); g.drawText (sub, juce::Rectangle<float> (x + 34 + tw, y + 1, 360, 16), juce::Justification::centredLeft); }
+}
 static void title (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& t, juce::Colour c)
 { g.setFont (cap (9.5f)); g.setColour (c); g.drawText (t, juce::Rectangle<float> (r.getX() + 18, r.getY() + 12, 500, 14), juce::Justification::centredLeft); }
+juce::Colour Editor::groupCol (int gr)
+{
+    static const juce::Colour* c[kGroups] = { &K::amber, &K::red, &K::violet, &K::cyan, &K::pink };
+    return *c[juce::jlimit (0, kGroups - 1, gr)];
+}
 juce::Colour Editor::laneCol (int l)
 {
-    static const juce::Colour* c[NL] = { &K::amber, &K::pink, &K::mint, &K::cyan, &K::red, &K::violet, &K::blue, &K::sub };
-    return *c[juce::jlimit (0, NL - 1, l)];
+    const int gr = groupOf (l); int first = 0; while (groupOf (first) != gr) ++first;
+    return groupCol (gr).interpolatedWith (K::ink, 0.13f * (float) (l - first));
 }
 static const char* keyNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 
@@ -31,10 +45,10 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (p), proc (p)
     undoMark.p = &p; addMouseListener (&undoMark, true); setWantsKeyboardFocus (true);
     const char* ids[4] = { "density", "energy", "movement", "space" };
     const char* labs[4] = { "DENSITY", "ENERGY", "MOVEMENT", "SPACE" };
-    const char* tips[4] = { "Quante note: a sinistra toglie le meno importanti, a destra aggiunge ghost, hi-hat sui sedicesimi, ripetizioni.",
+    const char* tips[4] = { "Quante note: a sinistra toglie le meno importanti (gli accordi interi), a destra aggiunge ghost, hi-hat sui sedicesimi, ripetizioni.",
                             "Intensita': dinamica, accenti, roll piu' fitti, 808 che sale d'ottava.",
-                            "Quanto cambia da una battuta all'altra: roll, spostamenti di cassa, ottave, fill a fine frase.",
-                            "Sottrazione: toglie corsie in ordine (perc, contro, chop, hi-hat...) e fa la pausa a fine frase." };
+                            "Quanto cambia da una battuta all'altra: roll, spostamenti di cassa, ottave di melodia, contro e arpeggio, fill a fine frase.",
+                            "Sottrazione: toglie corsie in ordine (perc, arpeggio, contro, chitarra, chop, hi-hat, accordi) e fa la pausa a fine frase." };
     const juce::Colour cs[4] = { K::cyan, K::amber, K::violet, K::mint };
     for (int i = 0; i < 4; ++i)
     {
@@ -48,39 +62,75 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (p), proc (p)
 void Editor::resized()
 {
     const float s = scaler.update();
-    grooveR = { 330, 20, 150, 30 }; giroR = { 484, 20, 132, 30 }; halfR = { 620, 20, 48, 30 };
-    casR = { 228, 524, 104, 22 }; prevR = { 336, 524, 24, 22 }; nextR = { 362, 524, 24, 22 }; kitR = { 392, 524, 124, 22 }; fmtR = { 560, 524, 148, 22 };
-    keyR = { 672, 20, 96, 30 }; playR = { 774, 20, 104, 30 }; varR = { 884, 16, 120, 38 }; abR = { 1010, 20, 66, 30 }; midiR = { 1082, 20, 74, 30 };
-    for (int l = 0; l < NL; ++l) { laneR[l] = { 180.0f, 112.0f + l * 51, 528, 44 }; muteR[l] = { 112.0f, 114.0f + l * 51, 28, 18 }; varLR[l] = { 144.0f, 114.0f + l * 51, 32, 18 }; nameR[l] = { 36.0f, 112.0f + l * 51, 74, 40 }; }
-    drumR = { 40, 524, 180, 22 };
-    for (int i = 0; i < 4; ++i) knobs[i]->setBounds (juce::Rectangle<int> (52 + i * 112, 600, 92, 120).expanded (Knob::pad));
-    for (int s2 = 0; s2 < NSEC; ++s2) secR[s2] = { 540.0f + s2 * 74, 612, 70, 38 };
-    for (int m = 0; m < 8; ++m) memR[m] = { 540.0f + m * 46, 680, 42, 34 };
-    addR = { 752, 506, 120, 26 }; themeR = { 1060, 575, 86, 24 };
-    soundR = { 920, 612, 108, 26 }; volR = { 1034, 612, 112, 26 }; followR = { 920, 646, 226, 26 };
+    // 1 parti da
+    grooveR = { 40, 98, 196, 32 }; giroR = { 242, 98, 176, 32 }; keyR = { 424, 98, 84, 32 }; halfR = { 514, 98, 52, 32 };
+    // 2 genera
+    casR = { 600, 98, 120, 32 }; ideaR = { 726, 98, 120, 32 }; prevR = { 852, 98, 30, 32 }; nextR = { 918, 98, 30, 32 };
+    // 3 porta fuori
+    playR = { 984, 98, 100, 32 }; fmtR = { 1090, 98, 66, 32 }; midiR = { 1162, 98, 80, 32 };
+    // corsie, raggruppate
+    float y = 194; int prevG = -1; float gy0 = y;
+    for (int l = 0; l < NL; ++l)
+    {
+        const int gr = groupOf (l);
+        if (gr != prevG) { if (prevG >= 0) { groupR[prevG] = { 36, gy0, 20, y - 4 - gy0 }; y += 10; } gy0 = y; prevG = gr; }
+        nameR[l] = { 62, y, 118, 28 }; muteR[l] = { 184, y + 6, 22, 16 }; varLR[l] = { 208, y + 6, 22, 16 }; diceR[l] = { 232, y + 6, 22, 16 };
+        laneR[l] = { 290, y, 600, 28 };
+        y += 32;
+    }
+    groupR[prevG] = { 36, gy0, 20, y - 4 - gy0 };
+    drumR = { 62, 630, 230, 22 }; kitR = { 298, 630, 130, 22 };
+    // 4 fallo vivere
+    for (int i = 0; i < 4; ++i) knobs[i]->setBounds (juce::Rectangle<int> (926 + i * 81, 182, 78, 102).expanded (Knob::pad));
+    varR = { 932, 292, 152, 30 }; abR = { 1090, 292, 72, 30 };
+    for (int s2 = 0; s2 < NSEC; ++s2) secR[s2] = { 932.0f + s2 * 63, 350, 59, 26 };
+    for (int m = 0; m < 8; ++m) memR[m] = { 932.0f + m * 39.3f, 404, 35, 26 };
+    addR = { 1166, 476, 78, 20 };
+    // suono
+    soundR = { 40, 706, 130, 28 }; volR = { 176, 706, 160, 28 }; followR = { 342, 706, 230, 28 }; themeR = { 1150, 22, 86, 22 };
     sizeChip.setBounds (W - 76, H - 18, 58, 15);
     bg = {};
     jlook::scaleChildren (*this, s);
 }
 void Editor::paintStatic (juce::Graphics& g)
 {
-    if (skin::cur() != 3) { jlook::backdrop (g, { 0, 0, (float) W, (float) H }, K::cyan, K::violet); jlook::header (g, { 0, 0, (float) W, 64 }, "FLUX", K::cyan, "", K::violet, K::amber); }
+    if (skin::cur() != 3) { jlook::backdrop (g, { 0, 0, (float) W, (float) H }, K::cyan, K::violet); jlook::header (g, { 0, 0, (float) W, 58 }, "FLUX", K::cyan, "", K::violet, K::amber); }
     else
     {
-    juce::ColourGradient base (K::bg1, 0, 0, K::bg0, 0, (float) H, false); g.setGradientFill (base); g.fillAll();
-    // logo: onda che scorre
-    juce::Path w; for (int i = 0; i <= 30; ++i) { const float x = 22 + i, y = 34 + std::sin (i * 0.42f) * 8 * std::sin (i * 0.1f + 0.4f); if (i == 0) w.startNewSubPath (x, y); else w.lineTo (x, y); }
-    g.setColour (K::cyan); g.strokePath (w, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.setFont (num (15.0f)); g.setColour (K::ink); g.drawText ("JACKPOT", juce::Rectangle<float> (62, 18, 100, 20), juce::Justification::centredLeft);
-    g.setFont (big (15.0f)); g.setColour (K::sub); g.drawText ("FLUX", juce::Rectangle<float> (139, 18, 160, 20), juce::Justification::centredLeft);
-    g.setFont (cap (7.5f)); g.setColour (K::faint); g.drawText (U ("IL BEAT CHE REAGISCE A SE STESSO"), juce::Rectangle<float> (62, 38, 260, 12), juce::Justification::centredLeft);
+        juce::ColourGradient base (K::bg1, 0, 0, K::bg0, 0, (float) H, false); g.setGradientFill (base); g.fillAll();
+        juce::Path w; for (int i = 0; i <= 30; ++i) { const float x = 22 + i, yy = 30 + std::sin (i * 0.42f) * 8 * std::sin (i * 0.1f + 0.4f); if (i == 0) w.startNewSubPath (x, yy); else w.lineTo (x, yy); }
+        g.setColour (K::cyan); g.strokePath (w, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setFont (num (15.0f)); g.setColour (K::ink); g.drawText ("JACKPOT", juce::Rectangle<float> (62, 14, 100, 20), juce::Justification::centredLeft);
+        g.setFont (big (15.0f)); g.setColour (K::sub); g.drawText ("FLUX", juce::Rectangle<float> (139, 14, 160, 20), juce::Justification::centredLeft);
+        g.setFont (cap (7.5f)); g.setColour (K::faint); g.drawText (U ("UN BEAT INTERO CHE REAGISCE A SE STESSO"), juce::Rectangle<float> (62, 34, 300, 12), juce::Justification::centredLeft);
     }
-    panel (g, { 24, 72, 700, 482 }, K::cyan, true); title (g, { 24, 72, 700, 482 }, U ("CORSIE  //  le 4 battute che stanno suonando"), K::cyan);
-    panel (g, { 736, 72, 420, 482 }, K::violet); title (g, { 736, 72, 420, 482 }, "RELAZIONI", K::violet);
-    panel (g, { 24, 566, 476, 180 }, K::amber); title (g, { 24, 566, 476, 180 }, "MACRO", K::amber);
-    panel (g, { 512, 566, 644, 180 }, K::pink); title (g, { 512, 566, 644, 180 }, "SEZIONI  //  MEMORIA", K::pink);
-    g.setFont (cap (7.0f)); g.setColour (K::faint);
-    g.drawText ("MUTE", juce::Rectangle<float> (108, 96, 36, 10), juce::Justification::centred); g.drawText ("VARIA", juce::Rectangle<float> (142, 96, 36, 10), juce::Justification::centred);
+    // barra dei passi
+    panel (g, { 24, 64, 1232, 78 }, K::cyan);
+    g.setColour (K::hi.withAlpha (0.07f)); g.fillRect (582.0f, 74.0f, 1.0f, 58.0f); g.fillRect (966.0f, 74.0f, 1.0f, 58.0f);
+    step (g, 40, 74, 1, "PARTI DA", U ("groove, giro, tonalita'"), K::cyan);
+    step (g, 600, 74, 2, "GENERA", "", K::pink);
+    step (g, 984, 74, 3, "PORTA FUORI", "", K::mint);
+    // pannelli
+    panel (g, { 24, 152, 880, 512 }, K::violet, true); title (g, { 24, 152, 880, 512 }, U ("CORSIE  //  le 4 battute che stanno suonando"), K::violet);
+    panel (g, { 916, 152, 340, 300 }, K::amber); step (g, 932, 162, 4, "FALLO VIVERE", "", K::amber);
+    panel (g, { 916, 464, 340, 200 }, K::violet); title (g, { 916, 464, 340, 200 }, "RELAZIONI FRA CORSIE", K::violet);
+    panel (g, { 24, 676, 1232, 108 }, K::mint); title (g, { 24, 676, 1232, 108 }, "SUONO INTERNO", K::mint);
+    g.setFont (cap (6.5f)); g.setColour (K::faint);
+    g.drawText ("SUONO", juce::Rectangle<float> (62, 182, 118, 10), juce::Justification::centredLeft);
+    { const char* hd[4] = { "M", "V", "NEW", "CH" }; const float hx[4] = { 184, 208, 232, 256 }; const float hw[4] = { 22, 22, 22, 30 };
+      for (int i = 0; i < 4; ++i) g.drawText (hd[i], juce::Rectangle<float> (hx[i] - 4, 182, hw[i] + 8, 10), juce::Justification::centred); }
+    g.drawText (U ("SEZIONI  (ognuna ricorda macro e mute)"), juce::Rectangle<float> (932, 334, 320, 12), juce::Justification::centredLeft);
+    g.drawText (U ("MEMORIA  (clic richiama, shift + clic salva)"), juce::Rectangle<float> (932, 388, 320, 12), juce::Justification::centredLeft);
+    // gruppi: striscia colorata con il nome in verticale
+    for (int gr = 0; gr < kGroups; ++gr)
+    {
+        const auto r = groupR[gr]; const auto c = groupCol (gr);
+        g.setColour (c.withAlpha (0.16f)); g.fillRoundedRectangle (r, 5); g.setColour (c.withAlpha (0.7f)); g.fillRoundedRectangle (r.withWidth (3), 1.5f);
+        g.saveState(); g.addTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::halfPi, r.getCentreX(), r.getCentreY()));
+        g.setFont (cap (r.getHeight() < 40 ? 6.0f : 7.0f)); g.setColour (c);
+        g.drawText (r.getHeight() < 40 && gr == G_LOW ? "808" : groupName (gr), juce::Rectangle<float> (r.getCentreX() - r.getHeight() / 2, r.getCentreY() - 8, r.getHeight(), 16), juce::Justification::centred);
+        g.restoreState();
+    }
 }
 void Editor::paint (juce::Graphics& g)
 {
@@ -88,107 +138,97 @@ void Editor::paint (juce::Graphics& g)
     const float sc = juce::jlimit (1.0f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
     if (bg.isNull() || std::abs (bgScale - sc) > 0.01f || bgTheme != skin::cur()) { bgTheme = skin::cur(); bgScale = sc; bg = juce::Image (juce::Image::RGB, juce::roundToInt (W * sc), juce::roundToInt (H * sc), false); juce::Graphics ig (bg); ig.addTransform (juce::AffineTransform::scale (sc)); paintStatic (ig); }
     { g.saveState(); g.addTransform (juce::AffineTransform::scale (1.0f / sc)); g.drawImageAt (bg, 0, 0); g.restoreState(); }
-    auto S = proc.snap(); const auto M = proc.macros();
+    auto S = proc.snap(); const auto M = proc.macros(); auto snd = proc.sounds();
     skin::chipDraw (g, themeR, false);
-    // ---------------- testata
+    // ---------------- 1 parti da
     chip (g, grooveR, grooveName (proc.groove) + "  v", false, K::cyan, 8.5f);
-    chip (g, giroR, (proc.giro < 0 ? juce::String ("GIRO AUTO") : giroName (proc.giro)) + "  v", proc.giro >= 0, K::violet, 7.5f);
-    chip (g, halfR, "HALF", proc.half, K::amber, 8.0f);
-    g.setFont (cap (6.5f)); g.setColour (K::faint);
-    g.drawText ("GROOVE", juce::Rectangle<float> (330, 52, 150, 9), juce::Justification::centred); g.drawText ("GIRO", juce::Rectangle<float> (484, 52, 132, 9), juce::Justification::centred);
-    chip (g, casR, "CASUALE", flash > 0, K::pink, 8.5f);
-    chip (g, prevR, "<", false, K::sub, 8.5f); chip (g, nextR, ">", false, K::sub, 8.5f);
-    chip (g, kitR, "KIT CASUALE", false, K::mint, 8.0f);
-    chip (g, fmtR, proc.fmtWav ? "TRASCINA COME: WAV" : "TRASCINA COME: MIDI", proc.fmtWav, K::mint, 7.5f);
-    g.setFont (num (7.0f)); g.setColour (K::faint);
-    g.drawText (juce::String (proc.histIdx + 1) + "/" + juce::String ((int) proc.hist.size()), juce::Rectangle<float> (516, 524, 40, 22), juce::Justification::centred);
-    chip (g, keyR, juce::String (keyNames[S->key]) + (S->minor ? " min" : " magg"), false, K::violet, 9.0f);
-    chip (g, playR, proc.v ("play") > 0.5f ? "ANTEPRIMA ON" : "ANTEPRIMA", proc.v ("play") > 0.5f, K::mint, 8.5f);
-    chip (g, varR, "VARIATE", flash > 0, K::amber, 12.0f);
-    g.setFont (num (8.0f)); g.setColour (K::faint); g.drawText ("seme " + juce::String ((int) (proc.seed.load() % 100000)), juce::Rectangle<float> (884, 56, 120, 10), juce::Justification::centred);
-    chip (g, abR, proc.abOriginal.load() ? "ORIG." : "A / B", proc.abOriginal.load(), K::red, 8.5f);
-    chip (g, midiR, proc.fmtWav ? "WAV >" : "MIDI >", dragging, K::mint, 8.5f);
-    auto snd = proc.sounds();
+    chip (g, giroR, (proc.giro < 0 ? juce::String ("GIRO AUTO") : giroName (proc.giro).toUpperCase()) + "  v", proc.giro >= 0, K::cyan, 7.5f);
+    chip (g, keyR, juce::String (keyNames[S->key]) + (S->minor ? " min" : " magg"), false, K::cyan, 9.0f);
+    chip (g, halfR, "HALF", proc.half, K::cyan, 8.0f);
+    g.setFont (f (7.5f)); g.setColour (K::faint);
+    g.drawText (U ("famiglia: ") + famName (famOfGroove (proc.groove)), juce::Rectangle<float> (40, 131, 380, 10), juce::Justification::centredLeft);
+    // ---------------- 2 genera
+    chip (g, casR, "CASUALE", flash > 0, K::pink, 9.5f);
+    chip (g, ideaR, "NUOVA IDEA", flashIdea > 0, K::pink, 8.5f);
+    chip (g, prevR, "<", false, K::pink, 9.0f); chip (g, nextR, ">", false, K::pink, 9.0f);
+    g.setFont (num (8.0f)); g.setColour (K::sub);
+    g.drawText (juce::String (proc.histIdx + 1) + "/" + juce::String ((int) proc.hist.size()), juce::Rectangle<float> (882, 98, 36, 32), juce::Justification::centred);
+    g.setFont (f (7.5f)); g.setColour (K::faint);
+    g.drawText (U ("casuale: tutto nuovo (shift: anche i suoni)  |  nuova idea: stesse basi, parti nuove"), juce::Rectangle<float> (600, 131, 360, 10), juce::Justification::centredLeft);
+    // ---------------- 3 porta fuori
+    chip (g, playR, proc.v ("play") > 0.5f ? "ANTEPRIMA ON" : "ANTEPRIMA", proc.v ("play") > 0.5f, K::mint, 8.0f);
+    chip (g, fmtR, proc.fmtWav ? "WAV" : "MIDI", proc.fmtWav, K::mint, 9.0f);
+    chip (g, midiR, U ("TUTTO \xe2\x87\xa2"), dragging && dragLane == -1, K::mint, 8.5f);
+    g.setFont (f (7.5f)); g.setColour (K::faint);
+    g.drawText (U ("trascina TUTTO o una corsia nella DAW"), juce::Rectangle<float> (984, 131, 260, 10), juce::Justification::centredLeft);
     // ---------------- corsie
+    g.setFont (f (8.0f)); g.setColour (K::faint);
+    g.drawText (U ("nome = suono  |  trascina la corsia = esporta  |  .mid o audio sulla corsia = carica"), juce::Rectangle<float> (430, 164, 460, 12), juce::Justification::centredRight);
     const double ppq = proc.uiPpq.load(); const int curBar = (int) std::floor (ppq / BPB), base = (curBar / BARS) * BARS;
-    BarEvents be;
+    g.setFont (num (8.0f)); g.setColour (K::faint);
+    for (int b = 0; b < BARS; ++b) g.drawText (juce::String (base + b + 1), juce::Rectangle<float> (laneR[0].getX() + laneR[0].getWidth() * b / BARS + 3, 182, 40, 10), juce::Justification::centredLeft);
+    BarEvents be[BARS];
+    for (int b = 0; b < BARS; ++b) { Macros mm = M; juce::uint32 sd = proc.seed.load(); if (proc.abOriginal.load()) { mm = { 0.5f, 0.5f, 0.0f, 0.0f }; sd = 1; } renderBar (*S, mm, sd, base + b, be[b]); }
+    const bool drum1 = proc.v ("drum1") > 0.5f;
     for (int l = 0; l < NL; ++l)
     {
-        auto r = laneR[l]; const auto c = laneCol (l);
-        g.setFont (f (11.0f, 1)); g.setColour (S->mute[(size_t) l] ? K::faint : K::ink); g.drawText (laneName (l), juce::Rectangle<float> (40, r.getY() + 4, 70, 16), juce::Justification::centredLeft);
-        const int ch = proc.v ("drum1") > 0.5f && isDrum (l) ? 1 : l + 1;
-        g.setFont (num (7.0f)); g.setColour (c); g.drawText ("CH " + juce::String (ch), juce::Rectangle<float> (112, r.getY() + 24, 64, 12), juce::Justification::centred);
-        { const auto& ls = (*snd)[(size_t) l]; g.setFont (f (7.5f)); g.setColour (c.withAlpha (0.9f));
-          g.drawFittedText (soundLabel (l, ls).toUpperCase() + (std::abs (ls.gainDb) > 0.1f ? juce::String (" ") + (ls.gainDb > 0 ? "+" : "") + juce::String (juce::roundToInt (ls.gainDb)) : juce::String()), juce::Rectangle<int> (40, (int) r.getY() + 21, 70, 20), juce::Justification::topLeft, 2, 0.8f); }
-        chip (g, muteR[l], "M", S->mute[(size_t) l], K::red, 8.0f); chip (g, varLR[l], "V", S->var[(size_t) l], K::amber, 8.0f);
-        g.setColour (K::hi.withAlpha (0.035f)); g.fillRoundedRectangle (r, 5);
-        for (int b = 1; b < BARS * BPB; ++b) { g.setColour (K::hi.withAlpha (b % BPB == 0 ? 0.14f : 0.04f)); g.fillRect (r.getX() + r.getWidth() * b / (BARS * BPB), r.getY(), 1.0f, r.getHeight()); }
-        // pattern di partenza (trasparente)
+        auto r = laneR[l]; const bool mu = S->mute[(size_t) l]; const auto c = laneCol (l).withMultipliedAlpha (mu ? 0.45f : 1.0f);
+        // nome e suono (clic = menu del suono)
+        const auto nr = nameR[l];
+        g.setColour (c.withAlpha (0.07f)); g.fillRoundedRectangle (nr, 5);
+        g.setFont (f (10.0f, 1)); g.setColour (mu ? K::faint : K::ink); g.drawText (laneName (l), nr.withTrimmedLeft (8).withHeight (15).translated (0, 1), juce::Justification::centredLeft);
+        { const auto& ls = (*snd)[(size_t) l]; g.setFont (f (7.5f)); g.setColour (c);
+          g.drawText (soundLabel (l, ls).toUpperCase() + (std::abs (ls.gainDb) > 0.1f ? juce::String (" ") + (ls.gainDb > 0 ? "+" : "") + juce::String (juce::roundToInt (ls.gainDb)) : juce::String()) + "  v", nr.withTrimmedLeft (8).withTrimmedTop (15).withHeight (11), juce::Justification::centredLeft, true); }
+        chip (g, muteR[l], "M", mu, K::red, 7.5f); chip (g, varLR[l], "V", S->var[(size_t) l], K::amber, 7.5f); chip (g, diceR[l], U ("\xe2\x9f\xb3"), false, K::pink, 8.0f);
+        g.setFont (num (7.0f)); g.setColour (c); g.drawText (juce::String (drum1 && isDrum (l) ? 1 : l + 1), juce::Rectangle<float> (256, r.getY(), 30, r.getHeight()), juce::Justification::centred);
+        // il rullo
+        g.setColour (K::hi.withAlpha (dragging && dragLane == l ? 0.10f : 0.035f)); g.fillRoundedRectangle (r, 4);
+        for (int b = 1; b < BARS * BPB; ++b) { g.setColour (K::hi.withAlpha (b % BPB == 0 ? 0.13f : 0.035f)); g.fillRect (r.getX() + r.getWidth() * b / (BARS * BPB), r.getY(), 1.0f, r.getHeight()); }
+        g.saveState(); g.reduceClipRegion (r.toNearestInt());
         int lo = 127, hi = 0; for (auto& n : S->lane[(size_t) l]) { lo = juce::jmin (lo, n.note); hi = juce::jmax (hi, n.note); }
-        auto yOf = [&] (int note) { return hi > lo ? r.getBottom() - 5 - (r.getHeight() - 12) * (note - lo) / (float) juce::jmax (1, hi - lo + 12) - 6 : r.getCentreY() - 3; };
-        for (auto& n : S->lane[(size_t) l]) { g.setColour (c.withAlpha (0.18f)); g.fillRect (r.getX() + r.getWidth() * n.t / (BARS * BPB), yOf (n.note), juce::jmax (2.0f, r.getWidth() * n.len / (BARS * BPB)), 5.0f); }
-        // quello che suona davvero nelle 4 battute della frase corrente
-        for (int b = 0; b < BARS; ++b)
-        {
-            Macros mm = M; juce::uint32 sd = proc.seed.load(); if (proc.abOriginal.load()) { mm = { 0.5f, 0.5f, 0.0f, 0.0f }; sd = 1; }
-            renderBar (*S, mm, sd, base + b, be);
-            for (int k = 0; k < be.n; ++k) if (be.ev[k].lane == l)
-            {
-                const auto& e = be.ev[k]; const float x = r.getX() + r.getWidth() * (b * BPB + e.t) / (BARS * BPB);
-                g.setColour (c.withAlpha (0.35f + 0.6f * e.vel / 127.0f)); g.fillRect (x, yOf (e.note), juce::jmax (2.0f, r.getWidth() * e.len / (BARS * BPB) - 1), 5.0f);
-            }
-        }
+        auto yOf = [&] (int note) { return hi > lo ? r.getBottom() - 5 - (r.getHeight() - 9) * (note - lo) / (float) juce::jmax (1, hi - lo) : r.getCentreY() - 2; };
+        for (auto& n : S->lane[(size_t) l]) { g.setColour (c.withAlpha (0.16f)); g.fillRect (r.getX() + r.getWidth() * n.t / (BARS * BPB), yOf (n.note), juce::jmax (2.0f, r.getWidth() * n.len / (BARS * BPB)), 3.5f); }
+        if (! mu)
+            for (int b = 0; b < BARS; ++b)
+                for (int k = 0; k < be[b].n; ++k) if (be[b].ev[k].lane == l)
+                {
+                    const auto& e = be[b].ev[k]; const float x = r.getX() + r.getWidth() * (b * BPB + e.t) / (BARS * BPB);
+                    g.setColour (c.withAlpha (0.35f + 0.6f * e.vel / 127.0f)); g.fillRect (x, yOf (juce::jlimit (lo, juce::jmax (lo, hi), e.note)), juce::jmax (2.0f, r.getWidth() * e.len / (BARS * BPB) - 1), 3.5f);
+                }
+        g.restoreState();
+        if (S->lane[(size_t) l].empty()) { g.setFont (f (7.5f)); g.setColour (K::faint); g.drawText (U ("vuota: trascina un .mid o premi \xe2\x9f\xb3"), r.reduced (8, 0), juce::Justification::centredLeft); }
     }
     if (proc.uiPlaying.load()) { const float x = laneR[0].getX() + laneR[0].getWidth() * (float) std::fmod (ppq, (double) BARS * BPB) / (BARS * BPB); g.setColour (K::ink.withAlpha (0.7f)); g.fillRect (x, laneR[0].getY() - 4, 1.5f, laneR[NL - 1].getBottom() - laneR[0].getY() + 8); }
-    g.setFont (num (8.0f)); g.setColour (K::faint); for (int b = 0; b < BARS; ++b) g.drawText (juce::String (base + b + 1), juce::Rectangle<float> (laneR[0].getX() + laneR[0].getWidth() * b / BARS + 3, 98, 40, 10), juce::Justification::centredLeft);
-    chip (g, drumR, proc.v ("drum1") > 0.5f ? "BATTERIA TUTTA SU CH 1" : "OGNI CORSIA SUL SUO CANALE", proc.v ("drum1") > 0.5f, K::cyan, 7.5f);
-    g.setFont (f (8.0f)); g.setColour (K::faint); g.drawText (U ("nome = suono  |  trascina la corsia = esporta  |  .mid o audio sulla corsia = carica"), juce::Rectangle<float> (300, 84, 408, 12), juce::Justification::centredRight);
-    // ---------------- mappa delle relazioni
+    chip (g, drumR, drum1 ? "BATTERIA TUTTA SU CH 1" : "OGNI CORSIA SUL SUO CANALE", drum1, K::amber, 7.5f);
+    chip (g, kitR, "KIT CASUALE", false, K::mint, 8.0f);
+    g.setFont (f (7.5f)); g.setColour (K::faint);
+    g.drawText (U ("M muto  |  V varia con le macro  |  \xe2\x9f\xb3 parte nuova  |  CH canale MIDI (MIDI From = FLUX)"), juce::Rectangle<float> (436, 630, 456, 22), juce::Justification::centredLeft);
+    // ---------------- 4 fallo vivere
+    chip (g, varR, "VARIATE", flash > 0, K::amber, 11.0f);
+    chip (g, abR, proc.abOriginal.load() ? "ORIG." : "A / B", proc.abOriginal.load(), K::red, 8.5f);
+    g.setFont (num (7.5f)); g.setColour (K::faint); g.drawText ("seme " + juce::String ((int) (proc.seed.load() % 100000)), juce::Rectangle<float> (1166, 292, 84, 30), juce::Justification::centred);
+    const int cs = juce::roundToInt (proc.v ("section"));
+    for (int s2 = 0; s2 < NSEC; ++s2) chip (g, secR[s2], secName (s2), cs == s2, K::amber, 7.5f);
+    for (int m = 0; m < 8; ++m) chip (g, memR[m], juce::String (m + 1), proc.mem[(size_t) m].used, K::amber, 8.5f);
+    // ---------------- relazioni
     {
-        const float cx = 946, cy = 210, R = 92;
-        auto nodePos = [&] (int l) { const float a = -juce::MathConstants<float>::halfPi + l * juce::MathConstants<float>::twoPi / NL; return juce::Point<float> (cx + std::cos (a) * R, cy + std::sin (a) * R); };
         static const juce::Colour* rc[kRuleTypes] = { &K::red, &K::cyan, &K::amber, &K::mint };
-        for (auto& rr : S->rules)
-        {
-            if (rr.from == rr.to) continue;
-            auto a = nodePos (rr.from), b = nodePos (rr.to); const auto col = (*rc[rr.type]).withAlpha (rr.on ? 0.9f : 0.2f);
-            juce::Path p; const auto mid = (a + b) * 0.5f + (juce::Point<float> (cx, cy) - (a + b) * 0.5f) * 0.35f; p.startNewSubPath (a); p.quadraticTo (mid, b);
-            g.setColour (col); g.strokePath (p, juce::PathStrokeType (rr.on ? 2.0f : 1.0f));
-            const auto dir = (b - mid); const float L = dir.getDistanceFromOrigin(); if (L > 0) { const auto u = dir / L; const auto tip = b - u * 16.0f; juce::Path ar; ar.addTriangle (tip + u * 8.0f, tip + juce::Point<float> (-u.y, u.x) * 5.0f, tip - juce::Point<float> (-u.y, u.x) * 5.0f); g.fillPath (ar); }
-        }
-        for (int l = 0; l < NL; ++l)
-        {
-            const auto p = nodePos (l); const auto c = laneCol (l); const float hit = juce::jlimit (0.0f, 1.0f, (float) proc.uiHits[l].load() * 0.0f);
-            (void) hit;
-            g.setColour (c.withAlpha (S->mute[(size_t) l] ? 0.1f : 0.25f)); g.fillEllipse (p.x - 15, p.y - 15, 30, 30); g.setColour (c); g.drawEllipse (p.x - 15, p.y - 15, 30, 30, 1.4f);
-            g.setFont (cap (6.5f)); g.setColour (K::ink); g.drawText (laneName (l), juce::Rectangle<float> (p.x - 34, p.y - 5, 68, 10), juce::Justification::centred);
-        }
-        // elenco delle regole
-        ruleUI.clear(); float y = 330;
-        g.setFont (cap (7.5f)); g.setColour (K::faint); g.drawText ("REGOLE  (clic per cambiare)", juce::Rectangle<float> (752, 314, 300, 12), juce::Justification::centredLeft);
+        ruleUI.clear(); float y = 500;
         for (size_t i = 0; i < S->rules.size() && i < 7; ++i)
         {
             const auto& rr = S->rules[i]; RuleUI u;
-            u.on = { 752, y, 26, 20 }; u.from = { 782, y, 84, 20 }; u.to = { 884, y, 84, 20 }; u.type = { 972, y, 140, 20 }; u.del = { 1116, y, 22, 20 };
-            chip (g, u.on, rr.on ? "ON" : "-", rr.on, K::mint, 7.0f);
-            chip (g, u.from, laneName (rr.from), false, laneCol (rr.from), 7.5f);
-            g.setFont (f (11.0f)); g.setColour (K::sub); g.drawText (">", juce::Rectangle<float> (866, y, 18, 20), juce::Justification::centred);
-            chip (g, u.to, laneName (rr.to), false, laneCol (rr.to), 7.5f);
-            chip (g, u.type, ruleName (rr.type), true, *rc[rr.type], 7.0f);
-            chip (g, u.del, "X", false, K::red, 7.5f);
-            ruleUI.push_back (u); y += 24;
+            u.on = { 928, y, 26, 18 }; u.from = { 958, y, 76, 18 }; u.to = { 1050, y, 76, 18 }; u.type = { 1130, y, 96, 18 }; u.del = { 1230, y, 16, 18 };
+            chip (g, u.on, rr.on ? "ON" : "-", rr.on, K::mint, 6.5f);
+            chip (g, u.from, laneName (rr.from), false, laneCol (rr.from), 6.5f);
+            g.setFont (f (10.0f)); g.setColour (K::sub); g.drawText (">", juce::Rectangle<float> (1034, y, 16, 18), juce::Justification::centred);
+            chip (g, u.to, laneName (rr.to), false, laneCol (rr.to), 6.5f);
+            chip (g, u.type, ruleName (rr.type), true, *rc[rr.type], 6.0f);
+            chip (g, u.del, "X", false, K::red, 6.5f);
+            ruleUI.push_back (u); y += 22;
         }
-        chip (g, addR, "+ REGOLA", false, K::violet, 8.0f);
-        g.setFont (f (9.0f)); g.setColour (K::faint);
-        g.drawFittedText (info.isNotEmpty() ? info : U ("Le regole dicono come le corsie reagiscono fra loro. Passa sopra il tipo di regola per sapere cosa fa."), juce::Rectangle<int> (880, 504, 264, 30), juce::Justification::topLeft, 2);
+        chip (g, addR, "+ REGOLA", false, K::violet, 7.0f);
     }
-    // ---------------- sezioni e memoria
-    const int cs = juce::roundToInt (proc.v ("section"));
-    g.setFont (cap (7.5f)); g.setColour (K::faint); g.drawText (U ("SEZIONI: ognuna ricorda le sue macro (automatizzabile da Ableton)"), juce::Rectangle<float> (540, 596, 420, 12), juce::Justification::centredLeft);
-    for (int s2 = 0; s2 < NSEC; ++s2) chip (g, secR[s2], secName (s2), cs == s2, K::pink, 8.5f);
-    g.setFont (cap (7.5f)); g.setColour (K::faint); g.drawText (U ("MEMORIA: clic = richiama, shift + clic = salva (seme, macro, regole)"), juce::Rectangle<float> (540, 664, 440, 12), juce::Justification::centredLeft);
-    for (int m = 0; m < 8; ++m) chip (g, memR[m], juce::String (m + 1), proc.mem[(size_t) m].used, K::amber, 9.0f);
-    // suono interno e tastiera
+    // ---------------- suono
     chip (g, soundR, proc.v ("sound") > 0.5f ? U ("SUONO ACCESO") : U ("SUONO SPENTO"), proc.v ("sound") > 0.5f, K::mint, 8.0f);
     {
         const float vv = (proc.v ("vol") + 30.0f) / 36.0f; g.setColour (K::lo.withAlpha (0.5f)); g.fillRoundedRectangle (volR, 6);
@@ -199,8 +239,9 @@ void Editor::paint (juce::Graphics& g)
         const int rt = proc.uiFollowRoot.load(); const bool fo = proc.v ("follow") > 0.5f;
         chip (g, followR, fo ? (rt >= 0 ? U ("SEGUE LA TASTIERA: ") + keyNames[rt] : U ("SEGUI LA TASTIERA: ACCESO")) : U ("SEGUI LA TASTIERA: SPENTO"), fo, K::violet, 8.0f);
     }
-    g.setFont (f (8.5f)); g.setColour (K::sub);
-    g.drawFittedText (U ("Tieni una nota sulla tastiera: 808 e melodie cambiano tonalita'. Per i tuoi strumenti: MIDI From = FLUX, canale della corsia (CH 1-8)."), juce::Rectangle<int> (920, 678, 226, 44), juce::Justification::topLeft, 3);
+    g.setFont (f (8.5f)); g.setColour (info.isNotEmpty() ? K::ink : K::sub);
+    g.drawFittedText (info.isNotEmpty() ? info : U ("Tieni una nota sulla tastiera: 808 e parti melodiche cambiano tonalita'. Clic sul nome di una corsia per sceglierne il suono (synth, cyber, i tuoi campioni) e il livello; ") +
+                      U ("il limitatore in uscita tiene tutto sotto -1 dB."), juce::Rectangle<int> (590, 702, 650, 40), juce::Justification::topLeft, 3);
 }
 void Editor::mouseDown (const juce::MouseEvent& e)
 {
@@ -209,41 +250,46 @@ void Editor::mouseDown (const juce::MouseEvent& e)
     juce::Component::SafePointer<Editor> sp0 (this);
     if (grooveR.contains (p))
     {
-        juce::PopupMenu m; std::map<juce::String, juce::PopupMenu> sub; std::vector<juce::String> order;
+        juce::PopupMenu m; std::map<int, juce::PopupMenu> sub;
         const auto& D = jpg::dstyles();
-        for (int i = 0; i < (int) D.size(); ++i) { const juce::String gn (D[(size_t) i].bankGenre); if (! sub.count (gn)) order.push_back (gn); sub[gn].addItem (1 + i, juce::String (D[(size_t) i].name), true, proc.groove == i); }
-        m.addSectionHeader (U ("GROOVE (gli stessi del Sampler)"));
-        for (auto& gn : order) m.addSubMenu (gn, sub[gn]);
+        for (int i = 0; i < (int) D.size(); ++i) sub[famOf (D[(size_t) i])].addItem (1 + i, juce::String (D[(size_t) i].name), true, proc.groove == i);
+        m.addSectionHeader (U ("GROOVE  (per famiglia: ognuna ha il suo arrangiamento)"));
+        for (auto& kv : sub) m.addSubMenu (famName (kv.first), kv.second);
         m.addSeparator(); m.addItem (999, "VUOTO", true, proc.groove < 0);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [sp0] (int r) { if (sp0 == nullptr || r <= 0) return; auto S2 = sp0->proc.snap(); sp0->proc.loadGroove (r == 999 ? -1 : r - 1, sp0->proc.giro, S2->key, S2->minor, sp0->proc.half); sp0->repaint(); });
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [sp0] (int r) { if (sp0 == nullptr || r <= 0) return; auto S2 = sp0->proc.snap(); sp0->proc.loadGroove (r == 999 ? -1 : r - 1, -1, S2->key, S2->minor, sp0->proc.half); sp0->repaint(); });
         return;
     }
     if (giroR.contains (p))
     {
-        juce::PopupMenu m; std::map<juce::String, juce::PopupMenu> sub; std::vector<juce::String> order;
-        const auto& B = jpg::progBank();
-        m.addItem (999, U ("AUTO (adatto al groove)"), true, proc.giro < 0); m.addSeparator();
-        for (int i = 0; i < (int) B.size(); ++i) { const juce::String gn (B[(size_t) i].genre); if (! sub.count (gn)) order.push_back (gn); sub[gn].addItem (1 + i, juce::String (B[(size_t) i].name) + (B[(size_t) i].minor ? "  (min)" : "  (magg)"), true, proc.giro == i); }
+        juce::PopupMenu m, adatti; std::map<juce::String, juce::PopupMenu> sub; std::vector<juce::String> order;
+        const auto& B = jpg::progBank(); const auto& D = jpg::dstyles();
+        m.addItem (999, U ("AUTO (adatto al groove)"), true, proc.giro < 0);
+        for (int i = 0; i < (int) B.size(); ++i)
+        {
+            const auto lab = juce::String (B[(size_t) i].name) + (B[(size_t) i].minor ? "  (min)" : "  (magg)");
+            if (proc.groove >= 0 && proc.groove < (int) D.size() && giroFits (B[(size_t) i], D[(size_t) proc.groove])) adatti.addItem (1 + i, lab, true, proc.giro == i);
+            const juce::String gn (B[(size_t) i].genre); if (! sub.count (gn)) order.push_back (gn); sub[gn].addItem (1 + i, lab, true, proc.giro == i);
+        }
+        m.addSubMenu (U ("Adatti a questo groove"), adatti); m.addSeparator(); m.addSectionHeader ("Tutti i giri");
         for (auto& gn : order) m.addSubMenu (gn, sub[gn]);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [sp0] (int r) { if (sp0 == nullptr || r <= 0) return; auto S2 = sp0->proc.snap(); const int gi = r == 999 ? -1 : r - 1;
             const bool mn = gi >= 0 ? jpg::progBank()[(size_t) gi].minor : S2->minor; sp0->proc.loadGroove (sp0->proc.groove, gi, S2->key, mn, sp0->proc.half); sp0->repaint(); });
         return;
     }
+    if (keyR.contains (p))
+    {
+        juce::PopupMenu m, mn, mj; for (int k = 0; k < 12; ++k) { mn.addItem (1 + k, juce::String (keyNames[k]) + " minore", true, S->minor && S->key == k); mj.addItem (101 + k, juce::String (keyNames[k]) + " maggiore", true, ! S->minor && S->key == k); }
+        m.addSectionHeader (U ("TONALITA' (stesso groove, parti nella nuova scala)")); m.addSubMenu ("Minore", mn); m.addSubMenu ("Maggiore", mj);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [sp0] (int r) { if (sp0 == nullptr || r <= 0) return; sp0->proc.loadGroove (sp0->proc.groove, sp0->proc.giro, (r - 1) % 100, r < 100, sp0->proc.half); sp0->repaint(); });
+        return;
+    }
     if (halfR.contains (p)) { proc.loadGroove (proc.groove, proc.giro, S->key, S->minor, ! proc.half); repaint(); return; }
     if (casR.contains (p)) { proc.casuale (e.mods.isShiftDown()); flash = 8; repaint(); return; }
+    if (ideaR.contains (p)) { proc.newIdea(); flashIdea = 8; repaint(); return; }
     if (prevR.contains (p)) { proc.histStep (-1); repaint(); return; }
     if (nextR.contains (p)) { proc.histStep (1); repaint(); return; }
     if (kitR.contains (p)) { proc.randomKit (proc.kitSource); repaint(); return; }
     if (fmtR.contains (p)) { proc.fmtWav = ! proc.fmtWav; repaint(); return; }
-    for (int l = 0; l < NL; ++l) if (nameR[l].contains (p)) { soundMenu (l); return; }
-    if (keyR.contains (p))
-    {
-        juce::PopupMenu m, mn, mj; for (int k = 0; k < 12; ++k) { mn.addItem (1 + k, juce::String (keyNames[k]) + " minore", true, S->minor && S->key == k); mj.addItem (101 + k, juce::String (keyNames[k]) + " maggiore", true, ! S->minor && S->key == k); }
-        m.addSectionHeader (U ("TONALITA' (rigenera groove e giro nella scala)")); m.addSubMenu ("Minore", mn); m.addSubMenu ("Maggiore", mj);
-        juce::Component::SafePointer<Editor> sp (this);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [sp] (int r) { if (sp == nullptr || r <= 0) return; sp->proc.loadGroove (sp->proc.groove, sp->proc.giro, (r - 1) % 100, r < 100, sp->proc.half); sp->repaint(); });
-        return;
-    }
     if (playR.contains (p)) { proc.setV ("play", proc.v ("play") > 0.5f ? 0.0f : 1.0f); repaint(); return; }
     if (varR.contains (p)) { proc.variate(); flash = 8; repaint(); return; }
     if (abR.contains (p)) { proc.abOriginal = ! proc.abOriginal.load(); repaint(); return; }
@@ -253,12 +299,14 @@ void Editor::mouseDown (const juce::MouseEvent& e)
     if (drumR.contains (p)) { proc.setV ("drum1", proc.v ("drum1") > 0.5f ? 0.0f : 1.0f); repaint(); return; }
     for (int l = 0; l < NL; ++l)
     {
+        if (nameR[l].contains (p)) { soundMenu (l); return; }
         if (muteR[l].contains (p)) { proc.edit ([l] (Snap& s) { s.mute[(size_t) l] = ! s.mute[(size_t) l]; }); const int cs = juce::roundToInt (proc.v ("section")); proc.sections[(size_t) cs].mute = proc.snap()->mute; repaint(); return; }
         if (varLR[l].contains (p)) { proc.edit ([l] (Snap& s) { s.var[(size_t) l] = ! s.var[(size_t) l]; }); repaint(); return; }
+        if (diceR[l].contains (p)) { proc.rerollLane (l); info = juce::String (laneName (l)) + U (": parte nuova (< per tornare indietro)."); repaint(); return; }
     }
     for (int s2 = 0; s2 < NSEC; ++s2) if (secR[s2].contains (p)) { proc.selectSection (s2); repaint(); return; }
     for (int m = 0; m < 8; ++m) if (memR[m].contains (p)) { if (e.mods.isShiftDown()) proc.storeMem (m); else proc.recallMem (m); repaint(); return; }
-    if (addR.contains (p)) { proc.edit ([] (Snap& s) { if (s.rules.size() < 7) s.rules.push_back ({ KICK, PERC, DIRADA, true }); }); repaint(); return; }
+    if (addR.contains (p)) { proc.edit ([] (Snap& s) { if (s.rules.size() < 7) s.rules.push_back ({ MEL, ARP, DIRADA, true }); }); repaint(); return; }
     juce::Component::SafePointer<Editor> sp (this);
     for (size_t i = 0; i < ruleUI.size(); ++i)
     {
@@ -291,7 +339,6 @@ void Editor::mouseDrag (const juce::MouseEvent& e)
     juce::Component::SafePointer<Editor> sp (this);
     performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this, [sp] { if (sp != nullptr) { sp->dragging = false; sp->dragLane = -2; sp->repaint(); } });
 }
-void Editor::mouseUp (const juce::MouseEvent&) {}
 void Editor::soundMenu (int lane)
 {
     auto snd = proc.sounds(); const auto& ls = (*snd)[(size_t) lane];
@@ -306,6 +353,7 @@ void Editor::soundMenu (int lane)
     m.addSeparator();
     for (int k = 0; k < 7; ++k) { const int db = -12 + k * 3; lv.addItem (60 + k, (db > 0 ? "+" : "") + juce::String (db) + " dB", true, std::abs (ls.gainDb - (float) db) < 0.5f); }
     m.addSubMenu ("Livello", lv);
+    m.addItem (80, U ("Nuova parte per questa corsia"));
     juce::PopupMenu src; static const char* sn[] = { "synth e cyber", "misto", "solo i miei campioni" };
     for (int s = 0; s < 3; ++s) src.addItem (70 + s, sn[s], true, proc.kitSource == s);
     m.addSubMenu (U ("KIT CASUALE pesca da"), src);
@@ -324,13 +372,14 @@ void Editor::soundMenu (int lane)
         else if (r == 53) P.randomSound (lane, 1);
         else if (r >= 60 && r < 67) { s.gainDb = (float) (-12 + (r - 60) * 3); P.setSound (lane, s); }
         else if (r >= 70 && r < 73) P.kitSource = r - 70;
+        else if (r == 80) P.rerollLane (lane);
         sp->repaint();
     });
 }
 void Editor::filesDropped (const juce::StringArray& files, int x, int y)
 {
     const auto p = juce::Point<float> ((float) x, (float) y) / scaler.s;
-    for (int l = 0; l < NL; ++l) if (laneR[l].expanded (0, 4).contains (p) || juce::Rectangle<float> (40, laneR[l].getY(), 140, laneR[l].getHeight()).contains (p))
+    for (int l = 0; l < NL; ++l) if (laneR[l].expanded (0, 2).contains (p) || nameR[l].expanded (0, 2).contains (p))
         for (auto& fn : files)
         {
             const juce::File fl (fn);
@@ -342,12 +391,12 @@ void Editor::timerCallback()
 {
     if (bgTheme != skin::cur() && bgTheme >= 0) { skin::apply(); bg = {}; repaint(); }
     for (auto* k : knobs) if (k->animate()) k->repaint();
-    if (flash > 0) --flash;
+    if (flash > 0) --flash; if (flashIdea > 0) --flashIdea;
     // spiegazione del tipo di regola sotto il mouse
     const auto mp = getMouseXYRelative().toFloat() / scaler.s; juce::String ni;
     auto S = proc.snap();
     for (size_t i = 0; i < ruleUI.size() && i < S->rules.size(); ++i) if (ruleUI[i].type.contains (mp)) ni = juce::String (ruleName (S->rules[i].type)) + ": " + U (ruleDesc (S->rules[i].type));
-    if (ni != info && (ni.isNotEmpty() || info.startsWith ("DIRADA") || info.startsWith ("RISPONDE") || info.startsWith ("SEGUE") || info.startsWith ("ROLL"))) info = ni;
+    if (ni.isNotEmpty()) info = ni; else if (info.startsWith ("DIRADA") || info.startsWith ("RISPONDE") || info.startsWith ("SEGUE") || info.startsWith ("ROLL")) info = {};
     repaint();
 }
 }

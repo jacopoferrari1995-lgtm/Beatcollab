@@ -99,16 +99,23 @@ int main (int argc, char** argv)
         std::printf ("CLIP: %d groove, picco peggiore %.3f (limite 0.89), NaN %d, muti %d\n", (int) D.size(), worst, nan, silent);
     }
     {   // giri: note di 808/melodia/contro dentro la scala dichiarata del giro (gli interscambi della banca vengono contati a parte)
-        int out = 0, tot = 0, gi = 0; const auto& D = jpg::dstyles();
+        int out = 0, tot = 0, gi = 0, melOut = 0; const auto& D = jpg::dstyles();
         for (int g = 0; g < (int) D.size(); ++g) for (int k : { 0, 7 })
         {
             Processor q; q.loadGroove (g, -1, k, true, false); auto S = q.snap(); ++gi;
             static const int mi[7] = { 0, 2, 3, 5, 7, 8, 10 }, ma[7] = { 0, 2, 4, 5, 7, 9, 11 };
             bool in[12] {}; for (int x : S->minor ? mi : ma) in[(S->key + x) % 12] = true;
-            int o0 = out; for (int l : { BASS, MEL, COUNTER, CHOP }) for (auto& n : S->lane[(size_t) l]) { ++tot; if (! in[n.note % 12]) ++out; }
+            int o0 = out; for (int l : { BASS, CHORDS, GUITAR, PAD, ARP, MEL, COUNTER, CHOP }) for (auto& n : S->lane[(size_t) l]) { ++tot; if (! in[n.note % 12]) { ++out; if (l == MEL || l == ARP || l == COUNTER || l == CHOP) ++melOut; } }
             if (out > o0 && std::getenv ("JSCALA")) std::printf ("  %s / %s: %d\n", D[(size_t) g].name, giroName (q.giro < 0 ? autoGiro (g, true, q.seed.load()) : q.giro).toRawUTF8(), out - o0);
         }
-        std::printf ("SCALA: %d pattern, %d note, fuori scala %d (%.1f%%)\n", gi, tot, out, 100.0 * out / juce::jmax (1, tot));
+        std::printf ("SCALA: %d pattern, %d note, fuori scala %d (%.1f%%), di cui in melodia/arpeggio/contro/chop %d\n", gi, tot, out, 100.0 * out / juce::jmax (1, tot), melOut);
+        // quante note per corsia e quali corsie accese, per famiglia
+        for (int fm = 0; fm < kFams; ++fm)
+        {
+            int cnt[NL] {}, on[NL] {}, nn = 0;
+            for (int g = 0; g < (int) D.size(); ++g) if (famOf (D[(size_t) g]) == fm) { Processor q; q.loadGroove (g, -1, 2, true, false); auto S = q.snap(); ++nn; for (int l = 0; l < NL; ++l) { cnt[l] += (int) S->lane[(size_t) l].size(); on[l] += ! S->mute[(size_t) l]; } }
+            std::printf ("  %-18s (%2d)", famName (fm), nn); for (int l = CHORDS; l <= CHOP; ++l) std::printf (" %s %d/%d", laneName (l), nn ? cnt[l] / nn : 0, on[l]); std::printf ("\n");
+        }
     }
     {   // cronologia, casuale, export per corsia
         Processor q; q.rng.setSeed (3); const auto s0 = q.snap(); q.casuale (true); const auto s1 = q.snap(); q.casuale (false); const auto s2 = q.snap();
@@ -126,6 +133,24 @@ int main (int argc, char** argv)
         juce::MemoryBlock mb; q.getStateInformation (mb); Processor r; r.setStateInformation (mb.getData(), (int) mb.getSize());
         bool same = r.groove == q.groove && r.giro == q.giro; for (int l = 0; l < NL; ++l) { const auto& a = (*q.sounds())[(size_t) l]; const auto& b = (*r.sounds())[(size_t) l]; same &= a.kind == b.kind && a.synth == b.synth; }
         std::printf ("STATO suoni e groove: %s\n", same ? "ok" : "DIVERSO");
+    }
+    if (std::getenv ("JLEV"))
+    {   // livello di ogni corsia (RMS) con ogni synth, per bilanciare
+        juce::AudioFormatManager fm; fm.registerBasicFormats();
+        for (int g : { jpg::styleIndex ("Trap"), jpg::styleIndex ("R&B"), jpg::styleIndex ("House"), jpg::styleIndex ("Afrobeats") })
+        {
+            Processor q; q.loadGroove (g, -1, 9, true, false); q.edit ([] (Snap& s) { for (auto& m : s.mute) m = false; }); q.uiBpm = 120;
+            std::printf ("%s\n", grooveName (g).toRawUTF8());
+            for (int l = 0; l < NL; ++l) for (int v = 0; v < synthCount (l); ++v)
+            {
+                LaneSound ls; ls.synth = v; q.setSound (l, ls);
+                auto w = q.exportWav (4, l); std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (w)); if (! rd) continue;
+                juce::AudioBuffer<float> b (2, (int) rd->lengthInSamples); rd->read (&b, 0, b.getNumSamples(), 0, true, true);
+                const int n = (int) (rd->sampleRate * 8); double e = 0; for (int i = 0; i < n && i < b.getNumSamples(); ++i) e += b.getSample (0, i) * b.getSample (0, i);
+                std::printf ("  %-9s %-18s rms %6.1f dB  picco %5.2f\n", laneName (l), synthName (l, v), 10 * std::log10 (e / n + 1e-12), b.getMagnitude (0, b.getNumSamples()));
+            }
+        }
+        return 0;
     }
     if (argc > 1)
     {

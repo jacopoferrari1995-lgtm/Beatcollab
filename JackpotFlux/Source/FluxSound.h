@@ -9,16 +9,35 @@
 namespace flux
 {
 // ------------------------------------------------------------------------------------------------ varianti dei synth
-inline int synthCount (int lane) { static const int n[NL] = { 3, 3, 3, 3, 3, 4, 3, 3 }; return n[juce::jlimit (0, NL - 1, lane)]; }
+inline int synthCount (int lane) { static const int n[NL] = { 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 3 }; return n[juce::jlimit (0, NL - 1, lane)]; }
 inline const char* synthName (int lane, int v)
 {
     static const char* n[NL][4] = { { "KICK 808", "KICK PUNCH", "KICK MORBIDA", "" }, { "RULLANTE", "CLAP", "RIM", "" }, { "HAT CHIUSO", "HAT METALLO", "SHAKER", "" },
-                                    { "CLAP E RIM", "CONGA", "CLICK", "" }, { "808 GLIDE", "SUB", "REESE", "" }, { "CAMPANELLO", "PLUCK", "KEYS", "LEAD" },
-                                    { "PAD", "ARCHI", "KEYS" , "" }, { "CAMPANA FM", "VOCE", "PLUCK", "" } };
+                                    { "CLAP E RIM", "CONGA", "CLICK", "" }, { "808 GLIDE", "SUB", "REESE", "" },
+                                    { "PIANO", "RHODES", "ORGANO", "" }, { "NYLON", "ELETTRICA PULITA", "STOPPATA", "" }, { "PAD CALDO", "ARCHI", "CORO", "" },
+                                    { "PLUCK", "SYNTH ARP", "CAMPANELLO", "" }, { "CAMPANELLO", "LEAD", "FLAUTO", "KEYS" },
+                                    { "ARCHI", "KEYS", "VOCE", "FLAUTO" }, { "CAMPANA FM", "VOCE", "PLUCK", "" } };
     return n[juce::jlimit (0, NL - 1, lane)][juce::jlimit (0, 3, v)];
 }
 // corsia di Flux -> traccia di Overclock per i suoni cyber
-inline int cyTrack (int lane) { static const int t[NL] = { joc::T_KICK, joc::T_SNARE, joc::T_HAT, joc::T_PERC, joc::T_808, -1, -1, joc::T_FX }; return t[juce::jlimit (0, NL - 1, lane)]; }
+inline int cyTrack (int lane) { static const int t[NL] = { joc::T_KICK, joc::T_SNARE, joc::T_HAT, joc::T_PERC, joc::T_808, -1, -1, -1, -1, -1, -1, joc::T_FX }; return t[juce::jlimit (0, NL - 1, lane)]; }
+// correzione di livello per ogni synth interno (misurata: corsie bilanciate fra loro qualunque synth scegli)
+inline float synthTrimDb (int lane, int v)
+{
+    static const float t[NL][4] = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 3, 7, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 },
+                                    { 0, -1.5f, -3, 0 }, { 8.5f, 8, 10, 0 }, { -1.5f, 7, 6.5f, 0 }, { 5, 9, 1.5f, 0 },
+                                    { 3, 11, -5, 1 }, { 8, 7, 7, 1 }, { 4, 2.5f, 10, 0 } };
+    return t[juce::jlimit (0, NL - 1, lane)][juce::jlimit (0, 3, v)];
+}
+// i modelli dei synth melodici
+enum Model { M_NONE = 0, M_BELL, M_KS, M_EPIANO, M_RHODES, M_ORGAN, M_LEAD, M_STRINGS, M_PAD, M_VOX, M_FMBELL, M_FLUTE, M_SYNARP };
+inline int modelOf (int lane, int v)
+{
+    static const int m[NL][4] = { {}, {}, {}, {}, {},
+                                  { M_EPIANO, M_RHODES, M_ORGAN, 0 }, { M_KS, M_KS, M_KS, 0 }, { M_PAD, M_STRINGS, M_VOX, 0 },
+                                  { M_KS, M_SYNARP, M_BELL, 0 }, { M_BELL, M_LEAD, M_FLUTE, M_EPIANO }, { M_STRINGS, M_EPIANO, M_VOX, M_FLUTE }, { M_FMBELL, M_VOX, M_KS, 0 } };
+    return m[juce::jlimit (0, NL - 1, lane)][juce::jlimit (0, 3, v)];
+}
 
 struct LaneSound
 {
@@ -32,7 +51,7 @@ using Sounds = std::array<LaneSound, NL>;
 inline juce::String soundLabel (int lane, const LaneSound& s) { return s.kind == 0 ? juce::String (synthName (lane, s.synth)) : s.kind == 1 ? "CYBER " + joc::descName (s.desc) : (s.smp ? s.smp->name : juce::String ("-")); }
 
 // livello base per corsia: un colpo a velocity piena arriva intorno a -10 dBFS, le corsie melodiche piu' basse (suonano accordi)
-inline float laneBase (int lane) { static const float g[NL] = { 0.55f, 0.45f, 0.30f, 0.32f, 0.48f, 0.22f, 0.16f, 0.22f }; return g[juce::jlimit (0, NL - 1, lane)]; }
+inline float laneBase (int lane) { static const float g[NL] = { 0.55f, 0.45f, 0.30f, 0.32f, 0.48f, 0.11f, 0.15f, 0.07f, 0.16f, 0.22f, 0.13f, 0.20f }; return g[juce::jlimit (0, NL - 1, lane)]; }
 
 class Engine
 {
@@ -67,11 +86,19 @@ public:
             m8.amp = a; m8.on = true; m8.left = lenSamples; m8.rel = 1.0f; m8.slide = slide; m8.kind = ls.synth; m8.lp = 0;
             return;
         }
-        auto& v = grab(); v.on = true; v.lane = lane; v.var = ls.synth; v.note = note; v.a = a; v.left = lenSamples; v.f = hz (note); v.env = 1; v.pan = panOf (lane);
+        auto& v = grab(); v.on = true; v.lane = lane; v.var = ls.synth; v.note = note; v.a = a * juce::Decibels::decibelsToGain (synthTrimDb (lane, ls.synth)); v.left = lenSamples; v.f = hz (note); v.env = 1; v.pan = panOf (lane);
         if (lane == HATS || (lane == PERC && note == 46)) { v.open = note == 46 || lenSamples > 0.2 * sr; v.hp1.hp (sr, 7000, 0.7); v.hp2.hp (sr, 9000, 0.7); v.bp.bp (sr, 6500, 1.2); }
         if (lane == SNARE || lane == PERC) v.bp.bp (sr, lane == SNARE ? (ls.synth == 1 ? 1300 : 2200) : 1250, lane == SNARE ? 0.8 : 1.4);
-        if ((lane == MEL && ls.synth == 1) || (lane == CHOP && ls.synth == 2)) ksInit (v);
-        if (lane == CHOP && ls.synth == 1) { v.bp.bp (sr, 700, 4); v.hp1.bp (sr, 1150, 5); }
+        v.model = modelOf (lane, ls.synth);
+        if (v.model == M_KS)
+        {   // corde pizzicate: nylon morbida, elettrica brillante, stoppata corta, pluck
+            v.ksA = 0.5f; v.ksDec = 0.996f; v.ksRel = 0.9988f;
+            if (lane == GUITAR && ls.synth == 1) { v.ksA = 0.3f; v.ksDec = 0.998f; }
+            if (lane == GUITAR && ls.synth == 2) { v.ksDec = 0.982f; v.ksRel = 0.995f; }
+            if (lane == GUITAR && ls.synth == 0) v.ksDec = 0.9975f;
+            ksInit (v);
+        }
+        if (v.model == M_VOX) { const float fm = (lane == PAD || lane == COUNTER) ? 1.0f : 1.15f; v.bp.bp (sr, 700 * fm, 4); v.hp1.bp (sr, 1150 * fm, 5); }
     }
     // da chiamare all'inizio di ogni blocco (una sola lettura del puntatore per blocco)
     void begin() { cur = sounds(); }
@@ -102,17 +129,17 @@ private:
     struct Voice
     {
         bool on = false, open = false, choke = false; int lane = 0, note = 0, var = 0;
-        float a = 0, f = 440, env = 0, ph = 0, ph2 = 0, ph3 = 0, t = 0, pan = 0, lp = 0, lp2 = 0; double left = 0;
+        float a = 0, f = 440, env = 0, ph = 0, ph2 = 0, ph3 = 0, t = 0, pan = 0, lp = 0, lp2 = 0, ksA = 0.5f, ksDec = 0.996f, ksRel = 0.9988f, nz2 = 0; int model = 0; double left = 0;
         BP bp, hp1, hp2;
         joc::SamplePtr smp; double pos = 0, rate = 1;
         std::vector<float> ks; int ksW = 0; float ksPrev = 0;
     };
     struct M8 { bool on = false, slide = false; int kind = 0; float f = 55, tgt = 55, ph = 0, ph2 = 0, t = 0, amp = 0, rel = 1, lp = 0; double left = 0; } m8;
-    std::array<Voice, 40> vs; double sr = 48000; juce::uint32 nz = 0x12345u;
+    std::array<Voice, 72> vs; double sr = 48000; juce::uint32 nz = 0x12345u;
     std::shared_ptr<const Sounds> snd { std::make_shared<Sounds>() }, cur;
     float limG = 1, relK = 0.00012f, dcL = 0, dcR = 0, dxL = 0, dxR = 0;
     static float hz (int n) { return 440.0f * std::pow (2.0f, (n - 69) / 12.0f); }
-    static float panOf (int l) { static const float p[NL] = { 0, -0.05f, 0.25f, -0.3f, 0, -0.2f, 0.15f, 0.35f }; return p[juce::jlimit (0, NL - 1, l)]; }
+    static float panOf (int l) { static const float p[NL] = { 0, -0.05f, 0.25f, -0.3f, 0, -0.15f, 0.35f, 0, -0.35f, -0.05f, 0.2f, 0.3f }; return p[juce::jlimit (0, NL - 1, l)]; }
     float noise() { nz ^= nz << 13; nz ^= nz >> 17; nz ^= nz << 5; return (float) (nz >> 8) * (2.0f / 16777216.0f) - 1.0f; }
     Voice& grab()
     {
@@ -210,62 +237,93 @@ private:
                     y = v.bp.p (noise()) * v.env * 2.2f;
                 }
                 break;
-            case MEL: case COUNTER: case CHOP:
+            case CHORDS: case GUITAR: case PAD: case ARP: case MEL: case COUNTER: case CHOP:
             {
-                const bool ks = (v.lane == MEL && v.var == 1) || (v.lane == CHOP && v.var == 2);
-                if (ks)
-                {   // pluck (Karplus-Strong)
+                const int md = v.model;
+                if (md == M_KS)
+                {   // Karplus-Strong
                     const int n = (int) v.ks.size(); const float x = v.ks[(size_t) v.ksW]; const float nxt = v.ks[(size_t) ((v.ksW + 1) % n)];
-                    const float o = 0.4985f * (x + nxt); v.ks[(size_t) v.ksW] = o; v.ksW = (v.ksW + 1) % n;
-                    v.env = held ? 1.0f : v.env * 0.9985f; y = x * v.env * 1.1f;
-                    if (v.t > 4.0f || v.env < 1e-4f) v.on = false;
+                    v.ks[(size_t) v.ksW] = v.ksDec * ((1.0f - v.ksA) * x + v.ksA * nxt); v.ksW = (v.ksW + 1) % n;
+                    v.env = held ? 1.0f : v.env * v.ksRel; y = x * v.env * 1.1f;
+                    if (v.t > 6.0f || v.env < 1e-4f) v.on = false;
                     break;
                 }
-                const int kind = v.lane == MEL ? (v.var == 0 ? 0 : v.var == 2 ? 2 : 3) : v.lane == COUNTER ? (v.var == 0 ? 4 : v.var == 1 ? 5 : 2) : (v.var == 0 ? 6 : 7);
-                const float atkT = kind == 4 || kind == 5 ? 0.12f : 0.003f;
+                const bool slow = md == M_PAD || md == M_STRINGS || (md == M_VOX && (v.lane == PAD || v.lane == COUNTER));
+                const float atkT = slow ? (v.lane == PAD ? 0.35f : 0.12f) : md == M_FLUTE ? 0.05f : 0.003f;
                 const float atk = std::min (1.0f, v.t / atkT);
-                if (kind == 0)
-                {   // campanello
-                    v.ph += v.f * dt; v.ph -= std::floor (v.ph); v.ph2 += v.f * 2.0f * dt; v.ph2 -= std::floor (v.ph2);
-                    y = std::sin (tw * v.ph) + 0.25f * std::sin (tw * v.ph2) * std::exp (-v.t / 0.15f); v.env = atk * std::exp (-v.t / 0.7f);
+                auto osc = [&] (float& p, float fr) { p += fr * dt; p -= std::floor (p); return p; };
+                switch (md)
+                {
+                    case M_BELL:
+                        osc (v.ph, v.f); osc (v.ph2, v.f * 2.0f);
+                        y = std::sin (tw * v.ph) + 0.25f * std::sin (tw * v.ph2) * std::exp (-v.t / 0.15f); v.env = atk * std::exp (-v.t / 0.7f); break;
+                    case M_EPIANO:
+                    {   // piano elettrico / piano: FM con un "martelletto" acuto all'attacco
+                        osc (v.ph, v.f); osc (v.ph2, v.f); osc (v.ph3, v.f * 14.0f);
+                        const float idx = 1.4f * std::exp (-v.t / 0.35f);
+                        y = std::sin (tw * v.ph + idx * std::sin (tw * v.ph2)) + 0.12f * std::sin (tw * v.ph3) * std::exp (-v.t / 0.02f);
+                        v.env = atk * std::exp (-v.t / 1.6f); break;
+                    }
+                    case M_RHODES:
+                    {   // rhodes: FM morbido con tremolo
+                        osc (v.ph, v.f); osc (v.ph2, v.f);
+                        const float idx = 0.9f * std::exp (-v.t / 0.5f) + 0.15f;
+                        y = std::sin (tw * v.ph + idx * std::sin (tw * v.ph2)) * (1.0f + 0.18f * std::sin (tw * 4.8f * v.t));
+                        v.env = atk * std::exp (-v.t / 2.4f); break;
+                    }
+                    case M_ORGAN:
+                        osc (v.ph, v.f);
+                        y = 0.6f * std::sin (tw * v.ph) + 0.35f * std::sin (tw * v.ph * 2) + 0.2f * std::sin (tw * v.ph * 3) + 0.12f * std::sin (tw * v.ph * 4);
+                        if (v.t < 0.004f) y += noise() * 0.25f * (1.0f - v.t / 0.004f);
+                        v.env = std::min (1.0f, v.t / 0.005f); y *= 0.8f; break;
+                    case M_LEAD: case M_STRINGS: case M_VOX:
+                    {
+                        const float det = md == M_STRINGS ? 1.004f : md == M_LEAD ? 1.002f : 1.0f;
+                        osc (v.ph, v.f * det); osc (v.ph2, v.f / det);
+                        float x = (2 * v.ph - 1) + (md != M_VOX ? (2 * v.ph2 - 1) * 0.8f : 0.0f);
+                        if (md == M_VOX) { x = v.bp.p (x) * 2.5f + v.hp1.p (x) * 1.8f; v.env = atk; }
+                        else { const float cut = md == M_LEAD ? 0.08f + 0.25f * std::exp (-v.t / 0.25f) : 0.05f; v.lp += (x - v.lp) * cut; v.lp2 += (v.lp - v.lp2) * cut; x = v.lp2; v.env = atk * (md == M_LEAD ? std::exp (-v.t / 2.5f) : 1.0f); }
+                        y = x * 0.6f; break;
+                    }
+                    case M_PAD:
+                    {   // due seni stonati, stereo
+                        osc (v.ph, v.f * 1.003f); osc (v.ph2, v.f * 0.997f); osc (v.ph3, v.f * 2.001f);
+                        v.env = atk; const float g = v.a * v.env;
+                        if (! held) { v.a *= 0.99975f; if (v.a < 1e-4f) v.on = false; }
+                        const float o3 = 0.18f * std::sin (tw * v.ph3);
+                        outL += (std::sin (tw * v.ph) + o3) * g; outR += (std::sin (tw * v.ph2) + o3) * g; return;
+                    }
+                    case M_FMBELL:
+                    {
+                        osc (v.ph, v.f); osc (v.ph2, v.f * 3.5f);
+                        y = std::sin (tw * v.ph + 2.5f * std::exp (-v.t / 0.12f) * std::sin (tw * v.ph2)); v.env = std::exp (-v.t / 0.5f) * std::min (1.0f, v.t * 800.0f); break;
+                    }
+                    case M_FLUTE:
+                    {   // seno con soffio e vibrato che arriva dopo
+                        const float vib = 1.0f + 0.004f * std::min (1.0f, juce::jmax (0.0f, v.t - 0.25f) * 3.0f) * std::sin (tw * 5.2f * v.t);
+                        osc (v.ph, v.f * vib);
+                        v.nz2 += (noise() - v.nz2) * 0.08f;
+                        y = std::sin (tw * v.ph) + 0.12f * std::sin (tw * v.ph * 2) + v.nz2 * 0.35f * (0.4f + 0.6f * std::exp (-v.t / 0.08f));
+                        v.env = atk; y *= 0.8f; break;
+                    }
+                    case M_SYNARP:
+                    {
+                        osc (v.ph, v.f); osc (v.ph2, v.f * 1.005f);
+                        const float x = (2 * v.ph - 1) + (2 * v.ph2 - 1);
+                        const float cut = 0.04f + 0.4f * std::exp (-v.t / 0.08f); v.lp += (x - v.lp) * cut; v.lp2 += (v.lp - v.lp2) * cut;
+                        y = v.lp2 * 0.6f; v.env = std::min (1.0f, v.t * 600.0f) * std::exp (-v.t / 0.35f); break;
+                    }
+                    default: y = 0; v.on = false; break;
                 }
-                else if (kind == 2)
-                {   // keys: FM tipo piano elettrico
-                    v.ph += v.f * dt; v.ph -= std::floor (v.ph); v.ph2 += v.f * dt; v.ph2 -= std::floor (v.ph2);
-                    const float idx = 1.4f * std::exp (-v.t / 0.35f);
-                    y = std::sin (tw * v.ph + idx * std::sin (tw * v.ph2)); v.env = atk * std::exp (-v.t / 1.4f);
-                }
-                else if (kind == 3 || kind == 5 || kind == 7)
-                {   // sega filtrata: lead, archi, voce
-                    const float det = kind == 5 ? 1.004f : 1.0f;
-                    v.ph += v.f * det * dt; v.ph -= std::floor (v.ph); v.ph2 += v.f / det * dt; v.ph2 -= std::floor (v.ph2);
-                    float x = (2 * v.ph - 1) + (kind == 5 ? (2 * v.ph2 - 1) : 0.0f);
-                    if (kind == 7) { x = v.bp.p (x) * 2.5f + v.hp1.p (x) * 1.8f; v.env = atk; }
-                    else { const float cut = kind == 3 ? 0.08f + 0.25f * std::exp (-v.t / 0.25f) : 0.05f; v.lp += (x - v.lp) * cut; v.lp2 += (v.lp - v.lp2) * cut; x = v.lp2; v.env = atk * (kind == 3 ? std::exp (-v.t / 2.5f) : 1.0f); }
-                    y = x * 0.7f;
-                }
-                else if (kind == 4)
-                {   // pad: due seni stonati, stereo
-                    v.ph += v.f * 1.003f * dt; v.ph -= std::floor (v.ph); v.ph2 += v.f * 0.997f * dt; v.ph2 -= std::floor (v.ph2);
-                    v.env = atk;
-                    const float g = v.a * v.env * (held ? 1.0f : 1.0f);
-                    if (! held) { v.a *= 0.9996f; if (v.a < 1e-4f) v.on = false; }
-                    outL += std::sin (tw * v.ph) * g; outR += std::sin (tw * v.ph2) * g; return;
-                }
-                else
-                {   // campana FM (chop)
-                    v.ph += v.f * dt; v.ph -= std::floor (v.ph); v.ph2 += v.f * 3.5f * dt; v.ph2 -= std::floor (v.ph2);
-                    const float idx = 2.5f * std::exp (-v.t / 0.12f);
-                    y = std::sin (tw * v.ph + idx * std::sin (tw * v.ph2)); v.env = std::exp (-v.t / 0.5f) * std::min (1.0f, v.t * 800.0f);
-                }
-                if (! held) { v.a *= 0.9993f; if (v.a < 1e-4f) v.on = false; }
+                y *= v.env;
+                if (! held) { v.a *= md == M_ORGAN ? 0.998f : slow ? 0.9997f : 0.9993f; if (v.a < 1e-4f) v.on = false; }
                 break;
             }
             default: break;
         }
         y *= v.a;
         if (v.lane <= PERC && v.env < 1e-4f && v.t > 0.01f) v.on = false;
-        if (v.t > 12.0f) v.on = false;
+        if (v.t > 20.0f) v.on = false;
         outL += y * (1.0f - v.pan); outR += y * (1.0f + v.pan);
     }
 };

@@ -6,6 +6,10 @@
 
 namespace flux
 {
+// Interfaccia in quattro passi da sinistra a destra, dall'alto in basso:
+// 1 PARTI DA (groove, giro, tonalita', half)  2 GENERA (casuale, nuova idea, cronologia)  3 PORTA FUORI (anteprima, formato, trascina)
+// le corsie divise per gruppo (batteria, basso, armonia, melodia, fx), a destra 4 FALLO VIVERE (macro, sezioni, memoria) e le relazioni,
+// sotto il suono interno.
 class Editor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, public juce::DragAndDropContainer, private juce::Timer
 {
     skin::Keep skinKeep;
@@ -27,21 +31,31 @@ public:
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override {}
     bool isInterestedInFileDrag (const juce::StringArray& f) override { for (auto& x : f) if (juce::File (x).hasFileExtension ("mid;midi;wav;aif;aiff;flac;mp3;ogg")) return true; return false; }
-    void mouseUp (const juce::MouseEvent&) override;
-    void soundMenu (int lane);
-    std::unique_ptr<juce::FileChooser> chooser;
     void filesDropped (const juce::StringArray& f, int x, int y) override;
     void parentHierarchyChanged() override { jlook::preferFastRenderer (*this); }
-    static constexpr int W = 1180, H = 760;
+    void soundMenu (int lane);
+    std::unique_ptr<juce::FileChooser> chooser;
+    static constexpr int W = 1280, H = 800;
     juce::SharedResourcePointer<jlook::Resources> keepLook; neo::KeepFonts keepFonts;
     Processor& proc;
-    jlook::Scaler scaler { *this, "flux", W, H };
+    jlook::Scaler scaler { *this, "flux2", W, H };
     jlook::SizeChip sizeChip { scaler };
     juce::OwnedArray<neo::Knob> knobs;
-    juce::Rectangle<float> themeR, grooveR, giroR, halfR, casR, prevR, nextR, kitR, fmtR, nameR[NL], keyR, playR, varR, abR, midiR, laneR[NL], muteR[NL], varLR[NL], secR[NSEC], memR[8], addR, drumR, soundR, volR, followR; float volStart = 0;
+    // 1 parti da
+    juce::Rectangle<float> grooveR, giroR, keyR, halfR;
+    // 2 genera
+    juce::Rectangle<float> casR, ideaR, prevR, nextR, varR, abR;
+    // 3 porta fuori
+    juce::Rectangle<float> playR, fmtR, midiR;
+    // corsie
+    juce::Rectangle<float> laneR[NL], nameR[NL], muteR[NL], varLR[NL], diceR[NL], groupR[kGroups];
+    // fallo vivere, suono
+    juce::Rectangle<float> secR[NSEC], memR[8], addR, drumR, soundR, volR, followR, kitR, themeR; float volStart = 0;
     struct RuleUI { juce::Rectangle<float> on, from, to, type, del; }; std::vector<RuleUI> ruleUI;
-    bool dragging = false; int dragLane = -2; int flash = 0; juce::String info;
+    bool dragging = false; int dragLane = -2, flash = 0, flashIdea = 0; juce::String info;
+    static juce::Colour groupCol (int g);
     static juce::Colour laneCol (int l);
     juce::Image bg; float bgScale = 0; int bgTheme = -1; void paintStatic (juce::Graphics&);
 private:

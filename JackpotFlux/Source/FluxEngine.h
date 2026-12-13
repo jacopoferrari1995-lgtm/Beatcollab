@@ -1,5 +1,6 @@
 #pragma once
-// JACKPOT FLUX: motore di interazione musicale. 8 corsie MIDI (cassa, rullante, hi-hat, perc, 808, melodia, contro, chop).
+// JACKPOT FLUX: motore di interazione musicale. 12 corsie MIDI in 5 gruppi: batteria (cassa, rullante, hi-hat, perc),
+// basso (808), armonia (accordi, chitarra, pad), melodia (arpeggio, melodia, contro), fx (chop).
 // Ogni battuta viene "suonata" dal pattern base trasformato da: 4 macro (DENSITY, ENERGY, MOVEMENT, SPACE),
 // regole fra corsie (DIRADA, RISPONDE, SEGUE, ROLL SUL CAMBIO), variazioni con seme salvabile (VARIATE), solo dove autorizzi.
 // Tutto deterministico: stesso seme + stesse macro = stesso risultato.
@@ -13,10 +14,16 @@
 
 namespace flux
 {
-constexpr int NL = 8, BARS = 4, BPB = 4;   // corsie, battute del pattern, battiti per battuta
-enum Lane { KICK = 0, SNARE, HATS, PERC, BASS, MEL, COUNTER, CHOP };
-inline const char* laneName (int l) { static const char* n[NL] = { "CASSA", "RULLANTE", "HI-HAT", "PERC", "808", "MELODIA", "CONTRO", "CHOP" }; return n[juce::jlimit (0, NL - 1, l)]; }
-inline bool isDrum (int l) { return l <= PERC || l == CHOP; }
+constexpr int NL = 12, BARS = 4, BPB = 4;   // corsie, battute del pattern, battiti per battuta
+enum Lane { KICK = 0, SNARE, HATS, PERC, BASS, CHORDS, GUITAR, PAD, ARP, MEL, COUNTER, CHOP };
+inline const char* laneName (int l) { static const char* n[NL] = { "CASSA", "RULLANTE", "HI-HAT", "PERC", "808", "ACCORDI", "CHITARRA", "PAD", "ARPEGGIO", "MELODIA", "CONTRO", "CHOP" }; return n[juce::jlimit (0, NL - 1, l)]; }
+inline bool isDrum (int l) { return l <= PERC; }
+inline bool isPoly (int l) { return l == CHORDS || l == GUITAR || l == PAD; }
+enum Group { G_DRUM = 0, G_LOW, G_HARM, G_MEL, G_FX, kGroups };
+inline int groupOf (int l) { return l <= PERC ? G_DRUM : l == BASS ? G_LOW : l <= PAD ? G_HARM : l <= COUNTER ? G_MEL : G_FX; }
+inline const char* groupName (int g) { static const char* n[kGroups] = { "BATTERIA", "BASSO", "ARMONIA", "MELODIA", "FX" }; return n[juce::jlimit (0, kGroups - 1, g)]; }
+// sessioni salvate con le vecchie 8 corsie (cassa, rullante, hat, perc, 808, melodia, contro, chop)
+inline int fromOldLane (int l8) { static const int m[8] = { KICK, SNARE, HATS, PERC, BASS, MEL, COUNTER, CHOP }; return m[juce::jlimit (0, 7, l8)]; }
 enum RuleType { DIRADA = 0, RISPONDE, SEGUE, ROLL, kRuleTypes };
 inline const char* ruleName (int r) { static const char* n[kRuleTypes] = { "DIRADA", "RISPONDE", "SEGUE ENERGIA", "ROLL SUL CAMBIO" }; return n[juce::jlimit (0, kRuleTypes - 1, r)]; }
 inline const char* ruleDesc (int r)
@@ -123,6 +130,7 @@ inline Snap makeStarter (int s, int key, bool minor)
 // scrive 808, melodia e contro. HALF TIME: cassa, rullante e perc a meta' tempo, hat come prima, accordi uno per battuta.
 inline juce::String grooveName (int g) { const auto& S = jpg::dstyles(); return g < 0 || g >= (int) S.size() ? juce::String ("VUOTO") : juce::String (S[(size_t) g].name).toUpperCase(); }
 inline juce::String giroName (int p) { const auto& B = jpg::progBank(); return p < 0 || p >= (int) B.size() ? juce::String ("AUTO") : juce::String (B[(size_t) p].name); }
+#include "FluxCompose.h"
 // giro automatico per il groove: stesso genere (o la stessa batteria) e stesso modo, a caso col seme
 inline int autoGiro (int g, bool minor, juce::uint32 seed)
 {
@@ -131,7 +139,7 @@ inline int autoGiro (int g, bool minor, juce::uint32 seed)
     for (int i = 0; i < (int) B.size(); ++i)
     {
         if (B[(size_t) i].minor != minor) continue; any.push_back (i);
-        if (juce::String (B[(size_t) i].genre) == S[(size_t) g].bankGenre || (B[(size_t) i].drum != nullptr && juce::String (B[(size_t) i].drum) == S[(size_t) g].name)) c.push_back (i);
+        if (giroFits (B[(size_t) i], S[(size_t) g])) c.push_back (i);
     }
     auto& v = c.empty() ? any : c; if (v.empty()) return -1;
     return v[(size_t) (seed % (juce::uint32) v.size())];
@@ -210,52 +218,9 @@ inline Snap makeFromGroove (int g, int giro, int key, bool minor, bool half, juc
             S.lane[BASS].push_back ({ kk[i].t, len, n, 105 });
         }
     }
-    // accordi: note dell'accordo nel registro medio, voicing vicino al precedente
-    std::vector<std::vector<int>> voic;
-    {
-        std::vector<int> prev;
-        for (int b = 0; b < BARS; ++b)
-        {
-            const auto c = chordAt (b); const auto& iv = jpg::qualIv (c.q); std::vector<int> v;
-            for (int x : iv) { int n = 60 + ((key + c.root) % 12) + x; while (n > 74) n -= 12; v.push_back (n); }
-            std::sort (v.begin(), v.end());
-            if (! prev.empty())
-            {   // inversione piu' vicina all'accordo prima
-                int best = 0, bestD = 1 << 30;
-                for (int sh = -12; sh <= 12; sh += 12) { int d = 0; for (size_t k = 0; k < v.size() && k < prev.size(); ++k) d += std::abs (v[k] + sh - prev[k]); if (d < bestD) { bestD = d; best = sh; } }
-                for (auto& n : v) n += best;
-            }
-            voic.push_back (v); prev = v;
-        }
-    }
-    // melodia: arpeggio o stab secondo il genere; contro: nota tenuta che si muove poco (la voce in alto)
-    const juce::String gg (D.bankGenre);
-    const bool stabs = gg == "Boom Bap" || gg == "Lo-fi" || gg == "R&B" || gg == "House" || gg == "UK Garage" || gg.startsWith ("Afro") || gg == "Amapiano";
-    static const char* stabRows[] = { "X.....x...x.....", "X.......x..x....", "..x...x...x.....", "X..x......x....." };
-    const char* sr = stabRows[r.nextInt (4)];
-    int lastTop = -1;
-    for (int b = 0; b < BARS; ++b)
-    {
-        const auto& v = voic[(size_t) b];
-        if (stabs) { for (int st = 0; st < 16; ++st) { const char c = jpg::rowAt (sr, st); if (c != '.') for (int n : v) add (MEL, tOf (b, st), c == 'X' ? 0.9f : 0.45f, n, c == 'X' ? 92 : 78); } }
-        else
-        {
-            const int stepN = half ? 4 : 8; const float stp = 4.0f / stepN;
-            static const int pat[][8] = { { 0, 1, 2, 1, 0, 1, 2, 3 }, { 0, 2, 1, 2, 0, 2, 3, 2 }, { 2, 1, 0, 1, 2, 3, 2, 1 } };
-            const int* pp = pat[(seed + (juce::uint32) b) % 3];
-            for (int k = 0; k < stepN; ++k) add (MEL, b * 4.0f + k * stp, stp * 0.9f, v[(size_t) (pp[k] % (int) v.size())] + (k == stepN - 1 && r.nextFloat() < 0.3f ? 12 : 0), k == 0 ? 100 : 82);
-        }
-        // contro: la nota piu' alta dell'accordo (o la piu' vicina alla precedente), 2 battiti
-        for (int h = 0; h < 2; ++h)
-        {
-            int best = v.back() + 12, bd = 99;
-            for (int n0 : v) for (int o = 0; o <= 12; o += 12) { const int n = n0 + o; const int d = lastTop < 0 ? std::abs (n - 79) : std::abs (n - lastTop); if (d < bd) { bd = d; best = n; } }
-            if (h == 1 && r.nextFloat() < 0.4f) { int alt = best; for (int n0 : v) for (int o = 0; o <= 12; o += 12) if (n0 + o != best && std::abs (n0 + o - best) <= 4) alt = n0 + o; best = alt; }
-            add (COUNTER, b * 4.0f + h * 2.0f, 1.9f, best, 70 - h * 4); lastTop = best;
-        }
-        if (b % 2) add (CHOP, b * 4.0f + 3.25f, 0.25f, v[0] + 12, 88);
-    }
-    S.rules = { { BASS, MEL, DIRADA, false }, { SNARE, HATS, DIRADA, true }, { BASS, HATS, ROLL, false }, { COUNTER, CHOP, RISPONDE, true } };
+    // armonia, chitarra, pad, arpeggio, melodia a motivo, contro, chop: dalla famiglia del groove
+    { Composer C (S, famOf (D), half, seed, ch); C.all(); }
+    S.rules = { { BASS, MEL, DIRADA, false }, { SNARE, HATS, DIRADA, true }, { BASS, HATS, ROLL, false }, { MEL, COUNTER, RISPONDE, false }, { MEL, ARP, DIRADA, false } };
     return S;
 }
 
@@ -271,14 +236,15 @@ inline void renderBar (const Snap& S, const Macros& M, juce::uint32 seed, int ab
     const int pb = ((absBar % BARS) + BARS) % BARS, phrase = ((absBar % 8) + 8) % 8; const float b0 = (float) pb * BPB;
     const bool phraseEnd = phrase == 7, barOdd = phrase % 2 == 1;
     BarEvents tmp; tmp.n = 0;
-    static const float laneImp[NL] = { 0.35f, 0.4f, 0.0f, 0.0f, 0.3f, 0.15f, 0.0f, 0.0f };
+    static const float laneImp[NL] = { 0.35f, 0.4f, 0.0f, 0.0f, 0.3f, 0.2f, 0.1f, 0.35f, 0.0f, 0.15f, 0.0f, 0.0f };
     for (int l = 0; l < NL; ++l)
     {
         if (S.mute[(size_t) l]) continue;
         const bool canVar = S.var[(size_t) l];
         // SPACE: le corsie si tolgono in ordine
         const float sp = M.space;
-        if ((l == PERC && sp > 0.2f) || (l == COUNTER && sp > 0.35f) || (l == CHOP && sp > 0.6f) || (l == HATS && sp > 0.5f && barOdd) || (l == HATS && sp > 0.8f)) continue;
+        if ((l == PERC && sp > 0.2f) || (l == ARP && sp > 0.3f) || (l == COUNTER && sp > 0.35f) || (l == GUITAR && sp > 0.45f) || (l == CHOP && sp > 0.6f)
+            || (l == CHORDS && sp > 0.7f && ! S.mute[PAD]) || (l == HATS && sp > 0.5f && barOdd) || (l == HATS && sp > 0.8f)) continue;
         const auto& notes = S.lane[(size_t) l];
         for (size_t i = 0; i < notes.size(); ++i)
         {
@@ -286,7 +252,9 @@ inline void renderBar (const Snap& S, const Macros& M, juce::uint32 seed, int ab
             Ev e { l, n.note, n.vel, n.t - b0, n.len };
             const float imp = juce::jlimit (0.0f, 1.0f, metricWeight (e.t) * 0.7f + n.vel / 127.0f * 0.3f + laneImp[l]);
             // DENSITY sotto il centro: toglie le note meno importanti
-            if (M.density < 0.5f) { const float keep = 1.0f - (0.5f - M.density) * 2.0f * (1.0f - imp) * 1.6f; if (rnd01 (hsh (seed, (juce::uint32) l, (juce::uint32) phrase, (juce::uint32) i)) > keep) continue; }
+            // (accordi e chitarra: si toglie l'accordo intero, non le singole voci)
+            const juce::uint32 nid = isPoly (l) ? (juce::uint32) std::lround (n.t * 96) : (juce::uint32) i;
+            if (M.density < 0.5f && l != PAD) { const float keep = 1.0f - (0.5f - M.density) * 2.0f * (1.0f - imp) * 1.6f; if (rnd01 (hsh (seed, (juce::uint32) l, (juce::uint32) phrase, nid)) > keep) continue; }
             if (sp > 0.7f && l == MEL && metricWeight (e.t) < 0.8f) continue;
             if (sp > 0.85f && l == KICK && metricWeight (e.t) < 0.8f) continue;
             // MOVEMENT: spostamenti, ottave
@@ -295,6 +263,7 @@ inline void renderBar (const Snap& S, const Macros& M, juce::uint32 seed, int ab
                 const float r = rnd01 (hsh (seed, 100u + (juce::uint32) l, (juce::uint32) phrase, (juce::uint32) i));
                 if (l == KICK && metricWeight (e.t) < 0.8f && r < M.movement * 0.35f) e.t = juce::jlimit (0.0f, 3.75f, e.t + (r < M.movement * 0.17f ? -0.25f : 0.25f));
                 if ((l == MEL || l == COUNTER) && r < M.movement * 0.25f) e.note += (r < M.movement * 0.12f ? 12 : -12);
+                if (l == ARP && rnd01 (hsh (seed, 150u, (juce::uint32) phrase)) < M.movement * 0.5f) e.note += 12;   // arpeggio un'ottava su per tutta la battuta
                 if (l == BASS && r < M.movement * 0.2f && M.energy > 0.6f) e.note += 12;
             }
             // ENERGY: dinamica e accenti
