@@ -175,9 +175,9 @@ inline void decideKey (Analysis& A, const float pc[12], const std::vector<jpg::C
         if (! absCh.empty())
         {
             int diat = 0; for (auto& c : absCh) { bool d = true; for (int x : jpg::qualIv (c.q)) d &= inScaleKey (k, mn, c.root + x); const bool V = mn && (c.root - k + 12) % 12 == 7 && ! isMin (c.q); diat += d || V; }
-            s += 0.45f * diat / (float) absCh.size();
-            auto tonic = [&] (const jpg::Chd& c) { return c.root % 12 == k && isMin (c.q) == mn; };
-            if (tonic (absCh.front())) s += 0.3f; if (tonic (absCh.back())) s += 0.1f;
+            s += 0.8f * diat / (float) absCh.size();
+            auto tonic = [&] (const jpg::Chd& c) { return c.root % 12 == k && isMin (c.q) == mn && c.q != jpg::qnames::Qs4 && c.q != jpg::qnames::Qs2 && c.q != jpg::qnames::Qdim; };
+            if (tonic (absCh.front())) s += 0.4f; if (tonic (absCh.back())) s += 0.25f;
             int tc = 0; for (auto& c : absCh) tc += tonic (c); s += 0.15f * tc / (float) absCh.size();
         }
         if (lastPc == k) s += 0.12f; if (firstPc == k) s += 0.06f;
@@ -186,8 +186,45 @@ inline void decideKey (Analysis& A, const float pc[12], const std::vector<jpg::C
     A.key = bk % 12; A.minor = bk >= 12; A.key2 = sk % 12; A.minor2 = sk >= 12;
     A.keyConf = juce::jlimit (0.0f, 1.0f, (best - second) * 3.0f + 0.3f);
 }
+// melodia sola: cerca nella banca il giro (e la tonalita') in cui la melodia sta meglio, battuta per battuta
+inline bool harmonizeMelody (Analysis& A, const std::vector<Note>& mel)
+{
+    if (mel.empty()) return false;
+    float pc[12] {}; for (auto& n : mel) pc[n.note % 12] += n.len; float kc[24]; keyCorr (pc, kc);
+    const auto& B = jpg::progBank(); float best = -1e9f; int bk = 0, bg = -1; bool bm = false;
+    float keyBest[24]; for (auto& x : keyBest) x = -1e9f;
+    for (int i = 0; i < 24; ++i)
+    {
+        const int k = i % 12; const bool mn = i >= 12;
+        for (int g = 0; g < (int) B.size(); ++g)
+        {
+            if (B[(size_t) g].minor != mn) continue; const auto& ch = B[(size_t) g].ch;
+            float s = 0, tot = 0;
+            for (auto& n : mel)
+            {
+                const int bar = (int) (n.t / 4); const auto& c = ch[(size_t) ((ch.size() == 2 ? bar / 2 : bar) % (int) ch.size())];
+                const float ph = std::fmod (n.t, 4.0f); const float w = n.len * (ph < 0.01f ? 3.0f : std::fmod (ph, 1.0f) < 0.01f ? 2.0f : 1.0f);
+                bool ct = false; for (int x : jpg::qualIv (c.q)) ct |= (k + c.root + x) % 12 == n.note % 12;
+                s += w * (ct ? 1.0f : inScaleKey (k, mn, n.note) ? 0.1f : -1.0f); tot += w;
+            }
+            s = s / juce::jmax (1e-6f, tot) + 0.6f * kc[i];
+            keyBest[i] = juce::jmax (keyBest[i], s);
+            if (s > best) { best = s; bk = k; bm = mn; bg = g; }
+        }
+    }
+    if (bg < 0) return false;
+    float second = -1e9f; for (int i = 0; i < 24; ++i) if (i != bk + (bm ? 12 : 0)) second = juce::jmax (second, keyBest[i]);
+    A.key = bk; A.minor = bm; A.giroMatch = bg; A.keyConf = juce::jlimit (0.0f, 1.0f, (best - second) * 3.0f + 0.25f);
+    // la seconda ipotesi: la relativa
+    A.key2 = bm ? (bk + 3) % 12 : (bk + 9) % 12; A.minor2 = ! bm;
+    const auto& ch = B[(size_t) bg].ch; const int bars = juce::jlimit (1, 8, (int) std::ceil (A.loopBeats / 4 - 0.01f));
+    A.chords.clear(); A.alts.clear();
+    for (int b = 0; b < bars; ++b) { A.chords.push_back (ch[(size_t) ((ch.size() == 2 ? b / 2 : b) % (int) ch.size())]); A.alts.push_back ({}); }
+    return true;
+}
 inline void harmonyFromNotes (Analysis& A, const std::vector<Note>& all, float lenBeats, bool melodic)
 {
+    if (melodic) { A.loopBeats = lenBeats; if (harmonizeMelody (A, all)) return; }
     const int bars = juce::jlimit (1, 8, (int) std::ceil (lenBeats / 4 - 0.01f));
     // peso: durata e posizione nella battuta (sull'uno conta di piu')
     auto wOf = [] (const Note& n, float s, float e) { const float ph = std::fmod (n.t, 4.0f); const float m = ph < 0.01f ? 3.0f : std::fmod (ph, 1.0f) < 0.01f ? 2.0f : std::fmod (ph, 0.5f) < 0.01f ? 1.2f : 0.8f; return (e - s) * m; };
@@ -338,8 +375,6 @@ inline Analysis analyseAudio (const juce::File& f, const juce::File& sliceDir)
           float loc = 0; for (size_t k = i > 8 ? i - 8 : 0; k < juce::jmin (flux.size(), i + 8); ++k) loc += flux[k]; loc /= 16;
           if (flux[i] > flux[i - 1] && flux[i] >= flux[i + 1] && flux[i] > loc * 1.5f + mx * 0.06f && (onF.empty() || (int) i - onF.back() > (int) (fps * 0.06))) onF.push_back ((int) i);
       } }
-    if (std::getenv ("JCAT")) { std::printf ("  attacchi %d, flux %d frame, durata %.1fs, s0 %d\n  ", (int) onF.size(), (int) flux.size(), lenSec, s0);
-        for (size_t s = 0; s + (size_t) fps < flux.size(); s += (size_t) fps) { float m = 0, a = 0; for (size_t k = s; k < s + (size_t) fps; ++k) { m = juce::jmax (m, flux[k]); a += std::abs (x[(size_t) (k * hop)]); } std::printf ("%.0f/%.3f ", m, a / fps); } std::printf ("\n"); }
     // ---- batteria o melodico: classifica le fette fra un attacco e l'altro con l'analisi del Sampler
     struct Hit { double sec; int lane, note, vel; float str; int smp0, smp1; };
     std::vector<Hit> hits; int drumish = 0, tonal = 0, backbeat = 0; float maxStr = 0; for (int i : onF) maxStr = juce::jmax (maxStr, flux[(size_t) i]);
@@ -349,7 +384,6 @@ inline Analysis analyseAudio (const juce::File& f, const juce::File& sliceDir)
         if (b - a < (int) (sr * 0.02)) continue;
         juce::AudioBuffer<float> sl (1, b - a); sl.copyFrom (0, 0, x.data() + a, b - a);
         const auto F = jp::SampleIndex::analyseBuffer (sl, sr); const juce::String cat = jp::SampleIndex::classifySound (F, true, false);
-        if (std::getenv ("JCAT")) std::printf ("    %.2fs %-10s ton %.2f dur %.2f low %.2f mid %.2f high %.2f\n", (a - s0) / sr, cat.toRawUTF8(), F.tonal, F.dur, F.low, F.mid, F.high);
         int lane = PERC, note = 75;
         const bool tonalHit = F.tonal > 0.55f && F.dur > 0.2f;
         if (cat == "808" || (cat == "KICK" && tonalHit)) { ++tonal; lane = -1; }
@@ -358,11 +392,13 @@ inline Analysis analyseAudio (const juce::File& f, const juce::File& sliceDir)
         else { ++tonal; lane = -1; }
         if (lane >= 0) ++drumish; if (lane == SNARE || lane == HATS || (lane == PERC && note == 46)) ++backbeat;
         hits.push_back ({ (a - s0) / sr, lane, note, juce::jlimit (40, 127, (int) (50 + 77 * flux[(size_t) onF[k]] / juce::jmax (1e-6f, maxStr))), flux[(size_t) onF[k]], a, b });
+        if (lane < 0 && (cat == "808" || cat == "KICK")) { hits.back().note = 36; hits.back().lane = -2; }   // basso o cassa: dipende dal resto
     }
     const bool drums = drumish >= 3 && backbeat >= 2 && drumish > (drumish + tonal) * 0.6;
     if (drums)
     {
         A.kind = AK_AUDIO_DRUMS;
+        for (auto& h : hits) if (h.lane == -2) h.lane = KICK;   // in un loop di batteria l'808 corto e' la cassa
         for (auto& h : hits) if (h.lane >= 0)
         {
             const float t = (float) (std::round (h.sec / spb * 4) / 4); if (t >= A.loopBeats - 0.01f) continue;

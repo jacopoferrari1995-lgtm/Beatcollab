@@ -241,6 +241,7 @@ int main (int argc, char** argv)
             {
                 onlyLanes (q, { CHORDS }); auto f = q.exportMidi (8, CHORDS); auto A = analyseMidi (f); ++keyN;
                 if (A.key == K && A.minor == mn) ++keyOk; else if (A.key == relOf (K, mn) && A.minor != mn) ++keyRel;
+                else if (std::getenv ("JKEY")) { juce::StringArray cs; for (auto& c2 : A.chords) cs.add (chordName (A.key, c2)); std::printf ("  KEY %s vero %s trovato %s  [%s] giro %s\n", D[(size_t) g].name, keyNameIt (K, mn).toRawUTF8(), keyNameIt (A.key, A.minor).toRawUTF8(), cs.joinIntoString (" ").toRawUTF8(), q.giro >= 0 ? jpg::progBank()[(size_t) q.giro].name : jpg::progBank()[(size_t) autoGiro (g, mn, q.seed.load())].name); }
                 for (int b = 0; b < (int) A.chords.size() && b < 8; ++b) { const auto t = chordAt (ch, b); const int ar = (A.key + A.chords[(size_t) b].root) % 12, tr = (K + t.root) % 12; ++chN; chRoot += ar == tr; chOk += ar == tr && isMin (A.chords[(size_t) b].q) == isMin (t.q); }
             }
             // 2) MIDI melodia
@@ -327,7 +328,8 @@ int main (int argc, char** argv)
     {
         PH ph; ph.ppq = 5.3; p.setPlayHead (&ph); juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; p.processBlock (b, m);
         if (auto* t = std::getenv ("JTHEME")) skin::cur() = std::atoi (t);
-        Editor ed (p); if (auto* t = std::getenv ("JTHEME")) { skin::cur() = std::atoi (t); neo::K::theme = -1; skin::apply(); } if (std::getenv ("JEDIT")) { ed.openEditor (MEL); ed.sel = { 0, 1, 2 }; } auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
+        Editor ed (p); if (auto* t = std::getenv ("JTHEME")) { skin::cur() = std::atoi (t); neo::K::theme = -1; skin::apply(); } if (std::getenv ("JEDIT")) { ed.openEditor (MEL); ed.sel = { 0, 1, 2 }; }
+        if (std::getenv ("JANUI")) { Processor q; q.loadGroove (jpg::styleIndex ("R&B"), -1, 2, true, false); q.edit ([] (Snap& s) { for (int l = 0; l < NL; ++l) s.mute[(size_t) l] = l != CHORDS; }); auto f = q.exportMidi (8, CHORDS); ed.openAnalysis (f); } auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
         juce::File fo (argv[1]); fo.deleteFile(); juce::FileOutputStream os (fo); juce::PNGImageFormat().writeImageToStream (img, os);
         p.setPlayHead (nullptr);
     }
