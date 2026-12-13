@@ -1,0 +1,272 @@
+#pragma once
+// FLUX: il motore dei suoni interni (come quello del Sampler: ogni corsia ha il suo suono, scelto o casuale).
+// Ogni corsia puo' usare: un synth interno (piu' varianti per corsia), un suono CYBER di Overclock, o un tuo campione
+// (cartelle del Sampler, SCAN, file trascinato). Livelli calibrati per corsia, somma con limitatore a -1 dBFS:
+// niente saturazione nascosta, niente clip.
+#include "FluxEngine.h"
+#include "OcDsp.h"
+
+namespace flux
+{
+// ------------------------------------------------------------------------------------------------ varianti dei synth
+inline int synthCount (int lane) { static const int n[NL] = { 3, 3, 3, 3, 3, 4, 3, 3 }; return n[juce::jlimit (0, NL - 1, lane)]; }
+inline const char* synthName (int lane, int v)
+{
+    static const char* n[NL][4] = { { "KICK 808", "KICK PUNCH", "KICK MORBIDA", "" }, { "RULLANTE", "CLAP", "RIM", "" }, { "HAT CHIUSO", "HAT METALLO", "SHAKER", "" },
+                                    { "CLAP E RIM", "CONGA", "CLICK", "" }, { "808 GLIDE", "SUB", "REESE", "" }, { "CAMPANELLO", "PLUCK", "KEYS", "LEAD" },
+                                    { "PAD", "ARCHI", "KEYS" , "" }, { "CAMPANA FM", "VOCE", "PLUCK", "" } };
+    return n[juce::jlimit (0, NL - 1, lane)][juce::jlimit (0, 3, v)];
+}
+// corsia di Flux -> traccia di Overclock per i suoni cyber
+inline int cyTrack (int lane) { static const int t[NL] = { joc::T_KICK, joc::T_SNARE, joc::T_HAT, joc::T_PERC, joc::T_808, -1, -1, joc::T_FX }; return t[juce::jlimit (0, NL - 1, lane)]; }
+
+struct LaneSound
+{
+    int kind = 0;                 // 0 synth, 1 cyber, 2 campione
+    int synth = 0; joc::CyDesc desc; juce::String path;
+    joc::SamplePtr smp;           // per cyber e campione
+    int root = 60;                // nota del campione (corsie melodiche)
+    float gainDb = 0;
+};
+using Sounds = std::array<LaneSound, NL>;
+inline juce::String soundLabel (int lane, const LaneSound& s) { return s.kind == 0 ? juce::String (synthName (lane, s.synth)) : s.kind == 1 ? "CYBER " + joc::descName (s.desc) : (s.smp ? s.smp->name : juce::String ("-")); }
+
+// livello base per corsia: un colpo a velocity piena arriva intorno a -10 dBFS, le corsie melodiche piu' basse (suonano accordi)
+inline float laneBase (int lane) { static const float g[NL] = { 0.55f, 0.45f, 0.30f, 0.32f, 0.48f, 0.22f, 0.16f, 0.22f }; return g[juce::jlimit (0, NL - 1, lane)]; }
+
+class Engine
+{
+public:
+    void prepare (double s)
+    {
+        sr = s; for (auto& v : vs) v = {}; m8 = {}; nz = 0x12345u; limG = 1; dcL = dcR = dxL = dxR = 0;
+    }
+    void setSounds (std::shared_ptr<const Sounds> s) { std::atomic_store (&snd, std::move (s)); }
+    std::shared_ptr<const Sounds> sounds() const { return std::atomic_load (&snd); }
+    float master = 0.5f; int solo = -1;   // solo: una corsia sola (export WAV di una corsia)
+
+    void trigger (int lane, int note, int vel, double lenSamples)
+    {
+        if (solo >= 0 && lane != solo) return;
+        auto S = cur; if (S == nullptr) return;
+        const auto& ls = (*S)[(size_t) lane]; const float a = vel / 127.0f * laneBase (lane) * juce::Decibels::decibelsToGain (ls.gainDb);
+        if (ls.kind != 0 && ls.smp != nullptr && ls.smp->buf.getNumSamples() > 0)
+        {   // campione o cyber
+            if (lane == HATS || (lane == PERC && note == 46)) for (auto& x : vs) if (x.on && x.lane == lane && x.smp) x.choke = true;   // l'hat chiude l'hat
+            if (lane == BASS) for (auto& x : vs) if (x.on && x.lane == BASS) x.choke = true;                                         // 808 monofonico
+            auto& v = grab(); v.on = true; v.lane = lane; v.smp = ls.smp; v.pos = 0; v.a = a * 1.6f;
+            const bool pitched = lane >= BASS && lane != CHOP ? true : lane == CHOP;
+            v.rate = ls.smp->sr / sr * (pitched ? std::pow (2.0, (note - ls.root) / 12.0) : 1.0);
+            v.left = lane >= BASS ? lenSamples : 1e12; v.env = 1; v.pan = panOf (lane);
+            return;
+        }
+        if (lane == BASS)
+        {
+            const bool slide = m8.on && m8.left > 0 && ls.synth == 0;
+            m8.tgt = hz (note); if (! slide) { m8.f = m8.tgt; m8.ph = m8.ph2 = 0; m8.t = 0; }
+            m8.amp = a; m8.on = true; m8.left = lenSamples; m8.rel = 1.0f; m8.slide = slide; m8.kind = ls.synth; m8.lp = 0;
+            return;
+        }
+        auto& v = grab(); v.on = true; v.lane = lane; v.var = ls.synth; v.note = note; v.a = a; v.left = lenSamples; v.f = hz (note); v.env = 1; v.pan = panOf (lane);
+        if (lane == HATS || (lane == PERC && note == 46)) { v.open = note == 46 || lenSamples > 0.2 * sr; v.hp1.hp (sr, 7000, 0.7); v.hp2.hp (sr, 9000, 0.7); v.bp.bp (sr, 6500, 1.2); }
+        if (lane == SNARE || lane == PERC) v.bp.bp (sr, lane == SNARE ? (ls.synth == 1 ? 1300 : 2200) : 1250, lane == SNARE ? 0.8 : 1.4);
+        if ((lane == MEL && ls.synth == 1) || (lane == CHOP && ls.synth == 2)) ksInit (v);
+        if (lane == CHOP && ls.synth == 1) { v.bp.bp (sr, 700, 4); v.hp1.bp (sr, 1150, 5); }
+    }
+    // da chiamare all'inizio di ogni blocco (una sola lettura del puntatore per blocco)
+    void begin() { cur = sounds(); }
+    void render (float* L, float* R, int n)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            float l = 0, r = 0;
+            for (auto& v : vs) if (v.on) { float pl = 0, pr = 0; tick (v, pl, pr); l += pl; r += pr; }
+            const float b = tick808(); l += b; r += b;
+            l *= master; r *= master;
+            // DC e limitatore (picco istantaneo, rilascio 120 ms): l'uscita non supera mai -1 dBFS
+            const float yl = l - dxL + 0.9995f * dcL; dxL = l; dcL = yl; const float yr = r - dxR + 0.9995f * dcR; dxR = r; dcR = yr;
+            const float pk = juce::jmax (std::abs (yl), std::abs (yr)), thr = 0.89f;
+            const float want = pk * limG > thr ? thr / juce::jmax (1e-9f, pk) : 1.0f;
+            limG = want < limG ? want : limG + (1.0f - limG) * relK;
+            float ol = yl * limG, orr = yr * limG;
+            if (! std::isfinite (ol) || ! std::isfinite (orr)) { ol = orr = 0; for (auto& v : vs) v = {}; m8 = {}; limG = 1; dcL = dcR = dxL = dxR = 0; }
+            L[i] += ol; R[i] += orr;
+        }
+    }
+    float gainReduction() const { return limG; }
+private:
+    struct BP { float a0 = 0, a1 = 0, a2 = 0, b1 = 0, b2 = 0, z1 = 0, z2 = 0;
+        void bp (double sr, double f, double q) { f = juce::jmin (f, sr * 0.45); const double w = juce::MathConstants<double>::twoPi * f / sr, c = std::cos (w), al = std::sin (w) / (2 * q), a0n = 1 + al; a0 = (float) (al / a0n); a1 = 0; a2 = (float) (-al / a0n); b1 = (float) (-2 * c / a0n); b2 = (float) ((1 - al) / a0n); z1 = z2 = 0; }
+        void hp (double sr, double f, double q) { f = juce::jmin (f, sr * 0.45); const double w = juce::MathConstants<double>::twoPi * f / sr, c = std::cos (w), al = std::sin (w) / (2 * q), a0n = 1 + al; a0 = (float) ((1 + c) / 2 / a0n); a1 = (float) (-(1 + c) / a0n); a2 = a0; b1 = (float) (-2 * c / a0n); b2 = (float) ((1 - al) / a0n); z1 = z2 = 0; }
+        float p (float x) { const float y = a0 * x + z1; z1 = a1 * x - b1 * y + z2; z2 = a2 * x - b2 * y; return y; } };
+    struct Voice
+    {
+        bool on = false, open = false, choke = false; int lane = 0, note = 0, var = 0;
+        float a = 0, f = 440, env = 0, ph = 0, ph2 = 0, ph3 = 0, t = 0, pan = 0, lp = 0, lp2 = 0; double left = 0;
+        BP bp, hp1, hp2;
+        joc::SamplePtr smp; double pos = 0, rate = 1;
+        std::vector<float> ks; int ksW = 0; float ksPrev = 0;
+    };
+    struct M8 { bool on = false, slide = false; int kind = 0; float f = 55, tgt = 55, ph = 0, ph2 = 0, t = 0, amp = 0, rel = 1, lp = 0; double left = 0; } m8;
+    std::array<Voice, 40> vs; double sr = 48000; juce::uint32 nz = 0x12345u;
+    std::shared_ptr<const Sounds> snd { std::make_shared<Sounds>() }, cur;
+    float limG = 1, relK = 0.00012f, dcL = 0, dcR = 0, dxL = 0, dxR = 0;
+    static float hz (int n) { return 440.0f * std::pow (2.0f, (n - 69) / 12.0f); }
+    static float panOf (int l) { static const float p[NL] = { 0, -0.05f, 0.25f, -0.3f, 0, -0.2f, 0.15f, 0.35f }; return p[juce::jlimit (0, NL - 1, l)]; }
+    float noise() { nz ^= nz << 13; nz ^= nz >> 17; nz ^= nz << 5; return (float) (nz >> 8) * (2.0f / 16777216.0f) - 1.0f; }
+    Voice& grab()
+    {
+        Voice* v = nullptr; float qd = 1e9f;
+        for (auto& x : vs) { if (! x.on) return x; const float lv = x.env * x.a; if (lv < qd) { qd = lv; v = &x; } }
+        return *v;
+    }
+    void ksInit (Voice& v)
+    {
+        const int n = juce::jlimit (8, 4000, (int) std::round (sr / juce::jmax (20.0f, v.f)));
+        v.ks.assign ((size_t) n, 0.0f); for (auto& x : v.ks) x = noise() * 0.9f; v.ksW = 0; v.ksPrev = 0;
+        // un po' di filtro sull'eccitazione: meno spigoloso
+        float s = 0; for (auto& x : v.ks) { s = s * 0.5f + x * 0.5f; x = s; }
+    }
+    float tick808()
+    {
+        if (! m8.on) return 0;
+        const float dt = 1.0f / (float) sr; m8.t += dt;
+        m8.f += (m8.tgt - m8.f) * (m8.slide ? (float) (1.0 - std::exp (-1.0 / (0.06 * sr))) : 1.0f);
+        float y;
+        if (m8.kind == 2)
+        {   // REESE: due seghe stonate filtrate
+            m8.ph += m8.f * 1.006f * dt; if (m8.ph >= 1) m8.ph -= 1; m8.ph2 += m8.f * 0.994f * dt; if (m8.ph2 >= 1) m8.ph2 -= 1;
+            const float x = (2 * m8.ph - 1) + (2 * m8.ph2 - 1); m8.lp += (x - m8.lp) * 0.045f; y = m8.lp * 0.55f;
+        }
+        else
+        {
+            const float punch = m8.slide || m8.kind == 1 ? 0.0f : 9.0f * std::exp (-m8.t / 0.025f);
+            m8.ph += m8.f * std::pow (2.0f, punch / 12.0f) * dt; if (m8.ph >= 1) m8.ph -= 1;
+            y = std::sin (juce::MathConstants<float>::twoPi * m8.ph);
+            if (m8.kind == 0) y = std::tanh (y * 1.8f) * 0.85f;
+        }
+        const float env = (m8.kind == 2 ? 1.0f : std::exp (-m8.t / 1.8f)) * std::min (1.0f, m8.t * 600.0f);
+        if (m8.left > 0) m8.left -= 1; else { m8.rel *= 0.9985f; if (m8.rel < 1e-4f) m8.on = false; }
+        return y * env * m8.rel * m8.amp;
+    }
+    void tick (Voice& v, float& outL, float& outR)
+    {
+        const float dt = 1.0f / (float) sr; v.t += dt; float y = 0;
+        const bool held = v.left > 0; if (held) v.left -= 1;
+        const float tw = juce::MathConstants<float>::twoPi;
+        if (v.smp != nullptr)
+        {   // campione: lettura lineare, chiusura morbida (choke o fine nota sulle corsie melodiche)
+            const auto& B = v.smp->buf; const int n = B.getNumSamples(); const int i0 = (int) v.pos;
+            if (i0 + 1 >= n) { v.on = false; v.smp = nullptr; return; }
+            const float fr = (float) (v.pos - i0);
+            const float sl = B.getSample (0, i0) + (B.getSample (0, i0 + 1) - B.getSample (0, i0)) * fr;
+            const float sr2 = B.getNumChannels() > 1 ? B.getSample (1, i0) + (B.getSample (1, i0 + 1) - B.getSample (1, i0)) * fr : sl;
+            v.pos += v.rate;
+            if (v.choke || ! held) { v.env *= v.choke ? 0.996f : 0.9993f; if (v.env < 1e-4f) { v.on = false; v.smp = nullptr; return; } }
+            const float g = v.a * v.env;
+            outL += sl * g * (1.0f - v.pan); outR += sr2 * g * (1.0f + v.pan); return;
+        }
+        switch (v.lane)
+        {
+            case KICK:
+            {
+                const float top = v.var == 1 ? 180.0f : v.var == 2 ? 70.0f : 110.0f, base = v.var == 2 ? 44.0f : 48.0f, dec = v.var == 1 ? 0.18f : v.var == 2 ? 0.45f : 0.32f;
+                const float f = base + top * std::exp (-v.t / (v.var == 1 ? 0.018f : 0.03f)); v.ph += f * dt; if (v.ph >= 1) v.ph -= 1;
+                v.env = std::exp (-v.t / dec); y = std::tanh (std::sin (tw * v.ph) * (v.var == 1 ? 2.2f : 1.4f)) * v.env;
+                if (v.t < 0.002f) y += noise() * (v.var == 1 ? 0.7f : 0.3f) * (1 - v.t / 0.002f);
+                break;
+            }
+            case SNARE:
+                if (v.var == 2)
+                {   // rim: due toni brevi
+                    v.ph += 820.0f * dt; if (v.ph >= 1) v.ph -= 1; v.ph2 += 1690.0f * dt; if (v.ph2 >= 1) v.ph2 -= 1;
+                    v.env = std::exp (-v.t / 0.03f); y = (std::sin (tw * v.ph) + 0.6f * std::sin (tw * v.ph2) + v.bp.p (noise()) * 0.6f) * v.env * 0.7f;
+                }
+                else if (v.var == 1) { const float t = v.t; v.env = (t < 0.011f ? std::exp (-std::fmod (t, 0.0045f) / 0.002f) : 0.0f) + std::exp (-juce::jmax (0.0f, t - 0.011f) / 0.14f) * (t >= 0.011f ? 1.0f : 0.0f); y = v.bp.p (noise()) * v.env * 1.9f; }
+                else
+                {
+                    v.ph += 185.0f * dt; if (v.ph >= 1) v.ph -= 1;
+                    const float tone = std::sin (tw * v.ph) * std::exp (-v.t / 0.07f) * 0.5f;
+                    v.env = std::exp (-v.t / 0.13f); y = tone + v.bp.p (noise()) * 2.2f * v.env;
+                }
+                break;
+            case HATS:
+                if (v.var == 1)
+                {   // metallo: quadre stonate
+                    v.ph += 540.0f * dt; v.ph2 += 803.0f * dt; v.ph3 += 1171.0f * dt; v.ph -= std::floor (v.ph); v.ph2 -= std::floor (v.ph2); v.ph3 -= std::floor (v.ph3);
+                    const float sq = (v.ph < 0.5f ? 1.0f : -1.0f) + (v.ph2 < 0.5f ? 1.0f : -1.0f) + (v.ph3 < 0.5f ? 1.0f : -1.0f);
+                    v.env = std::exp (-v.t / (v.open ? 0.3f : 0.05f)); y = v.hp2.p (v.hp1.p (sq * 0.4f + noise() * 0.3f)) * v.env * 1.2f;
+                }
+                else if (v.var == 2) { v.env = std::min (1.0f, v.t * 300.0f) * std::exp (-v.t / (v.open ? 0.25f : 0.07f)); y = v.bp.p (noise()) * v.env * 1.6f; }
+                else { v.env = std::exp (-v.t / (v.open ? 0.28f : 0.04f)); y = v.hp2.p (v.hp1.p (noise())) * v.env; }
+                break;
+            case PERC:
+                if (v.note == 46) { v.env = std::exp (-v.t / 0.3f); y = v.hp2.p (v.hp1.p (noise())) * v.env * 0.9f; }
+                else if (v.var == 1) { const float f = 190.0f * (1.0f + 0.4f * std::exp (-v.t / 0.01f)); v.ph += f * dt; v.ph -= std::floor (v.ph); v.env = std::exp (-v.t / 0.18f); y = std::sin (tw * v.ph) * v.env * 1.3f; }
+                else if (v.var == 2 || v.note == 75 || v.note == 37) { v.ph += 1750.0f * dt; v.ph -= std::floor (v.ph); v.env = std::exp (-v.t / 0.025f); y = std::sin (tw * v.ph) * v.env * 1.1f; }
+                else
+                {
+                    const float t = v.t; v.env = (t < 0.011f ? std::exp (-std::fmod (t, 0.0045f) / 0.002f) : 0.0f) + std::exp (-juce::jmax (0.0f, t - 0.011f) / 0.12f) * (t >= 0.011f ? 1.0f : 0.0f);
+                    y = v.bp.p (noise()) * v.env * 2.2f;
+                }
+                break;
+            case MEL: case COUNTER: case CHOP:
+            {
+                const bool ks = (v.lane == MEL && v.var == 1) || (v.lane == CHOP && v.var == 2);
+                if (ks)
+                {   // pluck (Karplus-Strong)
+                    const int n = (int) v.ks.size(); const float x = v.ks[(size_t) v.ksW]; const float nxt = v.ks[(size_t) ((v.ksW + 1) % n)];
+                    const float o = 0.4985f * (x + nxt); v.ks[(size_t) v.ksW] = o; v.ksW = (v.ksW + 1) % n;
+                    v.env = held ? 1.0f : v.env * 0.9985f; y = x * v.env * 1.1f;
+                    if (v.t > 4.0f || v.env < 1e-4f) v.on = false;
+                    break;
+                }
+                const int kind = v.lane == MEL ? (v.var == 0 ? 0 : v.var == 2 ? 2 : 3) : v.lane == COUNTER ? (v.var == 0 ? 4 : v.var == 1 ? 5 : 2) : (v.var == 0 ? 6 : 7);
+                const float atkT = kind == 4 || kind == 5 ? 0.12f : 0.003f;
+                const float atk = std::min (1.0f, v.t / atkT);
+                if (kind == 0)
+                {   // campanello
+                    v.ph += v.f * dt; v.ph -= std::floor (v.ph); v.ph2 += v.f * 2.0f * dt; v.ph2 -= std::floor (v.ph2);
+                    y = std::sin (tw * v.ph) + 0.25f * std::sin (tw * v.ph2) * std::exp (-v.t / 0.15f); v.env = atk * std::exp (-v.t / 0.7f);
+                }
+                else if (kind == 2)
+                {   // keys: FM tipo piano elettrico
+                    v.ph += v.f * dt; v.ph -= std::floor (v.ph); v.ph2 += v.f * dt; v.ph2 -= std::floor (v.ph2);
+                    const float idx = 1.4f * std::exp (-v.t / 0.35f);
+                    y = std::sin (tw * v.ph + idx * std::sin (tw * v.ph2)); v.env = atk * std::exp (-v.t / 1.4f);
+                }
+                else if (kind == 3 || kind == 5 || kind == 7)
+                {   // sega filtrata: lead, archi, voce
+                    const float det = kind == 5 ? 1.004f : 1.0f;
+                    v.ph += v.f * det * dt; v.ph -= std::floor (v.ph); v.ph2 += v.f / det * dt; v.ph2 -= std::floor (v.ph2);
+                    float x = (2 * v.ph - 1) + (kind == 5 ? (2 * v.ph2 - 1) : 0.0f);
+                    if (kind == 7) { x = v.bp.p (x) * 2.5f + v.hp1.p (x) * 1.8f; v.env = atk; }
+                    else { const float cut = kind == 3 ? 0.08f + 0.25f * std::exp (-v.t / 0.25f) : 0.05f; v.lp += (x - v.lp) * cut; v.lp2 += (v.lp - v.lp2) * cut; x = v.lp2; v.env = atk * (kind == 3 ? std::exp (-v.t / 2.5f) : 1.0f); }
+                    y = x * 0.7f;
+                }
+                else if (kind == 4)
+                {   // pad: due seni stonati, stereo
+                    v.ph += v.f * 1.003f * dt; v.ph -= std::floor (v.ph); v.ph2 += v.f * 0.997f * dt; v.ph2 -= std::floor (v.ph2);
+                    v.env = atk;
+                    const float g = v.a * v.env * (held ? 1.0f : 1.0f);
+                    if (! held) { v.a *= 0.9996f; if (v.a < 1e-4f) v.on = false; }
+                    outL += std::sin (tw * v.ph) * g; outR += std::sin (tw * v.ph2) * g; return;
+                }
+                else
+                {   // campana FM (chop)
+                    v.ph += v.f * dt; v.ph -= std::floor (v.ph); v.ph2 += v.f * 3.5f * dt; v.ph2 -= std::floor (v.ph2);
+                    const float idx = 2.5f * std::exp (-v.t / 0.12f);
+                    y = std::sin (tw * v.ph + idx * std::sin (tw * v.ph2)); v.env = std::exp (-v.t / 0.5f) * std::min (1.0f, v.t * 800.0f);
+                }
+                if (! held) { v.a *= 0.9993f; if (v.a < 1e-4f) v.on = false; }
+                break;
+            }
+            default: break;
+        }
+        y *= v.a;
+        if (v.lane <= PERC && v.env < 1e-4f && v.t > 0.01f) v.on = false;
+        if (v.t > 12.0f) v.on = false;
+        outL += y * (1.0f - v.pan); outR += y * (1.0f + v.pan);
+    }
+};
+}

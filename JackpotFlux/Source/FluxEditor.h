@@ -27,7 +27,10 @@ public:
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
-    bool isInterestedInFileDrag (const juce::StringArray& f) override { for (auto& x : f) if (juce::File (x).hasFileExtension ("mid;midi")) return true; return false; }
+    bool isInterestedInFileDrag (const juce::StringArray& f) override { for (auto& x : f) if (juce::File (x).hasFileExtension ("mid;midi;wav;aif;aiff;flac;mp3;ogg")) return true; return false; }
+    void mouseUp (const juce::MouseEvent&) override;
+    void soundMenu (int lane);
+    std::unique_ptr<juce::FileChooser> chooser;
     void filesDropped (const juce::StringArray& f, int x, int y) override;
     void parentHierarchyChanged() override { jlook::preferFastRenderer (*this); }
     static constexpr int W = 1180, H = 760;
@@ -36,9 +39,9 @@ public:
     jlook::Scaler scaler { *this, "flux", W, H };
     jlook::SizeChip sizeChip { scaler };
     juce::OwnedArray<neo::Knob> knobs;
-    juce::Rectangle<float> themeR, starterR[kStarters], keyR, playR, varR, abR, midiR, laneR[NL], muteR[NL], varLR[NL], secR[NSEC], memR[8], addR, drumR, soundR, volR, followR; float volStart = 0;
+    juce::Rectangle<float> themeR, grooveR, giroR, halfR, casR, prevR, nextR, kitR, fmtR, nameR[NL], keyR, playR, varR, abR, midiR, laneR[NL], muteR[NL], varLR[NL], secR[NSEC], memR[8], addR, drumR, soundR, volR, followR; float volStart = 0;
     struct RuleUI { juce::Rectangle<float> on, from, to, type, del; }; std::vector<RuleUI> ruleUI;
-    bool dragging = false; int flash = 0; juce::String info;
+    bool dragging = false; int dragLane = -2; int flash = 0; juce::String info;
     static juce::Colour laneCol (int l);
     juce::Image bg; float bgScale = 0; int bgTheme = -1; void paintStatic (juce::Graphics&);
 private:

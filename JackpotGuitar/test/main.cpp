@@ -243,6 +243,13 @@ int main (int argc, char** argv)
         if (rd) for (int t = 0; t < mf.getNumTracks(); ++t) for (auto* e : *mf.getTrack (t)) { on += e->message.isNoteOn(); pw += e->message.isPitchWheel(); last = std::max (last, e->message.getTimeStamp()); }
         std::printf ("MIDI: %s letto %s, note %d, pitch bend %d, fine a %.2f battiti\n", f.getFileName().toRawUTF8(), rd ? "si" : "NO", on, pw, last / 960.0);
         if (! rd || on == 0) ++bad;
+        // WAV: tutto e un solo strato in composizione
+        auto wavInfo = [&] (const juce::File& w) { juce::AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (w)); if (! r) return std::make_pair (0.0, 0.0f);
+            juce::AudioBuffer<float> b (2, (int) r->lengthInSamples); r->read (&b, 0, b.getNumSamples(), 0, true, true); return std::make_pair (r->lengthInSamples / r->sampleRate, b.getMagnitude (0, b.getNumSamples())); };
+        auto w = wavInfo (p->exportWav()); std::printf ("WAV clip: %.1f s, picco %.2f\n", w.first, w.second); if (w.second < 0.02f) ++bad;
+        p->setV ("mode", (float) COMPOSIZIONE); p->regenerate();
+        auto wa = wavInfo (p->exportWav (-1)); std::printf ("WAV composizione tutto: %.1f s, picco %.2f\n", wa.first, wa.second);
+        for (int ly = 0; ly < 3; ++ly) { auto wl = wavInfo (p->exportWav (ly)); std::printf ("WAV strato %d: %.1f s, picco %.2f\n", ly, wl.first, wl.second); if (wl.second < 0.01f) ++bad; }
     }
     if (mode == "cpu" || mode == "all")
     {

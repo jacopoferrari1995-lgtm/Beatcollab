@@ -84,6 +84,49 @@ int main (int argc, char** argv)
         std::printf ("SUONO: picco %.2f, finito %s, buffer irregolari diff %.1e, cpu %.2f%%\n", pk, fin ? "si" : "NO", d, ra.first);
         std::printf ("TASTIERA: 808 senza tastiera classe media %.2f, con MI tenuto %.2f\n", ra.second, rc.second);
     }
+    {   // FASE 1: niente clip a 44.1k con macro al massimo e blocchi diversi, per ogni groove e con kit casuali (synth e cyber)
+        const auto& D = jpg::dstyles(); float worst = 0; int nan = 0, silent = 0;
+        for (int g = 0; g < (int) D.size(); ++g)
+        {
+            Processor q; q.loadGroove (g, -1, g % 12, g % 3 != 0, g % 5 == 0); q.setV ("sound", 1); q.setV ("density", 1); q.setV ("energy", 1); q.setV ("movement", 1); q.setV ("vol", 6);
+            q.rng.setSeed (g); q.randomKit (0);
+            PH ph; ph.bpm = 150; q.setPlayHead (&ph); const int blk = g % 3 == 0 ? 128 : g % 3 == 1 ? 512 : 1024; q.prepareToPlay (44100, blk);
+            juce::int64 t = 0; float pk = 0;
+            while (t < 44100 * 8) { juce::AudioBuffer<float> b (2, blk); b.clear(); juce::MidiBuffer m; ph.ppq = t / 44100.0 * 150 / 60; q.processBlock (b, m);
+                for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < blk; ++i) { const float x = b.getSample (ch, i); if (! std::isfinite (x)) ++nan; pk = std::max (pk, std::abs (x)); } t += blk; }
+            q.setPlayHead (nullptr); worst = std::max (worst, pk); if (pk < 0.05f) { ++silent; std::printf ("  muto: %s\n", D[(size_t) g].name); }
+        }
+        std::printf ("CLIP: %d groove, picco peggiore %.3f (limite 0.89), NaN %d, muti %d\n", (int) D.size(), worst, nan, silent);
+    }
+    {   // giri: note di 808/melodia/contro dentro la scala dichiarata del giro (gli interscambi della banca vengono contati a parte)
+        int out = 0, tot = 0, gi = 0; const auto& D = jpg::dstyles();
+        for (int g = 0; g < (int) D.size(); ++g) for (int k : { 0, 7 })
+        {
+            Processor q; q.loadGroove (g, -1, k, true, false); auto S = q.snap(); ++gi;
+            static const int mi[7] = { 0, 2, 3, 5, 7, 8, 10 }, ma[7] = { 0, 2, 4, 5, 7, 9, 11 };
+            bool in[12] {}; for (int x : S->minor ? mi : ma) in[(S->key + x) % 12] = true;
+            int o0 = out; for (int l : { BASS, MEL, COUNTER, CHOP }) for (auto& n : S->lane[(size_t) l]) { ++tot; if (! in[n.note % 12]) ++out; }
+            if (out > o0 && std::getenv ("JSCALA")) std::printf ("  %s / %s: %d\n", D[(size_t) g].name, giroName (q.giro < 0 ? autoGiro (g, true, q.seed.load()) : q.giro).toRawUTF8(), out - o0);
+        }
+        std::printf ("SCALA: %d pattern, %d note, fuori scala %d (%.1f%%)\n", gi, tot, out, 100.0 * out / juce::jmax (1, tot));
+    }
+    {   // cronologia, casuale, export per corsia
+        Processor q; q.rng.setSeed (3); const auto s0 = q.snap(); q.casuale (true); const auto s1 = q.snap(); q.casuale (false); const auto s2 = q.snap();
+        q.histStep (-1); const bool b1 = q.snap() == s1; q.histStep (-1); const bool b0 = q.snap() == s0; q.histStep (1); q.histStep (1); const bool f2 = q.snap() == s2;
+        std::printf ("STORIA: indietro %s %s, avanti %s (%d voci)\n", b1 ? "ok" : "NO", b0 ? "ok" : "NO", f2 ? "ok" : "NO", (int) q.hist.size());
+        auto m1 = q.exportMidi (8, BASS), ma = q.exportMidi (8, -1);
+        juce::MidiFile mf; { juce::FileInputStream is (m1); mf.readFrom (is); } juce::MidiFile mfa; { juce::FileInputStream is (ma); mfa.readFrom (is); }
+        std::printf ("MIDI corsia: %s tracce %d | tutto: tracce %d\n", m1.getFileName().toRawUTF8(), mf.getNumTracks(), mfa.getNumTracks());
+        q.uiBpm = 140; auto w1 = q.exportWav (8, KICK), wa = q.exportWav (8, -1);
+        juce::AudioFormatManager fm; fm.registerBasicFormats();
+        for (auto& w : { w1, wa }) { std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (w)); if (! rd) { std::printf ("WAV non leggibile\n"); continue; }
+            juce::AudioBuffer<float> b (2, (int) rd->lengthInSamples); rd->read (&b, 0, b.getNumSamples(), 0, true, true);
+            std::printf ("WAV %s: %.1f s, %d bit, picco %.3f\n", w.getFileName().toRawUTF8(), rd->lengthInSamples / rd->sampleRate, (int) rd->bitsPerSample, b.getMagnitude (0, b.getNumSamples())); }
+        // stato: suoni e groove sopravvivono al salvataggio
+        juce::MemoryBlock mb; q.getStateInformation (mb); Processor r; r.setStateInformation (mb.getData(), (int) mb.getSize());
+        bool same = r.groove == q.groove && r.giro == q.giro; for (int l = 0; l < NL; ++l) { const auto& a = (*q.sounds())[(size_t) l]; const auto& b = (*r.sounds())[(size_t) l]; same &= a.kind == b.kind && a.synth == b.synth; }
+        std::printf ("STATO suoni e groove: %s\n", same ? "ok" : "DIVERSO");
+    }
     if (argc > 1)
     {
         PH ph; ph.ppq = 5.3; p.setPlayHead (&ph); juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; p.processBlock (b, m);

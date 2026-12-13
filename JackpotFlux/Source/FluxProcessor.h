@@ -1,5 +1,6 @@
 #pragma once
-#include "FluxSynth.h"
+#include "FluxSound.h"
+#include "SampleScan.h"
 
 namespace flux
 {
@@ -37,10 +38,28 @@ public:
     std::shared_ptr<const Snap> snap() const { return std::atomic_load (&snapPtr); }
     void edit (const std::function<void (Snap&)>& fn) { auto s = std::make_shared<Snap> (*snap()); fn (*s); publish (std::shared_ptr<const Snap> (s)); }
     juce::UndoManager undo { 100000, 60 };
-    void loadStarter (int s, int key, bool minor);
+    void loadStarter (int s, int key, bool minor);                       // compatibilita': TRAP, DRILL, BOOM BAP, VUOTO
+    // groove (banca comune, -1 vuoto), giro (-1 automatico), tonalita', half time
+    void loadGroove (int g, int giro, int key, bool minor, bool half, bool remember = true);
+    int groove = 0, giro = -1; bool half = false;
+    void casuale (bool sounds);                                          // groove, giro e seme nuovi (e suoni se richiesto)
     bool importLane (int lane, const juce::File& f);
-    juce::File exportMidi (int bars = 8);
-    void variate() { seed = hsh (seed.load(), (juce::uint32) juce::Time::getMillisecondCounter()) | 1u; }
+    juce::File exportMidi (int bars = 8, int lane = -1);                 // -1 tutte le corsie (una traccia per corsia)
+    juce::File exportWav (int bars = 8, int lane = -1);                  // con i suoni interni; -1 tutto il beat
+    void variate() { remember(); seed = hsh (seed.load(), (juce::uint32) juce::Time::getMillisecondCounter()) | 1u; remember(); }
+    // cronologia: ogni generazione, variazione, casuale e import si puo' riprendere
+    struct Hist { std::shared_ptr<const Snap> s; juce::uint32 seed; int groove, giro; bool half; };
+    std::vector<Hist> hist; int histIdx = -1;
+    void remember(); bool histStep (int dir);
+    // suoni per corsia
+    std::shared_ptr<const Sounds> sounds() const { return eng.sounds(); }
+    void setSound (int lane, const LaneSound& s) { auto n = std::make_shared<Sounds> (*eng.sounds()); (*n)[(size_t) lane] = s; eng.setSounds (n); }
+    void randomSound (int lane, int source);                             // 0 synth/cyber, 1 misto, 2 solo i tuoi campioni
+    void randomKit (int source) { for (int l = 0; l < NL; ++l) randomSound (l, source); }
+    bool loadLaneFile (int lane, const juce::File&);
+    std::vector<juce::File> userPool (int lane) const;
+    juce::SharedResourcePointer<jp::SampleIndex> sampleIndex;
+    int kitSource = 1; bool fmtWav = false; juce::Random rng;
     void storeMem (int i); void recallMem (int i);
     void selectSection (int s);              // dall'interfaccia: subito
     void renderKit (juce::AudioBuffer<float>&);
@@ -62,7 +81,7 @@ private:
     BarEvents cache[2]; int cacheBar[2] { -9999, -9999 }; juce::uint32 cacheKey[2] {};
     struct Pending { double end; int ch, note; }; Pending pend[512]; int np = 0;
     std::atomic<bool> allOff { false };
-    Kit kit; struct Hit { int at, lane, note, vel; double len; }; Hit hits[1024]; int nh = 0;
+    Engine eng; struct Hit { int at, lane, note, vel; double len; }; Hit hits[1024]; int nh = 0;
     std::array<bool, 128> inDown {};
 public:
     std::atomic<int> uiTrans { 0 }, uiFollowRoot { -1 };

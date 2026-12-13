@@ -8,6 +8,8 @@
 #include <array>
 #include <memory>
 #include <cmath>
+#include <algorithm>
+#include "JpGroove.h"
 
 namespace flux
 {
@@ -113,6 +115,147 @@ inline Snap makeStarter (int s, int key, bool minor)
         if (bar % 2) add (CHOP, b0 + 3.25f, 0.25f, 60 + (bar == 3 ? 2 : 0), 90);
     }
     S.rules = { { BASS, MEL, DIRADA, false }, { SNARE, HATS, DIRADA, true }, { BASS, HATS, ROLL, true }, { COUNTER, CHOP, RISPONDE, true } };
+    return S;
+}
+
+// ------------------------------------------------------------------------------------------------ dai groove e dai giri della banca comune
+// Il groove (uno dei ~45 del Sampler) scrive cassa, rullante, hat e perc; il giro (progressione con accordi veri)
+// scrive 808, melodia e contro. HALF TIME: cassa, rullante e perc a meta' tempo, hat come prima, accordi uno per battuta.
+inline juce::String grooveName (int g) { const auto& S = jpg::dstyles(); return g < 0 || g >= (int) S.size() ? juce::String ("VUOTO") : juce::String (S[(size_t) g].name).toUpperCase(); }
+inline juce::String giroName (int p) { const auto& B = jpg::progBank(); return p < 0 || p >= (int) B.size() ? juce::String ("AUTO") : juce::String (B[(size_t) p].name); }
+// giro automatico per il groove: stesso genere (o la stessa batteria) e stesso modo, a caso col seme
+inline int autoGiro (int g, bool minor, juce::uint32 seed)
+{
+    const auto& S = jpg::dstyles(); const auto& B = jpg::progBank(); if (g < 0 || g >= (int) S.size()) return -1;
+    std::vector<int> c, any;
+    for (int i = 0; i < (int) B.size(); ++i)
+    {
+        if (B[(size_t) i].minor != minor) continue; any.push_back (i);
+        if (juce::String (B[(size_t) i].genre) == S[(size_t) g].bankGenre || (B[(size_t) i].drum != nullptr && juce::String (B[(size_t) i].drum) == S[(size_t) g].name)) c.push_back (i);
+    }
+    auto& v = c.empty() ? any : c; if (v.empty()) return -1;
+    return v[(size_t) (seed % (juce::uint32) v.size())];
+}
+inline Snap makeFromGroove (int g, int giro, int key, bool minor, bool half, juce::uint32 seed)
+{
+    Snap S; S.key = key; S.minor = minor; for (auto& v : S.var) v = true; S.var[KICK] = false; S.var[SNARE] = false;
+    const auto& DS = jpg::dstyles(); if (g < 0 || g >= (int) DS.size()) return S;
+    const auto& D = DS[(size_t) g];
+    juce::Random r ((juce::int64) seed * 7919 + 17);
+    auto pick = [&r] (const std::vector<const char*>& v) -> const char* { return v.empty() ? "" : v[(size_t) r.nextInt ((int) v.size())]; };
+    auto add = [&] (int l, float t, float len, int n, int vel) { if (t >= 0 && t < BARS * BPB) S.lane[(size_t) l].push_back ({ t, len, n, juce::jlimit (1, 127, vel + r.nextInt ({ -5, 6 })) }); };
+    const float sw = D.swing > 50 ? (D.swing / 100.0f - 0.5f) * 0.5f : 0.0f;   // swing dei sedicesimi in battiti
+    auto tOf = [&] (int bar, int st) { return bar * 4.0f + st * 0.25f + (st % 2 ? sw : 0.0f); };
+    // giro
+    const auto& PB = jpg::progBank(); int gi = giro >= 0 && giro < (int) PB.size() ? giro : autoGiro (g, minor, seed);
+    std::vector<jpg::Chd> ch; if (gi >= 0) { ch = PB[(size_t) gi].ch; S.minor = PB[(size_t) gi].minor; } else ch = { { 0, minor ? 0 : 1 } };
+    // ---- batteria
+    const int dBars = half ? BARS / 2 : BARS;   // in half time si scrivono due battute e si allungano
+    const char* kA = pick (D.kick); const char* kB = pick (D.kick); const char* bk = pick (D.back);
+    const int snNote = D.backInst == 1 ? 39 : D.backInst == 2 ? 37 : 38;
+    for (int b = 0; b < dBars; ++b)
+    {
+        const char* kr = (b % 2 == 0) ? kA : (r.nextFloat() < 0.5f ? kB : pick (D.kick));
+        for (int st = 0; st < 16; ++st)
+        {
+            const char c = jpg::rowAt (kr, st); if (c != '.') add (KICK, tOf (b, st), 0.25f, 36, jpg::rowVel (c));
+            const char s = jpg::rowAt (bk, st);
+            if (s != '.') add (SNARE, tOf (b, st) + D.late / 96.0f, 0.25f, s == 'o' ? 38 : snNote, jpg::rowVel (s));
+            else if (D.ghost > 0 && (st == 7 || st == 9 || st == 15) && r.nextFloat() < D.ghost * 0.35f) add (SNARE, tOf (b, st), 0.2f, 38, 40);
+            const char pr = jpg::rowAt (pick (D.perc), st); if (pr != '.') add (PERC, tOf (b, st), 0.25f, 75, jpg::rowVel (pr) - 10);
+        }
+        // fine frase: piccolo fill di rullante
+        if (b == dBars - 1 && r.nextFloat() < 0.6f) for (int st = 13; st < 16; ++st) if (r.nextFloat() < 0.6f) add (SNARE, tOf (b, st), 0.2f, 38, 60 + (st - 13) * 14);
+    }
+    if (half) for (int l : { KICK, SNARE, PERC }) for (auto& n : S.lane[(size_t) l]) { n.t *= 2; n.len *= 2; }
+    // hat sempre a velocita' piena
+    for (int b = 0; b < BARS; ++b)
+    {
+        if (D.hatMode == 2) { for (int k = 0; k < 12; ++k) if (k % 6 != 4 || r.nextFloat() < 0.3f) add (HATS, b * 4.0f + k / 3.0f, 0.1f, 42, k % 3 == 0 ? 100 : 70); }
+        else if (D.hatMode == 1)
+        {
+            for (int st = 0; st < 16; st += 2) add (HATS, tOf (b, st), 0.12f, 42, st % 4 == 0 ? 100 : 78);
+            if (r.nextFloat() < D.roll) { const float b0 = b * 4.0f + (1 + r.nextInt (3)) + (r.nextBool() ? 0.5f : 0.0f); const bool tr = r.nextBool(); for (int q = 0; q < (tr ? 3 : 4); ++q) add (HATS, b0 + q * (tr ? 1.0f / 6 : 0.125f), 0.08f, 42, 60 + q * 12); }
+        }
+        else { const char* hr = pick (D.hat); for (int st = 0; st < 16; ++st) { const char c = jpg::rowAt (hr, st); if (c != '.') add (HATS, tOf (b, st), 0.12f, 42, jpg::rowVel (c) - 8); } }
+        const char* orow = pick (D.open); for (int st = 0; st < 16; ++st) if (jpg::rowAt (orow, st) != '.') add (PERC, tOf (b, st), 0.5f, 46, 80);
+    }
+    // sperimentali: fuori griglia e buchi
+    if (D.drift > 0 || D.drop > 0)
+        for (int l : { KICK, SNARE, HATS, PERC })
+        {
+            auto& v = S.lane[(size_t) l]; std::vector<Note> o;
+            for (auto n : v) { const bool down = std::fmod (n.t, 4.0f) < 0.01f; if (! down && r.nextFloat() < D.drop) continue; if (! down) n.t = juce::jlimit (0.0f, 15.9f, n.t + (r.nextFloat() * 2 - 1) * D.drift / 96.0f); o.push_back (n); }
+            v = o;
+        }
+    // ---- armonia: un accordo per battuta (giro da 2 accordi: due battute ciascuno se serve)
+    auto chordAt = [&] (int bar) { return ch[(size_t) ((ch.size() == 2 ? bar / 2 : bar) % (int) ch.size())]; };
+    auto rootNote = [&] (const jpg::Chd& c, int base) { int n = base + ((key + c.root) % 12); return n; };
+    // 808: segue la cassa (o la sua riga), sulla fondamentale dell'accordo, a volte quinta o ottava
+    {
+        std::vector<Note> kk = S.lane[KICK];
+        if (D.m808 == 2 && ! D.b808.empty() && ! half)
+        {
+            kk.clear(); const char* br = pick (D.b808);
+            for (int b = 0; b < BARS; ++b) for (int st = 0; st < 16; ++st) if (jpg::rowAt (br, st) != '.') kk.push_back ({ tOf (b, st), 0.25f, 36, 100 });
+        }
+        std::sort (kk.begin(), kk.end(), [] (const Note& a, const Note& b2) { return a.t < b2.t; });
+        for (size_t i = 0; i < kk.size(); ++i)
+        {
+            const int bar = (int) (kk[i].t / 4); const auto c = chordAt (bar); int n = rootNote (c, 24); if (n < 28) n += 12;
+            const float nx = i + 1 < kk.size() ? kk[i + 1].t : (float) (BARS * BPB);
+            const bool firstInBar = i == 0 || (int) (kk[i - 1].t / 4) != bar;
+            if (! firstInBar && r.nextFloat() < 0.25f) { const auto& iv = jpg::qualIv (c.q); const bool dim5 = std::find (iv.begin(), iv.end(), 7) == iv.end(); n += r.nextBool() ? 12 : (dim5 ? 6 : 7); }
+            const float len = D.hatMode == 2 ? juce::jmin (nx - kk[i].t + 0.08f, 2.0f) : juce::jmax (0.2f, nx - kk[i].t - 0.05f);
+            S.lane[BASS].push_back ({ kk[i].t, len, n, 105 });
+        }
+    }
+    // accordi: note dell'accordo nel registro medio, voicing vicino al precedente
+    std::vector<std::vector<int>> voic;
+    {
+        std::vector<int> prev;
+        for (int b = 0; b < BARS; ++b)
+        {
+            const auto c = chordAt (b); const auto& iv = jpg::qualIv (c.q); std::vector<int> v;
+            for (int x : iv) { int n = 60 + ((key + c.root) % 12) + x; while (n > 74) n -= 12; v.push_back (n); }
+            std::sort (v.begin(), v.end());
+            if (! prev.empty())
+            {   // inversione piu' vicina all'accordo prima
+                int best = 0, bestD = 1 << 30;
+                for (int sh = -12; sh <= 12; sh += 12) { int d = 0; for (size_t k = 0; k < v.size() && k < prev.size(); ++k) d += std::abs (v[k] + sh - prev[k]); if (d < bestD) { bestD = d; best = sh; } }
+                for (auto& n : v) n += best;
+            }
+            voic.push_back (v); prev = v;
+        }
+    }
+    // melodia: arpeggio o stab secondo il genere; contro: nota tenuta che si muove poco (la voce in alto)
+    const juce::String gg (D.bankGenre);
+    const bool stabs = gg == "Boom Bap" || gg == "Lo-fi" || gg == "R&B" || gg == "House" || gg == "UK Garage" || gg.startsWith ("Afro") || gg == "Amapiano";
+    static const char* stabRows[] = { "X.....x...x.....", "X.......x..x....", "..x...x...x.....", "X..x......x....." };
+    const char* sr = stabRows[r.nextInt (4)];
+    int lastTop = -1;
+    for (int b = 0; b < BARS; ++b)
+    {
+        const auto& v = voic[(size_t) b];
+        if (stabs) { for (int st = 0; st < 16; ++st) { const char c = jpg::rowAt (sr, st); if (c != '.') for (int n : v) add (MEL, tOf (b, st), c == 'X' ? 0.9f : 0.45f, n, c == 'X' ? 92 : 78); } }
+        else
+        {
+            const int stepN = half ? 4 : 8; const float stp = 4.0f / stepN;
+            static const int pat[][8] = { { 0, 1, 2, 1, 0, 1, 2, 3 }, { 0, 2, 1, 2, 0, 2, 3, 2 }, { 2, 1, 0, 1, 2, 3, 2, 1 } };
+            const int* pp = pat[(seed + (juce::uint32) b) % 3];
+            for (int k = 0; k < stepN; ++k) add (MEL, b * 4.0f + k * stp, stp * 0.9f, v[(size_t) (pp[k] % (int) v.size())] + (k == stepN - 1 && r.nextFloat() < 0.3f ? 12 : 0), k == 0 ? 100 : 82);
+        }
+        // contro: la nota piu' alta dell'accordo (o la piu' vicina alla precedente), 2 battiti
+        for (int h = 0; h < 2; ++h)
+        {
+            int best = v.back() + 12, bd = 99;
+            for (int n0 : v) for (int o = 0; o <= 12; o += 12) { const int n = n0 + o; const int d = lastTop < 0 ? std::abs (n - 79) : std::abs (n - lastTop); if (d < bd) { bd = d; best = n; } }
+            if (h == 1 && r.nextFloat() < 0.4f) { int alt = best; for (int n0 : v) for (int o = 0; o <= 12; o += 12) if (n0 + o != best && std::abs (n0 + o - best) <= 4) alt = n0 + o; best = alt; }
+            add (COUNTER, b * 4.0f + h * 2.0f, 1.9f, best, 70 - h * 4); lastTop = best;
+        }
+        if (b % 2) add (CHOP, b * 4.0f + 3.25f, 0.25f, v[0] + 12, 88);
+    }
+    S.rules = { { BASS, MEL, DIRADA, false }, { SNARE, HATS, DIRADA, true }, { BASS, HATS, ROLL, false }, { COUNTER, CHOP, RISPONDE, true } };
     return S;
 }
 

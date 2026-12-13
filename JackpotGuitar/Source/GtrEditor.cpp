@@ -78,7 +78,7 @@ void Editor::resized()
     rollR = { 84, 440, 760, 206 };
     styleR = { 84, 360, 170, 26 }; figR = { 262, 360, 236, 26 }; figDiceR = { 502, 360, 30, 26 }; ritR = { 540, 360, 266, 26 }; ritDiceR = { 810, 360, 34, 26 };
     gridBtnR = { 700, 392, 144, 24 }; rotR = { 520, 392, 96, 24 }; writeR = { 620, 392, 76, 24 };
-    dragR = { 866, 360, 272, 56 };
+    dragR = { 866, 360, 206, 56 }; fmtR = { 1076, 360, 62, 56 };
     for (int i = 0; i < 3; ++i) layDragR[i] = { 866.0f + i * 92, 420, 88, 24 };
     genR = { 866, 452, 88, 30 }; varR = { 958, 452, 88, 30 }; rndR = { 1050, 452, 88, 30 };
     playR = { 866, 490, 134, 26 }; liveR = { 1004, 490, 134, 26 }; midiR = { 866, 522, 134, 26 }; csR = { 1004, 522, 134, 26 };
@@ -480,10 +480,16 @@ void Editor::paint (juce::Graphics& g)
         {
             const auto c = dragging ? C::green : C::amber;
             jlook::button (g, dragR, c, dragging, hoverId == 230, "", jkit::uf (10));
-            g.setFont (jkit::uf (13)); g.setColour (c); g.drawText (m == COMPOSIZIONE ? U ("TRASCINA TUTTO") : U ("TRASCINA IL CLIP MIDI"), dragR.withHeight (30).translated (0, 8), juce::Justification::centred);
+            g.setFont (jkit::uf (13)); g.setColour (c); g.drawText (m == COMPOSIZIONE ? U ("TRASCINA TUTTO") : (proc.fmtWav ? U ("TRASCINA IL WAV") : U ("TRASCINA IL MIDI")), dragR.withHeight (30).translated (0, 8), juce::Justification::centred);
+            {   // formato: MIDI o WAV (la chitarra interna suonata, 24 bit)
+                const auto fc = proc.fmtWav ? C::green : C::violet;
+                jlook::button (g, fmtR, fc, proc.fmtWav, hoverId == 237, "", jkit::uf (10));
+                g.setFont (jkit::mf (7.5f)); g.setColour (C::dim); g.drawText ("FORMATO", fmtR.withHeight (16).translated (0, 6), juce::Justification::centred);
+                g.setFont (jkit::uf (13)); g.setColour (fc); g.drawText (proc.fmtWav ? "WAV" : "MIDI", fmtR.withTrimmedTop (20).withHeight (24), juce::Justification::centred);
+            }
             g.setFont (jkit::mf (9.5f)); g.setColour (C::dim);
             const int nb = barsOf (proc.vi ("bars"));
-            g.drawText (juce::String (nb) + " battute" + (m == COMPOSIZIONE ? U (" - una traccia per chitarra") : U (" - nella traccia di Ableton")), dragR.withTrimmedTop (40).withHeight (14), juce::Justification::centred);
+            g.drawText (juce::String (nb) + " battute" + (m == COMPOSIZIONE ? (proc.fmtWav ? U (" - le tre chitarre") : U (" - una traccia a chitarra")) : (proc.fmtWav ? U (" - audio 24 bit") : U (" - nella traccia"))), dragR.withTrimmedTop (40).withHeight (14), juce::Justification::centred);
             if (m == COMPOSIZIONE) { static const char* nm[3] = { "BASE", "ARPEGGIO", "LEAD" }; for (int i = 0; i < 3; ++i) chipBtn (g, layDragR[i], U ("\xe2\x87\xa2 ") + nm[i], false, layerCol (i), 8.5f, hoverId == 260 + i); }
         }
         { static const char* sn[4] = { "GRIGLIA 1/16", "GRIGLIA 1/8", "GRIGLIA TERZINE", "GRIGLIA LIBERA" }; chipBtn (g, snapR, sn[snapIdx], false, C::violet, 9, hoverId == 270); }
@@ -665,6 +671,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
     if (liveR.contains (p)) { tog ("live"); return; }
     if (midiR.contains (p)) { tog ("midiOut"); return; }
     if (csR.contains (p)) { tog ("chStr"); return; }
+    if (fmtR.contains (p)) { proc.fmtWav = ! proc.fmtWav; repaint(); return; }
     for (int i = 0; i < kBodies; ++i) if (bodyR[i].contains (p)) { proc.setV ("body", (float) i); repaint(); return; }
     if (listenR.contains (p)) { tog ("listen"); return; }
     if (undoR.contains (p)) { doUndo (false); return; }
@@ -721,7 +728,7 @@ void Editor::mouseDrag (const juce::MouseEvent& e)
     if (dragR.contains (d0)) layer = -1;
     if (proc.vi ("mode") == COMPOSIZIONE) for (int i = 0; i < 3; ++i) if (layDragR[i].contains (d0)) layer = i;
     if (layer < -1) return;
-    auto f = proc.exportMidi (layer); if (! f.existsAsFile()) return;
+    auto f = proc.fmtWav ? proc.exportWav (layer) : proc.exportMidi (layer); if (! f.existsAsFile()) return;
     dragging = true; repaint();
     juce::Component::SafePointer<Editor> sp (this);
     performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this, [sp] { if (sp != nullptr) { sp->dragging = false; sp->repaint(); } });
@@ -777,7 +784,7 @@ void Editor::mouseMove (const juce::MouseEvent& e)
     else if (proc.vi ("mode") == ARPEGGIO) { chk (styleR, 280); chk (figR, 281); chk (figDiceR, 282); chk (ritR, 283); chk (ritDiceR, 284); chk (gridBtnR, 285); chk (rotR, 286); chk (writeR, 287); }
     else for (int i = 0; i < 12; ++i) chk (patR[i], 210 + i);
     chk (snapR, 270); chk (resetEditR, 271);
-    chk (dragR, 230); chk (genR, 231); chk (varR, 232); chk (playR, 233); chk (liveR, 234); chk (midiR, 235); chk (csR, 236);
+    chk (dragR, 230); chk (genR, 231); chk (varR, 232); chk (playR, 233); chk (liveR, 234); chk (midiR, 235); chk (csR, 236); chk (fmtR, 237);
     for (int i = 0; i < kBodies; ++i) chk (bodyR[i], 300 + i); chk (listenR, 310); chk (themeR, 900);
     for (int i = 0; i < 8; ++i) if (slotR[i].contains (p)) hs = i;
     if (h != hoverId || hs != hoverSlot) { hoverId = h; hoverSlot = hs; repaint(); }

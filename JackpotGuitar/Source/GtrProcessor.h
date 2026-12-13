@@ -52,6 +52,8 @@ public:
     void regenerate();      // subito (thread dei messaggi o test)
     std::shared_ptr<const Part> part() const { return std::atomic_load (&partPtr); }
     juce::File exportMidi (int layer = -1);   // -1 tutto (in composizione: una traccia per strato)
+    juce::File exportWav (int layer = -1);    // la chitarra interna suonata offline (48 kHz, 24 bit); -1 tutto
+    int soloLayer = -1; bool fmtWav = false;
     // modifiche fatte a mano nel piano roll: valgono finche' le impostazioni del giro restano quelle
     juce::String settingsKey() const;
     void commitEdit (const Part&);

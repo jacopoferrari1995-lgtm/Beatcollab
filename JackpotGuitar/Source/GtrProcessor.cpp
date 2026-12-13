@@ -1,3 +1,4 @@
+#include <juce_audio_formats/juce_audio_formats.h>
 #include "GtrProcessor.h"
 #include "GtrEditor.h"
 
@@ -365,6 +366,38 @@ juce::File Processor::exportMidi (int layer)
     return f;
 }
 
+juce::File Processor::exportWav (int layer)
+{
+    struct PH : juce::AudioPlayHead { double ppq = 0, bpm = 120; juce::Optional<PositionInfo> getPosition() const override { PositionInfo p; p.setIsPlaying (true); p.setPpqPosition (ppq); p.setBpm (bpm); return p; } };
+    juce::MemoryBlock st; getStateInformation (st);
+    Processor q; q.setStateInformation (st.getData(), (int) st.getSize());
+    std::atomic_store (&q.partPtr, part()); q.genBpm = uiBpm.load();
+    const bool comp = vi ("mode") == COMPOSIZIONE; q.soloLayer = comp ? layer : -1;
+    for (auto id : { "listen", "live" }) if (auto* p = q.apvts.getParameter (id)) p->setValueNotifyingHost (1.0f);
+    if (auto* p = q.apvts.getParameter ("midiOut")) p->setValueNotifyingHost (0.0f);
+    const double wsr = 48000; const int blk = 1024; PH ph; ph.bpm = juce::jmax (40.0, uiBpm.load()); q.setPlayHead (&ph); q.prepareToPlay (wsr, blk);
+    const double L = part()->len(); const int total = (int) (L * 60.0 / ph.bpm * wsr + wsr * 2.5);
+    juce::AudioBuffer<float> out (2, total); out.clear(); juce::AudioBuffer<float> b (2, blk);
+    for (int s = 0; s < total; s += blk)
+    {
+        const int n = juce::jmin (blk, total - s); ph.ppq = s / wsr * ph.bpm / 60.0;
+        // dopo la fine del giro solo le code: si sposta la testina lontano senza note
+        juce::AudioBuffer<float> bb (b.getArrayOfWritePointers(), 2, n); juce::MidiBuffer m;
+        if (ph.ppq >= L) { ph.ppq = L - 1e-6; if (auto* p = q.apvts.getParameter ("live")) p->setValueNotifyingHost (0.0f); }
+        q.processBlock (bb, m);
+        for (int ch = 0; ch < 2; ++ch) out.copyFrom (ch, s, bb, ch, 0, n);
+    }
+    q.setPlayHead (nullptr);
+    const float pk = out.getMagnitude (0, total); if (pk > 0.98f) out.applyGain (0.98f / pk);
+    static const char* ln[3] = { "Base", "Arpeggio", "Lead" };
+    auto dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot").getChildFile ("Guitar"); dir.createDirectory();
+    auto f = dir.getChildFile (juce::File::createLegalFileName (clipName() + (comp && layer >= 0 ? juce::String (" ") + ln[layer] : juce::String()) + " " + juce::String (juce::roundToInt (ph.bpm)) + " bpm.wav"));
+    f.deleteFile();
+    juce::WavAudioFormat wav; std::unique_ptr<juce::FileOutputStream> os (f.createOutputStream());
+    if (os != nullptr) if (auto* w = wav.createWriterFor (os.get(), wsr, 2, 24, {}, 0)) { os.release(); std::unique_ptr<juce::AudioFormatWriter> ww (w); ww->writeFromAudioSampleBuffer (out, 0, total); }
+    return f;
+}
+
 void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals nd;
@@ -442,6 +475,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
                 if (pass == 0)
                     for (auto& e : P->ev)
                     {
+                        if (soloLayer >= 0 && e.layer != soloLayer) continue;
                         const double t = off + e.beat + e.len; if (! inBlk (t)) continue;
                         const int at = atOf (t), c = comp ? 1 + e.layer : cs ? 2 + e.str : 1;
                         out.addEvent (juce::MidiMessage::noteOff (c, e.note), at);
@@ -459,6 +493,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
                 else
                     for (auto& e : P->ev)
                     {
+                        if (soloLayer >= 0 && e.layer != soloLayer) continue;
                         const double t = off + e.beat; if (! inBlk (t)) continue;
                         const int at = atOf (t), c = comp ? 1 + e.layer : cs ? 2 + e.str : 1;
                         out.addEvent (juce::MidiMessage::noteOn (c, e.note, vel7 (e.vel)), at);
@@ -531,7 +566,7 @@ bool Processor::loadPresetFile (const juce::File& f)
 }
 void Processor::getStateInformation (juce::MemoryBlock& d)
 {
-    auto st = apvts.copyState(); st.setProperty ("presetName", presetName, nullptr); st.setProperty ("curPreset", curPreset, nullptr);
+    auto st = apvts.copyState(); st.setProperty ("presetName", presetName, nullptr); st.setProperty ("curPreset", curPreset, nullptr); st.setProperty ("fmtWav", fmtWav, nullptr);
     if (auto x = st.createXml()) copyXmlToBinary (*x, d);
 }
 void Processor::setStateInformation (const void* data, int size)
@@ -542,7 +577,7 @@ void Processor::setStateInformation (const void* data, int size)
     apvts.replaceState (t);
     if (! apvts.state.hasProperty ("prog")) apvts.state.setProperty ("prog", "0,5,2,6", nullptr);
     if (! apvts.state.hasProperty ("seed")) apvts.state.setProperty ("seed", 1, nullptr);
-    presetName = apvts.state.getProperty ("presetName", "Init").toString(); curPreset = apvts.state.getProperty ("curPreset", -1);
+    presetName = apvts.state.getProperty ("presetName", "Init").toString(); curPreset = apvts.state.getProperty ("curPreset", -1); fmtWav = apvts.state.getProperty ("fmtWav", false);
     apvts.state.addListener (this);
     undo.clearUndoHistory();
     regenerate();
