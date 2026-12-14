@@ -153,6 +153,12 @@ public:
     bool finishCapture();                                                // costruisce il MIDI e lo analizza (dal timer)
     // ---- batteria da uno stile scelto, kit dalla libreria
     int drumStyle = -1;
+    // ---- batteria come nel sequencer del Sampler: preset dello stile (loop scritti a mano e numerati) e VARIA
+    int drumPresetStyle = -1; juce::String drumPresetName;
+    std::vector<jpg::Chd> currentGiro() const;
+    void loadDrumPreset (int style, int bank, juce::uint32 dseed, const juce::String& name);   // cambia batteria e 808, il resto resta
+    juce::String varyDrums (float amt, int where);                       // where: 0 fine frase, 1 seconda meta', 2 ovunque
+    std::array<std::vector<Note>, 5> varBase, varOut; bool varHas = false;
     void drumKit (int source);                                           // 0 synth, 1 cyber, 2 tuoi campioni, 3 cartella del kit
 private:
     void publish (std::shared_ptr<const Snap> s) { ++snapGen; auto old = std::atomic_exchange (&snapPtr, std::move (s)); if (old != nullptr) { const juce::ScopedLock l (retiredLock); retired.push_back (std::move (old)); } if (secDiff) rebuildSecSnaps(); }

@@ -230,6 +230,21 @@ int main (int argc, char** argv)
         Processor d; d.loadGroove (jpg::styleIndex ("Trap"), -1, 9, true, false); d.makeVariants (-4, 4, false, jpg::styleIndex ("Boom Bap")); d.auditionVariant (0);
         int with = 0; auto D2 = d.snap(); for (auto& bn : D2->lane[BASS]) { bool k = false; for (auto& x : D2->lane[KICK]) k |= std::abs (x.t - bn.t) < 0.3f; with += k; }
         std::printf ("BATTERIA DA STILE: %s, 808 sulla cassa %d/%d\n", d.vars.label[0].toRawUTF8(), with, (int) D2->lane[BASS].size()); d.keepVariant();
+        {   // groove del sequencer del Sampler: preset scritti e numerati, VARIA sulle battute di fine frase
+            Processor e; e.loadGroove (jpg::styleIndex ("Trap"), -1, 9, true, false); const auto melB = e.snap()->lane[MEL];
+            const auto P = jps::presets (jpg::styleIndex ("Boom Bap")); int written = 0; for (auto& x : P) written += x.bank >= 0;
+            int wi = -1; for (int k = 0; k < (int) P.size(); ++k) if (P[(size_t) k].bank >= 0) { wi = k; break; }
+            e.loadDrumPreset (jpg::styleIndex ("Boom Bap"), P[(size_t) wi].bank, P[(size_t) wi].seed, P[(size_t) wi].name);
+            auto E1 = e.snap(); int kk = (int) E1->lane[KICK].size(); int w808 = 0; for (auto& bn : E1->lane[BASS]) { bool k = false; for (auto& x : E1->lane[KICK]) k |= std::abs (x.t - bn.t) < 0.3f; w808 += k; }
+            float lastK = 0; for (auto& x : E1->lane[KICK]) lastK = juce::jmax (lastK, x.t);
+            const auto d1 = E1->lane; const auto out = e.varyDrums (0.75f, 0);
+            auto E2 = e.snap(); int changedBars[8] = {}; 
+            for (int l = KICK; l <= PERC; ++l) for (int b = 0; b < 8; ++b) { std::vector<Note> a1, a2; for (auto& n : d1[(size_t) l]) if ((int) (n.t / 4) == b) a1.push_back (n); for (auto& n : E2->lane[(size_t) l]) if ((int) (n.t / 4) == b) a2.push_back (n); changedBars[b] |= ! (a1 == a2); }
+            juce::String cb; for (int b = 0; b < 8; ++b) cb << (changedBars[b] ? "*" : ".");
+            e.varyDrums (0.75f, 0); auto E3 = e.snap(); int again = 0; for (int l = KICK; l <= PERC; ++l) again += ! (E3->lane[(size_t) l] == E2->lane[(size_t) l]);
+            std::printf ("GROOVE SAMPLER: Boom Bap preset %d (scritti %d), '%s' cassa %d colpi fino a battito %.1f, 808 sulla cassa %d/%d, melodia uguale %s | %s | battute cambiate %s | rifatto: corsie diverse %d\n",
+                         (int) P.size(), written, e.drumPresetName.toRawUTF8(), kk, lastK, w808, (int) E1->lane[BASS].size(), e.snap()->lane[MEL] == melB ? "si" : "NO", out.toRawUTF8(), cb.toRawUTF8(), again);
+        }
         d.drumKit (0); d.drumKit (1); std::printf ("KIT: cyber cassa tipo %d\n", (*d.sounds())[KICK].kind);
     }
     {   // FASE 3: brano, passaggi, idee pronte, umanita', lucchetti, 8 battute

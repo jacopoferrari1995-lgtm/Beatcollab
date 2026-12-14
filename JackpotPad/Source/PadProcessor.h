@@ -7,6 +7,7 @@
 #include "KitGen.h"
 #include "Synth.h"
 #include "SampleScan.h"
+#include "JpPatternBank.h"
 
 namespace jp
 {
@@ -48,8 +49,7 @@ struct Pad
 };
 
 struct PatEv { double tick; int pad; int vel; };
-struct PatternDef { const char* genre; const char* name; std::vector<std::pair<int, const char*>> lanes; };
-const std::vector<PatternDef>& patternBank();
+using PatternDef = jpg::PatternDef; using jpg::patternBank;
 juce::StringArray patternGenres();
 
 // biquad RBJ

@@ -11,6 +11,7 @@
 #include <cmath>
 #include <algorithm>
 #include "JpGroove.h"
+#include "JpSeqGen.h"
 
 namespace flux
 {
@@ -179,63 +180,38 @@ inline int autoGiro (int g, bool minor, juce::uint32 seed)
     auto& v = c.empty() ? any : c; if (v.empty()) return -1;
     return v[(size_t) (seed % (juce::uint32) v.size())];
 }
-struct GenOpts { int melChar = -1; int section = -1; };
+struct GenOpts { int melChar = -1; int section = -1; int drumBank = -1; juce::uint32 drumSeed = 0; };
 inline Snap makeFromGroove (int g, int giro, int key, bool minor, bool half, juce::uint32 seed, const Fixed* fx = nullptr, GenOpts opt = {})
 {
     Snap S; S.key = key; S.minor = minor; for (auto& v : S.var) v = true; S.var[KICK] = false; S.var[SNARE] = false;
     const auto& DS = jpg::dstyles(); if (g < 0 || g >= (int) DS.size()) return S;
     const auto& D = DS[(size_t) g];
     juce::Random r ((juce::int64) seed * 7919 + 17);
-    auto pick = [&r] (const std::vector<const char*>& v) -> const char* { return v.empty() ? "" : v[(size_t) r.nextInt ((int) v.size())]; };
     auto add = [&] (int l, float t, float len, int n, int vel) { if (t >= 0 && t < BARS * BPB) S.lane[(size_t) l].push_back ({ t, len, n, juce::jlimit (1, 127, vel + r.nextInt ({ -5, 6 })) }); };
     const float sw = D.swing > 50 ? (D.swing / 100.0f - 0.5f) * 0.5f : 0.0f;   // swing dei sedicesimi in battiti
-    auto tOf = [&] (int bar, int st) { return bar * 4.0f + st * 0.25f + (st % 2 ? sw : 0.0f); };
     // giro
     const auto& PB = jpg::progBank(); int gi = giro >= 0 && giro < (int) PB.size() ? giro : autoGiro (g, minor, seed);
     std::vector<jpg::Chd> ch; if (gi >= 0) { ch = PB[(size_t) gi].ch; S.minor = PB[(size_t) gi].minor; } else ch = { { 0, minor ? 0 : 1 } };
     if (fx != nullptr && ! fx->giro.empty()) { ch = fx->giro; S.minor = minor; }
-    // ---- batteria
-    const int dBars = half ? BARS / 2 : BARS;   // in half time si scrivono due battute e si allungano
-    const char* kA = pick (D.kick); const char* kB = pick (D.kick); const char* bk = pick (D.back);
-    const int snNote = D.backInst == 1 ? 39 : D.backInst == 2 ? 37 : 38;
-    std::vector<const char*> kRow;
-    for (int b = 0; b < dBars; ++b)
+    // ---- batteria: il generatore del sequencer del Sampler (stessa logica, sui ruoli), 8 battute con le variazioni di fine frase
+    std::vector<Note> drum808;
     {
-        // seconda meta' = prima meta' (stessa frase), tranne l'ultima battuta che cambia
-        const char* kr = b >= dBars / 2 && b < dBars - 1 && dBars >= 4 ? kRow[(size_t) (b - dBars / 2)] : (b % 2 == 0) ? kA : (r.nextFloat() < 0.5f ? kB : pick (D.kick));
-        kRow.push_back (kr);
-        for (int st = 0; st < 16; ++st)
+        const juce::uint32 dseed = opt.drumSeed != 0 ? opt.drumSeed : seed * 2246822519u + 3266489917u;
+        const auto ev = jps::generate (g, dseed, BARS, half, opt.drumBank);
+        static const int laneOf[jps::kRoles] = { KICK, SNARE, SNARE, SNARE, HATS, PERC, PERC, -1, PERC, -1 };
+        static const int noteOf[jps::kRoles] = { 36, 38, 39, 37, 42, 46, 75, 0, 49, 36 };
+        static const int rowOf[jps::kRoles]  = { 0, 1, 2, 3, 4, 5, 6, -1, 7, -1 };
+        for (auto& e : ev)
         {
-            const char c = jpg::rowAt (kr, st); if (c != '.') add (KICK, tOf (b, st), 0.25f, 36, jpg::rowVel (c));
-            const char s = jpg::rowAt (bk, st);
-            if (s != '.') add (SNARE, tOf (b, st) + D.late / 96.0f, 0.25f, s == 'o' ? 38 : snNote, jpg::rowVel (s));
-            else if (D.ghost > 0 && (st == 7 || st == 9 || st == 15) && r.nextFloat() < D.ghost * 0.35f) add (SNARE, tOf (b, st), 0.2f, 38, 40);
-            const char pr = jpg::rowAt (pick (D.perc), st); if (pr != '.') add (PERC, tOf (b, st), 0.25f, 75, jpg::rowVel (pr) - 10);
+            float t = (float) (e.tick / 96.0);
+            const double in8 = std::fmod (e.tick, 48.0); if (in8 > 23.0 && in8 < 25.0) t += sw;   // swing dello stile sui sedicesimi in levare
+            if (t < 0 || t >= BARS * BPB) continue;
+            if (e.role == jps::R_808) { drum808.push_back ({ t, 0.25f, 36, e.vel }); continue; }
+            const int l = laneOf[e.role]; if (l < 0) continue;
+            S.lane[(size_t) l].push_back ({ t, rowLen (rowOf[e.role]), noteOf[e.role], juce::jlimit (1, 127, e.vel) });
         }
-        // fine frase: piccolo fill di rullante
-        if ((b == dBars - 1 && r.nextFloat() < 0.6f) || (b == dBars / 2 - 1 && dBars >= 4 && r.nextFloat() < 0.25f)) for (int st = 13; st < 16; ++st) if (r.nextFloat() < 0.6f) add (SNARE, tOf (b, st), 0.2f, 38, 60 + (st - 13) * 14);
+        for (int l = KICK; l <= PERC; ++l) std::sort (S.lane[(size_t) l].begin(), S.lane[(size_t) l].end(), [] (const Note& x, const Note& y) { return x.t < y.t; });
     }
-    if (half) for (int l : { KICK, SNARE, PERC }) for (auto& n : S.lane[(size_t) l]) { n.t *= 2; n.len *= 2; }
-    // hat sempre a velocita' piena
-    for (int b = 0; b < BARS; ++b)
-    {
-        if (D.hatMode == 2) { for (int k = 0; k < 12; ++k) if (k % 6 != 4 || r.nextFloat() < 0.3f) add (HATS, b * 4.0f + k / 3.0f, 0.1f, 42, k % 3 == 0 ? 100 : 70); }
-        else if (D.hatMode == 1)
-        {
-            for (int st = 0; st < 16; st += 2) add (HATS, tOf (b, st), 0.12f, 42, st % 4 == 0 ? 100 : 78);
-            if (r.nextFloat() < D.roll) { const float b0 = b * 4.0f + (1 + r.nextInt (3)) + (r.nextBool() ? 0.5f : 0.0f); const bool tr = r.nextBool(); for (int q = 0; q < (tr ? 3 : 4); ++q) add (HATS, b0 + q * (tr ? 1.0f / 6 : 0.125f), 0.08f, 42, 60 + q * 12); }
-        }
-        else { const char* hr = pick (D.hat); for (int st = 0; st < 16; ++st) { const char c = jpg::rowAt (hr, st); if (c != '.') add (HATS, tOf (b, st), 0.12f, 42, jpg::rowVel (c) - 8); } }
-        const char* orow = pick (D.open); for (int st = 0; st < 16; ++st) if (jpg::rowAt (orow, st) != '.') add (PERC, tOf (b, st), 0.5f, 46, 80);
-    }
-    // sperimentali: fuori griglia e buchi
-    if (D.drift > 0 || D.drop > 0)
-        for (int l : { KICK, SNARE, HATS, PERC })
-        {
-            auto& v = S.lane[(size_t) l]; std::vector<Note> o;
-            for (auto n : v) { const bool down = std::fmod (n.t, 4.0f) < 0.01f; if (! down && r.nextFloat() < D.drop) continue; if (! down) n.t = juce::jlimit (0.0f, BARS * BPB - 0.1f, n.t + (r.nextFloat() * 2 - 1) * D.drift / 96.0f); o.push_back (n); }
-            v = o;
-        }
     // batteria del file: sostituisce quella del groove (l'808 poi segue la cassa del file)
     if (fx != nullptr && (fx->has[KICK] || fx->has[SNARE] || fx->has[HATS] || fx->has[PERC])) for (int l = KICK; l <= PERC; ++l) S.lane[(size_t) l] = fx->lane[(size_t) l];
     // ---- armonia: un accordo per battuta (giro da 2 accordi: due battute ciascuno se serve)
@@ -243,12 +219,9 @@ inline Snap makeFromGroove (int g, int giro, int key, bool minor, bool half, juc
     auto rootNote = [&] (const jpg::Chd& c, int base) { int n = base + ((key + c.root) % 12); return n; };
     // 808: segue la cassa (o la sua riga), sulla fondamentale dell'accordo, a volte quinta o ottava
     {
-        std::vector<Note> kk = S.lane[KICK];
-        if (D.m808 == 2 && ! D.b808.empty() && ! half)
-        {
-            kk.clear(); const char* br = pick (D.b808);
-            for (int b = 0; b < BARS; ++b) for (int st = 0; st < 16; ++st) if (jpg::rowAt (br, st) != '.') kk.push_back ({ tOf (b, st), 0.25f, 36, 100 });
-        }
+        // l'808 suona dove lo mette il generatore (segue la cassa o ha la sua riga); con la batteria di un file segue la sua cassa
+        const bool fileKick = fx != nullptr && fx->has[KICK];
+        std::vector<Note> kk = ! fileKick && ! drum808.empty() ? drum808 : S.lane[KICK];
         std::sort (kk.begin(), kk.end(), [] (const Note& a, const Note& b2) { return a.t < b2.t; });
         for (size_t i = 0; i < kk.size(); ++i)
         {

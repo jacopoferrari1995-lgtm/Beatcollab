@@ -447,6 +447,73 @@ void Processor::stepRowSound (int row, int dir)
     int cur = s.kind == 0 ? s.synth : row == DR_CLAP ? 1 : row == DR_RIM ? 2 : (*sounds())[(size_t) sl].synth;
     s.kind = 0; s.smp = nullptr; s.synth = ((cur + dir) % n + n) % n; setDrumSound (row, s);
 }
+std::vector<jpg::Chd> Processor::currentGiro() const
+{
+    auto S = snap();
+    if (fixedOn && ! fixed.giro.empty()) return fixed.giro;
+    const int gi = giro >= 0 ? giro : autoGiro (groove, S->minor, seed.load());
+    if (gi >= 0 && gi < (int) jpg::progBank().size()) return jpg::progBank()[(size_t) gi].ch;
+    return {};
+}
+void Processor::loadDrumPreset (int style, int bank, juce::uint32 dseed, const juce::String& name)
+{
+    if (style < 0 || style >= (int) jpg::dstyles().size()) return;
+    remember();
+    const auto M = snap();
+    Fixed F = fixedOn ? fixed : Fixed();
+    for (int l = 0; l < NL; ++l) if (l > PERC && l != BASS && ! F.has[(size_t) l]) { F.lane[(size_t) l] = M->lane[(size_t) l]; F.has[(size_t) l] = true; }
+    for (int l = KICK; l <= PERC; ++l) F.has[(size_t) l] = false;
+    const bool keepBass = lockLane[BASS] || (fixedOn && fixed.has[BASS]);
+    if (keepBass) { F.lane[BASS] = M->lane[BASS]; F.has[BASS] = true; } else F.has[BASS] = false;
+    F.giro = currentGiro();   // stesso giro: l'808 nuovo suona le stesse note
+    GenOpts o; o.section = mainSec; o.drumBank = bank; o.drumSeed = dseed != 0 ? dseed : 1u + (juce::uint32) bank;
+    const Snap A = makeFromGroove (style, giro, M->key, M->minor, half, seed.load(), &F, o);
+    edit ([&] (Snap& s) { for (int l = KICK; l <= PERC; ++l) if (! lockLane[(size_t) l]) s.lane[(size_t) l] = A.lane[(size_t) l]; if (! keepBass) s.lane[BASS] = A.lane[BASS]; });
+    drumPresetStyle = style; drumPresetName = name; varHas = false;
+    remember();
+}
+juce::String Processor::varyDrums (float amt, int where)
+{
+    const auto M = snap();
+    const bool keepBass = lockLane[BASS] || (fixedOn && fixed.has[BASS]);
+    std::array<std::vector<Note>, 5> cur; for (int l = KICK; l <= PERC; ++l) cur[(size_t) l] = M->lane[(size_t) l]; cur[4] = M->lane[BASS];
+    if (! varHas || cur != varOut) { varBase = cur; varHas = true; }   // riparte sempre dalla batteria di base: la quantita' si dosa davvero
+    static const int roleOfRow[kDR] = { jps::R_KICK, jps::R_SNARE, jps::R_CLAP, jps::R_RIM, jps::R_HAT, jps::R_OPEN, jps::R_PERC, jps::R_CYM };
+    static const int rowOfRole[jps::kRoles] = { 0, 1, 2, 3, 4, 5, 6, -1, 7, -1 };
+    std::vector<jps::Ev> ev;
+    for (int l = KICK; l <= PERC; ++l) for (auto& n : varBase[(size_t) l]) { const int r = drumRowOf (l, n.note); if (r >= 0) ev.push_back ({ n.t * 96.0, roleOfRow[r], n.vel }); }
+    auto bass = varBase[4]; std::sort (bass.begin(), bass.end(), [] (const Note& a, const Note& b) { return a.t < b.t; });
+    if (! keepBass) for (size_t i = 0; i < bass.size(); ++i) ev.push_back ({ bass[i].t * 96.0, jps::R_808, 1000 + (int) i });   // l'808 si sposta con la cassa
+    std::sort (ev.begin(), ev.end(), [] (const jps::Ev& a, const jps::Ev& b) { return a.tick < b.tick; });
+    int changes = 0;
+    const auto out = jps::vary (ev, BARS, amt, where, (juce::uint32) rng.nextInt() | 1u, &changes);
+    std::array<std::vector<Note>, 5> res;
+    for (auto& e : out)
+    {
+        const float t = (float) (e.tick / 96.0); if (t < 0 || t >= BARS * BPB) continue;
+        if (e.role == jps::R_808)
+        {
+            if (e.vel >= 1000 && e.vel - 1000 < (int) bass.size()) { auto n = bass[(size_t) (e.vel - 1000)]; n.t = t; res[4].push_back (n); }
+            else { Note n { t, 0.25f, 36, 100 }; for (auto& b : bass) if (b.t <= t) n.note = b.note; if (bass.empty() || bass.front().t > t) n.note = bass.empty() ? 36 : bass.front().note; res[4].push_back (n); }
+            continue;
+        }
+        const int row = rowOfRole[e.role]; if (row < 0) continue;
+        res[(size_t) rowLane (row)].push_back ({ t, juce::jmin (rowLen (row), BARS * BPB - t - 0.01f), rowNote (row), juce::jlimit (1, 127, e.vel) });
+    }
+    if (keepBass) res[4] = cur[4];
+    else
+    {   // ogni nota dell'808 dura fino alla successiva
+        auto& b = res[4]; std::sort (b.begin(), b.end(), [] (const Note& x, const Note& y) { return x.t < y.t; });
+        for (size_t i = 0; i < b.size(); ++i) { const float nx = i + 1 < b.size() ? b[i + 1].t : (float) (BARS * BPB); b[i].len = juce::jlimit (0.1f, juce::jmax (0.1f, nx - b[i].t - 0.02f), b[i].len); if (i + 1 < b.size() && b[i].len < 0.2f && nx - b[i].t > 0.3f) b[i].len = nx - b[i].t - 0.05f; }
+    }
+    for (int l = KICK; l <= PERC; ++l) std::sort (res[(size_t) l].begin(), res[(size_t) l].end(), [] (const Note& x, const Note& y) { return x.t < y.t; });
+    remember();
+    edit ([&] (Snap& s) { for (int l = KICK; l <= PERC; ++l) if (! lockLane[(size_t) l]) s.lane[(size_t) l] = res[(size_t) l]; if (! keepBass) s.lane[BASS] = res[4]; });
+    { const auto N = snap(); for (int l = KICK; l <= PERC; ++l) varOut[(size_t) l] = N->lane[(size_t) l]; varOut[4] = N->lane[BASS]; }
+    remember();
+    static const char* wn[] = { "fine frase (4a e 8a)", "seconda meta'", "ovunque" };
+    return "VARIA " + juce::String (juce::roundToInt (amt * 100)) + "% su " + wn[juce::jlimit (0, 2, where)] + ": " + juce::String (changes) + (changes == 1 ? " cambio" : " cambi") + " (rifallo per un'altra versione)";
+}
 void Processor::rerollDrums()
 {
     remember();

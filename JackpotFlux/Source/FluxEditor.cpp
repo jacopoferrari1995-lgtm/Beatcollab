@@ -80,8 +80,8 @@ void Editor::resized()
     playR = { 984, 98, 92, 32 }; fmtR = { 1080, 98, 86, 32 }; midiR = { 1170, 98, 72, 32 };
     // batteria: sequencer (8 righe), poi le altre corsie raggruppate
     seqOnR = { 62, 195, 34, 15 }; seqVarR = { 100, 195, 22, 15 }; seqRifaiR = { 126, 195, 44, 15 }; seqLockR = { 174, 195, 20, 15 };
-    for (int i = 0; i < 4; ++i) seqPageR[i] = { 290.0f + i * 56, 195, 52, 15 };
-    seqCopyR = { 518, 195, 122, 15 }; seqDragR = { 790, 195, 100, 15 };
+    for (int i = 0; i < 4; ++i) seqPageR[i] = { 290.0f + i * 46, 195, 42, 15 };
+    seqCopyR = { 622, 195, 64, 15 }; seqDragR = { 790, 195, 100, 15 };
     for (int r = 0; r < kDR; ++r) { const float yy = seqGridR.getY() + r * 17.0f; seqNameR[r] = { 62, yy, 74, 15 }; seqMuteR[r] = { 174, yy + 1, 20, 13 }; }
     groupR[G_DRUM] = { 36, 194, 20, seqGridR.getBottom() - 194 };
     for (int l = KICK; l <= PERC; ++l) { nameR[l] = muteR[l] = varLR[l] = diceR[l] = lockR[l] = laneR[l] = {}; }
@@ -1059,8 +1059,10 @@ void Editor::paintSeq (juce::Graphics& g, const BarEvents* be, int base)
     chip (g, seqRifaiR, U ("\xe2\x9f\xb3 RIFAI"), false, K::pink, 6.0f);
     { if (allLock) { g.setColour (K::cyan.withAlpha (0.15f)); g.fillRoundedRectangle (seqLockR, 4); } padlock (g, seqLockR, allLock, K::cyan); }
     for (int i = 0; i < 4; ++i) chip (g, seqPageR[i], juce::String (i * 2 + 1) + "-" + juce::String (i * 2 + 2), seqPage == i, K::amber, 6.5f);
-    chip (g, seqCopyR, U ("COPIA SU TUTTE"), false, K::amber, 6.0f);
-    chip (g, seqGenR, U ("GENERA PER GENERE  v"), false, K::amber, 6.0f);
+    chip (g, seqGrooveR, U ("GROOVE  v"), false, K::amber, 6.0f);
+    chip (g, seqVariaR, U ("VARIA  v"), proc.varHas, K::amber, 6.0f);
+    chip (g, seqCopyR, U ("COPIA TUTTE"), false, K::amber, 5.5f);
+    chip (g, seqGenR, U ("8 PER GENERE  v"), false, K::amber, 6.0f);
     chip (g, seqKitR, U ("KIT  v"), false, K::mint, 6.0f);
     chip (g, seqDragR, proc.fmtWav ? U ("BATTERIA WAV \xe2\x87\xa2") : U ("BATTERIA MIDI \xe2\x87\xa2"), dragging && dragLane == -4, K::mint, 6.0f);
     { // la pagina che sta suonando
@@ -1149,6 +1151,54 @@ bool Editor::seqMouseDown (const juce::MouseEvent& e, juce::Point<float> p)
         for (auto& kv : sub) m.addSubMenu (famName (kv.first), kv.second);
         juce::Component::SafePointer<Editor> sp (this);
         m.showMenuAsync (menuOpts (K::amber), [sp] (int r) { if (sp == nullptr || r <= 0) return; sp->editLane = -1; sp->tipsOpen = false; sp->proc.makeVariants (-4, 8, false, r - 1); sp->proc.auditionVariant (0); sp->repaint(); });
+        return true;
+    }
+    if (seqGrooveR.contains (p))
+    {
+        // i groove del sequencer del Sampler: per ogni stile i loop scritti a mano e i 24 preset numerati
+        juce::PopupMenu m; std::map<int, juce::PopupMenu> fam; const auto& D = jpg::dstyles();
+        m.addSectionHeader (U ("GROOVE DEL SEQUENCER DEL SAMPLER  (cambia batteria e 808)"));
+        if (proc.drumPresetStyle >= 0) m.addItem (-1, U ("Adesso: ") + D[(size_t) proc.drumPresetStyle].name + "  " + proc.drumPresetName, false);
+        for (int i = 0; i < (int) D.size(); ++i)
+        {
+            juce::PopupMenu st; const auto P = jps::presets (i);
+            st.addItem ((i + 1) * 1000 + 999, U ("GENERA (casuale in questo stile)"));
+            st.addSeparator();
+            for (int k = 0; k < (int) P.size(); ++k) st.addItem ((i + 1) * 1000 + k, P[(size_t) k].name, true, proc.drumPresetStyle == i && proc.drumPresetName == P[(size_t) k].name);
+            fam[famOf (D[(size_t) i])].addSubMenu (D[(size_t) i].name, st, true, nullptr, proc.drumPresetStyle == i);
+        }
+        for (auto& kv : fam) m.addSubMenu (famName (kv.first), kv.second);
+        juce::Component::SafePointer<Editor> sp (this);
+        m.showMenuAsync (menuOpts (K::amber), [sp] (int r)
+        {
+            if (sp == nullptr || r < 1000) return;
+            const int st = r / 1000 - 1, k = r % 1000; const auto P = jps::presets (st);
+            if (k == 999) { sp->proc.loadDrumPreset (st, -1, (juce::uint32) sp->proc.rng.nextInt() | 1u, U ("generato")); }
+            else if (k < (int) P.size()) sp->proc.loadDrumPreset (st, P[(size_t) k].bank, P[(size_t) k].seed, P[(size_t) k].name);
+            sp->info = U ("Batteria: ") + jpg::dstyles()[(size_t) st].name + "  " + sp->proc.drumPresetName + U (". L'808 segue la nuova cassa, il resto e' rimasto com'era.");
+            sp->repaint();
+        });
+        return true;
+    }
+    if (seqVariaR.contains (p))
+    {
+        juce::PopupMenu m; m.addSectionHeader (U ("VARIA  (riparte sempre dalla batteria di base)"));
+        static const char* wn[] = { "Fine frase (4a e 8a battuta)", "Seconda meta' (battute 5-8)", "Ovunque" };
+        for (int w = 0; w < 3; ++w) { juce::PopupMenu sm; for (int a = 0; a < 4; ++a) sm.addItem (w * 10 + a + 1, juce::String ((a + 1) * 25) + "%"); m.addSubMenu (U (wn[w]), sm); }
+        if (proc.varHas) { m.addSeparator(); m.addItem (99, U ("Torna alla batteria di base")); }
+        juce::Component::SafePointer<Editor> sp (this);
+        m.showMenuAsync (menuOpts (K::amber), [sp] (int r)
+        {
+            if (sp == nullptr || r <= 0) return;
+            if (r == 99)
+            {
+                auto base = sp->proc.varBase; sp->proc.remember();
+                sp->proc.edit ([&base] (Snap& s) { for (int l = KICK; l <= PERC; ++l) s.lane[(size_t) l] = base[(size_t) l]; s.lane[BASS] = base[4]; });
+                sp->proc.varHas = false; sp->proc.remember(); sp->info = U ("Batteria di base."); sp->repaint(); return;
+            }
+            const int w = (r - 1) / 10, a = (r - 1) % 10;
+            sp->info = sp->proc.varyDrums ((a + 1) * 0.25f, w); sp->repaint();
+        });
         return true;
     }
     if (seqKitR.contains (p))
