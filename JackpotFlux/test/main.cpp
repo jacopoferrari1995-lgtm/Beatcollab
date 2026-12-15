@@ -451,7 +451,24 @@ int main (int argc, char** argv)
             for (auto& it : its) { const int h = it.sep ? 11 : 26; L.drawPopupMenuItem (g, { 7, y, 286, h }, it.sep, true, it.hl, it.tick, it.sub, it.t, {}, nullptr, nullptr); y += h; }
             juce::PNGImageFormat png; juce::FileOutputStream os (juce::File ("/tmp/menu.png")); os.setPosition (0); os.truncate(); png.writeImageToStream (im, os);
         }
-        if (std::getenv ("JEDIT")) { ed.openEditor (MEL); ed.sel = { 0, 1, 2 }; }
+        if (std::getenv ("JEDIT")) { ed.selectCell (6, ed.selPart); ed.sel = { 0, 1, 2 }; }
+        if (std::getenv ("JFLOW"))
+        {   // la griglia: accendi, rigenera solo in una sezione, modifica nella sezione, crea da un file
+            const auto sg = p.song(); int strofa = -1; for (int i = 0; i < (int) sg->size(); ++i) if ((*sg)[(size_t) i].sec == S_STROFA) { strofa = i; break; }
+            ed.setCell (4, strofa, true); const bool padOn = ed.cellOn (4, strofa);
+            const auto mainMel = p.snap()->lane[MEL];
+            ed.regenCell (6, strofa); const bool own = p.secHas[S_STROFA][MEL]; const bool mainSame = p.snap()->lane[MEL].size() == mainMel.size();
+            ed.selectCell (6, strofa); const auto before = p.secOv[S_STROFA][MEL].size();
+            ed.editLanes ({ MEL }, [] (Snap& s) { s.lane[MEL].push_back ({ 1.0f, 0.5f, 72, 100 }); });
+            const bool inSec = p.secOv[S_STROFA][MEL].size() == before + 1 && p.snap()->lane[MEL].size() == mainMel.size();
+            ed.removeInstr (5); const bool gone = ! ed.instrOn (5);
+            Processor q; q.loadGroove (jpg::styleIndex ("R&B"), -1, 2, true, false); q.edit ([] (Snap& s) { for (int l = 0; l < NL; ++l) s.mute[(size_t) l] = l != CHORDS; }); auto f = q.exportMidi (8, CHORDS);
+            ed.openAnalysis (f); ed.fileBuildAll = 0; ed.filePick.fill (false); ed.filePick[0] = true; ed.fCreateR = { 830, 640, 200, 36 }; ed.fileMouseDown ({ 900, 650 });
+            int instr = 0; for (int i = 0; i < 9; ++i) instr += ed.instrOn (i);
+            std::printf ("FLOW: pad acceso in strofa %s, melodia propria %s (hook uguale %s), modifica nella strofa %s, arpeggio tolto %s, da file scelgo io: %d strumenti (batteria + accordi), overlay %d\n",
+                         padOn ? "ok" : "NO", own ? "ok" : "NO", mainSame ? "ok" : "NO", inSec ? "ok" : "NO", gone ? "ok" : "NO", instr, ed.overlay);
+        }
+        if (auto* o = std::getenv ("JOV")) { const int k = std::atoi (o); if (k == 1) ed.overlay = Editor::OV_START; if (k == 2) ed.openAdd(); if (k == 3) ed.openSound (MEL); }
         if (std::getenv ("JANUI")) { Processor q; q.loadGroove (jpg::styleIndex ("R&B"), -1, 2, true, false); q.edit ([] (Snap& s) { for (int l = 0; l < NL; ++l) s.mute[(size_t) l] = l != CHORDS; }); auto f = q.exportMidi (8, CHORDS); ed.openAnalysis (f); } auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
         juce::File fo (argv[1]); fo.deleteFile(); juce::FileOutputStream os (fo); juce::PNGImageFormat().writeImageToStream (img, os);
         p.setPlayHead (nullptr);
