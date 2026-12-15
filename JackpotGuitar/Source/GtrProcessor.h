@@ -51,7 +51,7 @@ public:
     Settings settings() const;
     void regenerate();      // subito (thread dei messaggi o test)
     std::shared_ptr<const Part> part() const { return std::atomic_load (&partPtr); }
-    juce::File exportMidi (int layer = -1);   // -1 tutto (in composizione: una traccia per strato)
+    juce::File exportMidi (int layer = -1);   // -1 tutto (in composizione: una traccia per strato), -2 composizione in una traccia sola
     juce::File exportWav (int layer = -1);    // la chitarra interna suonata offline (48 kHz, 24 bit); -1 tutto
     int soloLayer = -1; bool fmtWav = false;
     // modifiche fatte a mano nel piano roll: valgono finche' le impostazioni del giro restano quelle
@@ -60,6 +60,12 @@ public:
     void clearEdit();
     bool edited() const { return apvts.state.getProperty ("edit").toString().isNotEmpty() && apvts.state.getProperty ("editKey").toString() == settingsKey(); }
     void rerollLayer (int layer);
+    // accordi del piano roll: cambiati o spostati solo in quello slot (il giro sopra resta il riferimento)
+    std::map<int, int> slotMap (const char* id) const;
+    void setSlotMap (const char* id, const std::map<int, int>& m);
+    void setSlotChord (int slot, int code);      // -1 = torna come il giro
+    void setSlotOffset (int slot, int sixteenths);
+    void clearSlots();
     void applyArpStyle (int style) { const auto fr = arpStyle (style); setV ("arpFig", (float) fr.first); setV ("arpRit", (float) fr.second); setV ("arpRot", 0); }
     void setFigSeq (const juce::String& f) { apvts.state.setProperty ("figSeq", f, &undo); setV ("arpFig", (float) kFigLibera); }
     std::array<juce::uint16, 5> grid() const;

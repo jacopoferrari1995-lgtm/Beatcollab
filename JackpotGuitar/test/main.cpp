@@ -4,6 +4,7 @@
 #include <juce_dsp/juce_dsp.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <chrono>
+#include <set>
 using namespace gtr;
 
 struct Head : juce::AudioPlayHead
@@ -83,7 +84,7 @@ static int genTest()
             for (size_t a = 0; a < P.ev.size(); ++a) for (size_t b = a + 1; b < P.ev.size(); ++b)
             {
                 const auto& x = P.ev[a]; const auto& y = P.ev[b];
-                if (x.str == y.str && x.layer == y.layer && y.beat > x.beat + 1e-9 && y.beat < x.beat + x.len - 0.035) ++monoV;
+                if (x.str == y.str && x.layer == y.layer && y.beat > x.beat + 1e-9 && y.beat < x.beat + x.len - 0.035) { ++monoV; if (std::getenv ("JMONO") && monoV < 30) std::printf ("CORDA %s %s pat%d lyB%d half%d x %.3f+%.3f y %.3f art%d lead%d\n", genreName (g), modeName (mode), pat, S.lyBase, (int) S.half, x.beat, x.len, y.beat, y.art, (int) y.lead); }
             }
             // i bend: dentro +-2 semitoni, e sopra un bend la nota d'arrivo e' nella scala
             for (auto& b : P.bend) if (std::abs (b.semis) > 2.3f) ++neg;
@@ -175,6 +176,50 @@ static void arpFeel()
     }
     std::printf ("ARPEGGI: sedicesime di fila al massimo %d, in media %.1f; battiti con al massimo una nota %.0f%%\n", worst, avgRun / std::max (1, nRuns), 100.0 * emptyBeats / (bars * 4));
 }
+// carattere del lead per genere: quante note cadono fuori dal battito, quante per grado, ribattute, altezze diverse
+static void leadFeelTest()
+{
+    for (int g : { POP, TRAP, RNB, NEOSOUL, AFRO, EMO, PLUGG, SPERIMENTALE, MIDWEST, RAGE })
+        for (int style : { 0, -1 })
+        {
+            long n = 0, off = 0, step = 0, rep = 0, leap = 0; std::set<int> pcs; double distinct = 0; int parts = 0;
+            for (int key = 0; key < 12; ++key) for (int sd = 1; sd <= 3; ++sd)
+            {
+                Settings S; S.mode = LEAD; S.genre = g; S.key = key; S.scale = isMinorScale (key % 2 ? MINORE : MAGGIORE) ? MINORE : MAGGIORE; S.bars = 8; S.seed = (juce::uint32) (sd * 7919 + key * 13 + g);
+                S.pattern = style >= 0 ? style : 6 + (key + sd) % 5; S.pos = 5; S.prog = progressions (g)[(size_t) (sd % (int) progressions (g).size())]; S.human = 0;
+                auto P = generate (S); ++parts;
+                std::vector<Ev> mel; for (auto& e : P.ev) if (e.lead) { if (! mel.empty() && std::abs (mel.back().beat - e.beat) < 0.02) continue; mel.push_back (e); }
+                std::set<int> d; for (auto& e : mel) d.insert (e.note); distinct += (double) d.size();
+                for (size_t k = 0; k < mel.size(); ++k)
+                {
+                    ++n; const double fr = mel[k].beat - std::floor (mel[k].beat); if (fr > 0.05 && fr < 0.95) ++off;
+                    if (k == 0) continue; const int iv = std::abs (mel[k].note - mel[k - 1].note);
+                    if (iv == 0) ++rep; else if (iv <= 2) ++step; else if (iv >= 4) ++leap;
+                }
+            }
+            std::printf ("FEEL %-13s %-12s note in levare %3.0f%%  per grado %3.0f%%  salti %3.0f%%  ribattute %3.0f%%  altezze diverse %.1f\n", genreName (g), style >= 0 ? "MELODIA" : "STILI NUOVI",
+                         100.0 * off / std::max (1L, n), 100.0 * step / std::max (1L, n), 100.0 * leap / std::max (1L, n), 100.0 * rep / std::max (1L, n), distinct / std::max (1, parts));
+        }
+}
+// accordi del piano roll: cambiato e spostato solo quello slot; MIDI intero in una traccia
+static int slotTest()
+{
+    int bad = 0;
+    auto p = mk (-1); p->setV ("mode", (float) ACCORDI); p->setV ("bars", 3.0f); p->setProg ({ 0, 5, 2, 6 }); p->regenerate();
+    auto P0 = p->part(); const auto n0 = P0->chords[1].name, n4 = P0->chords[5].name;
+    p->setSlotChord (5, 3); p->regenerate(); auto P1 = p->part();
+    const bool only = P1->chords[1].name == n0 && P1->chords[5].name != n4;
+    p->setSlotOffset (5, -2); p->regenerate(); auto P2 = p->part();
+    const double at = P2->chordAt[5]; double first = 1e9; for (auto& e : P2->ev) if (e.slot == 5) first = std::min (first, e.beat);
+    p->setV ("mode", (float) COMPOSIZIONE); p->regenerate();
+    auto f = p->exportMidi (-2); juce::MidiFile mf; juce::FileInputStream in (f); const bool rd = mf.readFrom (in);
+    int notes = 0; for (int t = 0; t < mf.getNumTracks(); ++t) for (auto* ev : *mf.getTrack (t)) notes += ev->message.isNoteOn();
+    int evs = 0; for (auto& e : p->part()->ev) (void) e, ++evs;
+    std::printf ("ACCORDI A MANO: solo quello slot %s (%s -> %s, l'altro %s resta), spostato a %.2f (prima nota %.2f) | MIDI INTERO: tracce %d, note %d su %d\n",
+                 only ? "si" : "NO", n4.toRawUTF8(), P1->chords[5].name.toRawUTF8(), n0.toRawUTF8(), at, first, rd ? mf.getNumTracks() : -1, notes, evs);
+    if (! only) ++bad; if (std::abs (at - 19.5) > 0.01 || std::abs (first - at) > 0.1) ++bad; if (! rd || mf.getNumTracks() != 2 || notes != evs) ++bad;
+    return bad;
+}
 int main (int argc, char** argv)
 {
     if (argc > 1 && juce::String (argv[1]) == "feel") { juce::ScopedJuceInitialiser_GUI g0; arpFeel(); return 0; }
@@ -184,6 +229,8 @@ int main (int argc, char** argv)
     if (mode == "gen" || mode == "all") bad += genTest();
     if (mode == "sing" || mode == "all") bad += singTest (mode == "sing");
     if (mode == "var" || mode == "all") varTest();
+    if (mode == "lead" || mode == "all") leadFeelTest();
+    if (mode == "slot" || mode == "all") bad += slotTest();
     if (mode == "dens" || mode == "all") densTest();
     if (mode == "render" || mode == "all")
     {
@@ -289,6 +336,7 @@ int main (int argc, char** argv)
         run (*p, 1.3, 512);
         if (auto* t = std::getenv ("JTHEME")) skin::cur() = std::atoi (t);
         if (std::getenv ("JGRID")) p->setV ("arpFig", (float) (kFigs - 1));
+        if (std::getenv ("JSLOT")) { p->setSlotChord (5, 3); p->setSlotOffset (2, -2); p->regenerate(); }
         Editor ed (*p); if (std::getenv ("JBROWSE")) ed.browser.open(); if (std::getenv ("JGRID")) ed.gridEdit = true;
         auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, std::getenv ("JX2") ? 2.0f : 1.0f);
         juce::File f (argc > 2 ? argv[2] : "/tmp/gtr.png"); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);

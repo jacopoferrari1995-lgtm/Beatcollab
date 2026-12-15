@@ -62,8 +62,26 @@ struct Gen
     bool lifted (int b) const { return P.bars >= 8 && (b / 4) % 2 == 1; }
     float barVel (int b) const { static const float v[4] = { 1.0f, 0.93f, 1.03f, 0.95f }; return v[b % 4] * (lifted (b) ? 1.0f + 0.05f * mk.lift : 1.0f); }
     double ms (double m) const { return m / 1000.0 * S.bpm / 60.0; }
-    int slotAt (double t) const { return juce::jlimit (0, nSlots - 1, (int) std::floor (t / slotLen + 1e-9)); }
-    double slotEnd (int i) const { return (i + 1) * slotLen; }
+    // inizio di ogni accordo: di solito sulla griglia del giro, ma un accordo si puo' spostare di qualche sedicesimo (anticipo o ritardo)
+    std::vector<double> bnd;
+    void setBounds (const std::map<int, int>& off)
+    {
+        bnd.assign ((size_t) nSlots + 1, 0.0);
+        for (int i = 0; i <= nSlots; ++i) bnd[(size_t) i] = i < nSlots ? i * slotLen : P.len();
+        for (int i = 1; i < nSlots; ++i)
+        {
+            const auto it = off.find (i); if (it == off.end()) continue;
+            bnd[(size_t) i] = juce::jlimit (bnd[(size_t) i - 1] + 0.25, (i + 1) * slotLen - 0.25, i * slotLen + it->second * 0.25);
+        }
+    }
+    int slotAt (double t) const
+    {
+        if (bnd.size() < 2) return juce::jlimit (0, nSlots - 1, (int) std::floor (t / slotLen + 1e-9));
+        int i = 0; while (i + 1 < nSlots && t + 1e-9 >= bnd[(size_t) i + 1]) ++i; return i;
+    }
+    double slotStart (int i) const { return bnd.size() > (size_t) i ? bnd[(size_t) i] : i * slotLen; }
+    double slotEnd (int i) const { return bnd.size() > (size_t) i + 1 ? bnd[(size_t) i + 1] : (i + 1) * slotLen; }
+    LeadFeel lf {};
     // swing sulle sedicesime (o sugli ottavi) in levare
     double sw (double t, double grid) const
     {
@@ -132,7 +150,10 @@ struct Gen
         const int pat = S.pattern;
         for (int i = 0; i < nSlots; ++i)
         {
-            const double t0 = i * slotLen, L = slotLen, end = slotEnd (i);
+            double t0 = slotStart (i); const double L = slotEnd (i) - t0, end = slotEnd (i);
+            // il genere che spinge: l'accordo nuovo arriva un ottavo prima (se non l'hai spostato tu)
+            if (i > 0 && (pat == 0 || pat == 1 || pat == 4) && S.slotOff.find (i) == S.slotOff.end())
+            { Rng pr (S.seed * 131u + (juce::uint32) i * 7u); if (pr.p (lf.push * 0.55f) && (pat != 1 || L >= 4)) t0 -= (pat != 1 && pr.p (0.5f)) ? 0.5 : 0.25; }
             auto all = sounding (i); if (all.empty()) continue;
             auto top = [&] (int k) { std::vector<int> v; for (int j = juce::jmax (0, (int) all.size() - k); j < (int) all.size(); ++j) v.push_back (all[(size_t) j]); return v; };
             switch (pat)
@@ -205,6 +226,67 @@ struct Gen
                         const auto use = k == 0 ? all : top (3);
                         for (size_t q = 0; q < use.size(); ++q) add (juce::jmax (0.0, t + h + ms (2.0 * (double) q)), k == 0 ? L : 1.2, use[q], P.voic[(size_t) i].fret[(size_t) use[q]], vAcc (k == 0) * (k == 0 ? 1.0f : 0.85f) + gv, i);
                     }
+                    break;
+                }
+                case 7:   // SPINTA TRAP: accordo sull'uno, un richiamo corto delle corde alte nel levare del 2, il prossimo accordo anticipato di un sedicesimo
+                {
+                    const double ta = (i > 0 && S.slotOff.find (i) == S.slotOff.end()) ? t0 - 0.25 : t0;
+                    strum (ta, i, 1, all, vAcc (true), end - ta);
+                    if (L >= 2) strum (sw (t0 + 1.5, 0.5), i, -1, top (3), vAcc (false) * 0.8f, 0.3);
+                    if (L >= 4 && dens > 0.5f) strum (sw (t0 + 3.0, 0.5), i, 1, top (3), vAcc (false) * 0.7f, 0.5);
+                    break;
+                }
+                case 8:   // SWELL: pennate leggere che crescono come un volume che sale, poi l'accordo pieno resta
+                {
+                    const double st = dens > 0.6f ? 0.25 : 0.5; const int n = juce::jmax (2, (int) std::floor (L * 0.75 / st));
+                    for (int k = 0; k < n; ++k)
+                    {
+                        const float v = 0.18f + 0.6f * (float) k / (float) n;
+                        strum (t0 + k * st, i, k % 2 ? -1 : 1, k % 2 ? top (3) : all, v, st * 1.5);
+                    }
+                    strum (t0 + n * st, i, 1, all, vAcc (true) * 0.9f, end - (t0 + n * st));
+                    break;
+                }
+                case 9:   // GLITCH: l'accordo, poi raffiche a trentaduesimi sulle corde alte e silenzi improvvisi
+                {
+                    Rng gr (S.seed * 977u + (juce::uint32) i * 13u);
+                    strum (t0, i, 1, all, vAcc (true), 1.0);
+                    const int bursts = 1 + gr.i (2) + (dens > 0.6f ? 1 : 0);
+                    std::vector<std::pair<double, double>> used { { t0, t0 + 1.0 } };
+                    const bool tail = gr.p (0.5f) && L >= 2; if (tail) used.push_back ({ t0 + L - 0.75, t0 + L });
+                    for (int k = 0; k < bursts; ++k)
+                    {
+                        const double t = t0 + (1 + gr.i (juce::jmax (1, (int) (L * 4) - 3))) * 0.25; if (t >= end - 0.25) continue;
+                        const int nn = 3 + gr.i (4); const auto use = top (gr.p (0.5f) ? 2 : 3);
+                        bool clash = false; for (auto& u : used) clash |= t < u.second + 0.05 && t + nn * 0.125 > u.first - 0.05;
+                        if (clash) continue;
+                        used.push_back ({ t, t + nn * 0.125 });
+                        for (int q = 0; q < nn; ++q) { ++grpN; for (int s : use) add (t + q * 0.125, 0.1, s, P.voic[(size_t) i].fret[(size_t) s], (gr.p (0.5f) ? 0.35f + 0.1f * q : 0.85f - 0.1f * q), i); }
+                        P.chokes.push_back ({ t + nn * 0.125 + 0.01 });
+                    }
+                    if (tail) strum (t0 + L - 0.75, i, -1, top (3), vAcc (false), 0.5);
+                    break;
+                }
+                case 10:  // POLIRITMO 3/16: colpi ogni tre sedicesimi sopra il 4/4, accento sul primo
+                {
+                    int k = 0;
+                    for (double b = 0; b < L - 0.1; b += 0.75, ++k)
+                        strum (t0 + b, i, k % 2 ? -1 : 1, k % 2 ? top (3) : all, k == 0 ? vAcc (true) : vAcc (false) * (0.8f + 0.15f * (float) (k % 3 == 0)), 0.7);
+                    break;
+                }
+                case 11:  // CAMPANE ALTE: le due corde alte pizzicate su punti sincopati, lasciate suonare (midwest, plugg)
+                {
+                    static const double pos[] = { 0, 0.75, 1.5, 2.5, 3.25 }; static const float pr[] = { 1.0f, 0.7f, 0.85f, 0.6f, 0.5f };
+                    const auto tp = top (2);
+                    for (int k = 0; k < 5; ++k)
+                    {
+                        if (pos[k] >= L - 0.1) break;
+                        Rng kr (S.seed * 59u + (juce::uint32) k * 11u + (juce::uint32) (i % 2));
+                        if (k > 0 && ! kr.p (pr[k] * (0.45f + dens))) continue;
+                        ++grpN; const double h = hum();
+                        for (size_t q = 0; q < tp.size(); ++q) add (juce::jmax (0.0, t0 + pos[k] + h + ms (9.0 * (double) q)), L - pos[k], tp[q], P.voic[(size_t) i].fret[(size_t) tp[q]], vAcc (k == 0) * (q == 0 ? 0.85f : 1.0f), i);
+                    }
+                    { const int bs = roleStr (i, 'B'); if (dens > 0.45f && bs >= 0 && std::find (tp.begin(), tp.end(), bs) == tp.end()) pluck (t0, i, bs, vAcc (true) * 0.8f, L); }
                     break;
                 }
                 default:  // SPINTE: l'accordo arriva un ottavo prima della battuta
@@ -457,6 +539,21 @@ struct Gen
             case 5: return { { { { 0, 0.75 }, { 0.75, 0.75 }, { 1.5, 0.5 }, { 2, 0.75 }, { 2.75, 0.75 }, { 3.5, 0.5 } }, { { 0, 0.5 }, { 0.5, 0.5 }, { 1, 0.5 }, { 1.5, 0.5 }, { 2, 1.5 } } },
                              { { { 0, 0.75 }, { 0.75, 0.75 }, { 1.5, 2 } }, { { 0.5, 0.25 }, { 0.75, 0.75 }, { 1.5, 0.5 }, { 2, 1.5 } } },
                              { { { 0, 0.75 }, { 0.75, 0.75 }, { 1.5, 2 } }, { { 0, 3 } } } };                                                                 // LATIN
+            case 6: return { { { { 0, 3 }, { 3, 1 } }, { { 0, 1.5 }, { 1.5, 2.5 } }, { { 0.5, 3.5 } } },
+                             { { { 1, 3 } }, { { 0, 2 }, { 2, 2 } }, { { 0.5, 1 }, { 1.5, 2.5 } } },
+                             { { { 0, 4 } }, { { 0.5, 3.5 } } } };                                                                                        // SPAZIO
+            case 7: return { { { { 0, 0.5 }, { 0.75, 0.25 }, { 1, 0.5 }, { 1.5, 0.5 }, { 2.5, 0.5 }, { 3, 0.75 } }, { { 0, 0.25 }, { 0.25, 0.25 }, { 0.75, 0.5 }, { 1.5, 0.5 }, { 2, 0.25 }, { 2.5, 0.5 }, { 3.25, 0.5 } } },
+                             { { { 0, 0.5 }, { 0.75, 0.25 }, { 1, 0.5 }, { 1.5, 1 }, { 3, 0.75 } }, { { 0.5, 0.25 }, { 0.75, 0.5 }, { 1.5, 0.5 }, { 2, 1.5 } } },
+                             { { { 0, 0.5 }, { 0.75, 0.25 }, { 1, 0.5 }, { 1.5, 2 } }, { { 0, 0.75 }, { 0.75, 0.75 }, { 1.5, 2 } } } };                         // RIFF
+            case 8: return { { { { 0, 0.75 }, { 0.75, 0.75 }, { 1.5, 0.75 }, { 2.25, 0.75 }, { 3, 0.5 }, { 3.5, 0.5 } }, { { 0, 1.25 }, { 1.25, 1.25 }, { 2.5, 1.5 } }, { { 0.25, 0.5 }, { 1, 0.25 }, { 1.75, 1 }, { 3, 1 } } },
+                             { { { 0, 0.75 }, { 1.5, 0.75 }, { 2.25, 1.75 } }, { { 0.5, 0.25 }, { 0.75, 0.75 }, { 2, 2 } }, { { 0, 0.25 }, { 0.25, 1.25 }, { 2.75, 1.25 } } },
+                             { { { 0, 1.25 }, { 1.25, 2.75 } }, { { 0, 0.75 }, { 0.75, 3.25 } } } };                                                         // SPERIMENTALE: gruppi di 3 e di 5
+            case 9: return { { { { 0, 0.5 }, { 0.5, 0.5 }, { 1, 0.5 }, { 1.5, 0.5 }, { 2, 1 }, { 3, 1 } }, { { 0, 1 }, { 1, 0.5 }, { 1.5, 0.5 }, { 2, 0.5 }, { 2.5, 1.5 } } },
+                             { { { 0, 0.5 }, { 0.5, 0.5 }, { 1, 1 }, { 2, 2 } }, { { 0.5, 0.5 }, { 1, 0.5 }, { 1.5, 0.5 }, { 2, 2 } } },
+                             { { { 0, 0.5 }, { 0.5, 0.5 }, { 1, 3 } }, { { 0, 1 }, { 1, 3 } } } };                                                           // PLUGG
+            case 10: return { { { { 0, 1.5 }, { 1.5, 1 }, { 2.5, 1.5 } }, { { 0, 0.75 }, { 0.75, 0.75 }, { 1.5, 2.5 } } },
+                              { { { 0.5, 1 }, { 1.5, 0.5 }, { 2, 2 } }, { { 0, 1 }, { 1, 0.5 }, { 1.5, 2.5 } } },
+                              { { { 0, 1 }, { 1, 3 } }, { { 0, 4 } } } };                                                                                     // EMO
             default: return { { { { 0, 1 }, { 1, 0.5 }, { 1.5, 0.5 }, { 2, 1.5 } }, { { 0, 0.5 }, { 0.5, 0.5 }, { 1, 1 }, { 2, 0.5 }, { 2.5, 0.5 }, { 3, 1 } },
                                 { { 0.5, 0.5 }, { 1, 0.5 }, { 1.5, 1 }, { 2.5, 0.5 }, { 3, 1 } }, { { 0, 0.75 }, { 0.75, 0.75 }, { 1.5, 0.5 }, { 2, 2 } } },
                               { { { 0, 2 }, { 2.5, 0.5 }, { 3, 1 } }, { { 0, 1.5 }, { 1.5, 0.5 }, { 2, 1.5 } }, { { 0, 1 }, { 1, 1 }, { 2, 1.5 } }, { { 0.5, 0.5 }, { 1, 2.5 } } },
@@ -486,14 +583,43 @@ struct Gen
         else if (d.size() > 2 && space > 0.35f && r.p (space * 0.5f)) d.pop_back();                                       // un respiro in piu'
         return d;
     }
+    // sincope: una nota che cadeva sul battito arriva un ottavo o un sedicesimo prima (e dura di piu'); entrata dopo l'uno
+    Cell syncCell (Cell c, Rng& r, float sync, float rest1) const
+    {
+        for (size_t k = 1; k < c.size(); ++k)
+        {
+            const double on = c[k].first;
+            if (std::abs (on - std::round (on)) > 1e-6 || c[k].second < 0.5 || ! r.p (sync)) continue;
+            const double nn = on - (r.p (0.6f) ? 0.5 : 0.25);
+            if (nn < c[k - 1].first + 0.25 - 1e-6) continue;
+            c[k - 1].second = juce::jmin (c[k - 1].second, nn - c[k - 1].first);
+            c[k].second += on - nn; c[k].first = nn;
+        }
+        if (c.size() > 2 && c[0].first < 1e-6 && r.p (rest1))
+        {   // si entra dopo l'uno
+            const double sh = r.p (0.5f) ? 0.5 : 0.25;
+            if (c[0].second > sh + 0.2) { c[0].first = sh; c[0].second -= sh; } else c.erase (c.begin());
+        }
+        return c;
+    }
     void lead()
     {
         const int style = S.pattern;
+        LeadFeel F = lf;
+        switch (style)
+        {
+            case 6: F.leap = juce::jmax (F.leap, 0.45f); F.sync *= 0.5f; F.rep = 0.1f; break;
+            case 7: F.rep = juce::jmax (F.rep, 0.6f); F.sync = juce::jmax (F.sync, 0.5f); break;
+            case 8: F.leap = 0.7f; F.tension = juce::jmax (F.tension, 0.6f); F.sync = juce::jmax (F.sync, 0.6f); F.rest1 = juce::jmax (F.rest1, 0.5f); break;
+            case 9: F.rep = juce::jmax (F.rep, 0.45f); F.leap = juce::jmax (F.leap, 0.45f); break;
+            case 10: F.leap = juce::jmax (F.leap, 0.55f); F.tension = juce::jmax (F.tension, 0.4f); break;
+            default: break;
+        }
         const int lp = juce::jlimit (0, kFrets - 5, S.pos + mk.reg);
         // estensione cantabile: poco piu' di un'ottava attorno alla corda di Sol nella posizione
-        const int centre = tun[3] + lp + (style == 2 ? 0 : 3);
+        const int centre = tun[3] + lp + (style == 2 ? 0 : style == 9 ? 5 : 3);
         const int lo = centre - 7, hi = centre + 9;
-        const bool pent = style == 1 || style == 4 || style == 2;
+        const bool pent = style == 1 || style == 4 || style == 2 || style == 7 || style == 9;
         auto poolFor = [&] (int slot, bool chordOnly)
         {
             std::vector<int> v; const auto& ch = P.chords[(size_t) slot];
@@ -512,10 +638,10 @@ struct Gen
 
         // 1. ritmo: motivo M, risposta R, chiusura E (scelti una volta), ripetuti secondo la forma
         Rng cr (S.seed * 3u + 17u); const auto CS = cellSet (style);
-        const Cell M = shape (pickCell (CS.M, cr), cr, false), R1 = shape (pickCell (CS.R, cr), cr, false), R2 = shape (pickCell (CS.R, cr), cr, false);
-        const Cell E1 = shape (pickCell (CS.E, cr), cr, true), E2 = shape (pickCell (CS.E, cr), cr, true);
-        const bool hyp = mk.repeat > 0.85f;
-        struct LN { double t, d; int m; bool strong; int bar, k; };
+        const Cell M = syncCell (shape (pickCell (CS.M, cr), cr, false), cr, F.sync, F.rest1 * 0.5f), R1 = syncCell (shape (pickCell (CS.R, cr), cr, false), cr, F.sync, F.rest1), R2 = syncCell (shape (pickCell (CS.R, cr), cr, false), cr, F.sync, F.rest1);
+        const Cell E1 = syncCell (shape (pickCell (CS.E, cr), cr, true), cr, F.sync * 0.5f, F.rest1 * 0.5f), E2 = syncCell (shape (pickCell (CS.E, cr), cr, true), cr, F.sync * 0.5f, 0.0f);
+        const bool hyp = mk.repeat > 0.85f || style == 7;
+        struct LN { double t, d; int m; bool strong; int bar, k; double tH = 0; };
         std::vector<LN> notes;
         std::vector<int> barStart;
         for (int b = 0; b < P.bars; ++b)
@@ -531,10 +657,20 @@ struct Gen
             {
                 const double on = cc[k].first;
                 const bool strong = std::abs (on - std::round (on)) < 1e-6 && ((int) std::round (on) % 2 == 0);
-                notes.push_back ({ b * 4.0 + on, cc[k].second, 0, strong, b, (int) k });
+                notes.push_back ({ b * 4.0 + on, cc[k].second, 0, strong, b, (int) k, b * 4.0 + on });
             }
         }
         if (notes.empty()) return;
+        // anticipo: la prima nota della battuta arriva prima della stanghetta, con la nota del nuovo accordo
+        { Rng pr (S.seed * 89u + 3u);
+          for (int b = 1; b < P.bars; ++b)
+          {
+              const int i0 = barStart[(size_t) b]; if (i0 >= (int) notes.size() || i0 == 0) continue;
+              auto& n = notes[(size_t) i0]; if (std::abs (n.t - b * 4.0) > 1e-6 || ! pr.p (F.push)) continue;
+              const double sh = pr.p (0.6f) ? 0.5 : 0.25;
+              if (notes[(size_t) i0 - 1].t > n.t - sh - 0.2) continue;
+              n.t -= sh; n.d += sh;
+          } }
         // 2. note d'arrivo: la prima di ogni battuta e' una nota dell'accordo che segue la curva della frase
         static const float C[4][4] = { { 0.45f, 0.65f, 0.8f, 0.3f }, { 0.75f, 0.6f, 0.5f, 0.25f }, { 0.35f, 0.5f, 0.7f, 0.55f }, { 0.5f, 0.55f, 0.5f, 0.45f } };
         auto curve = [&] (int b) { float v = C[juce::jlimit (0, 3, mk.contour)][role (b)]; if (lifted (b) && role (b) != 3) v += 0.15f * mk.lift; return juce::jlimit (0.05f, 1.0f, v); };
@@ -543,7 +679,7 @@ struct Gen
         for (int b = 0; b < P.bars; ++b)
         {
             const auto& first = notes[(size_t) barStart[(size_t) b]];
-            const int slot = slotAt (first.t + 1e-6); const auto ct = poolFor (slot, true);
+            const int slot = slotAt (first.tH + 1e-6); const auto ct = poolFor (slot, true);
             const int want = lo + juce::roundToInt (curve (b) * (float) (hi - lo));
             int best = nearestIn (ct, want);
             if (prevT >= 0)
@@ -563,15 +699,28 @@ struct Gen
             const bool isMotif = rl == 0 || rl == 2 || (hyp && rl == 1);
             const bool useShape = isMotif && ! motifShape.empty() && (b > 0);
             Rng nr (S.seed * 613u + (juce::uint32) b * 31u);
+            int forced = -1;
             for (int q = s0; q < s1; ++q)
             {
                 auto& n = notes[(size_t) q];
-                const int slot = slotAt (n.t + 1e-6); const auto pool = poolFor (slot, false), ct = poolFor (slot, true);
+                const int slot = slotAt (n.tH + 1e-6); const auto pool = poolFor (slot, false), ct = poolFor (slot, true);
+                // tensione ammessa: una nota della scala che non sta a un semitono sopra una nota dell'accordo (niente nona bemolle)
+                auto tensionOk = [&] (int mm) { for (int t : P.chords[(size_t) slot].tones) if (((mm - t) % 12 + 12) % 12 == 1) return false; return true; };
                 if (pool.empty()) { n.m = prev; continue; }
                 int m;
                 const bool last = q == s1 - 1;
                 const bool cadence = rl == 3 && last;
-                if (q == s0 && ! cadence) m = target[(size_t) b];
+                if (forced >= 0 && q == s0 + 1 && ! cadence) { m = forced; forced = -1; }
+                else if (q == s0 && ! cadence)
+                {
+                    m = target[(size_t) b];
+                    // appoggiatura: si arriva un grado sopra la nota dell'accordo e si scende sulla nota dopo
+                    if (b > 0 && s1 - s0 >= 2 && nr.p (F.tension * 0.4f))
+                    {
+                        const int ai = idxIn (pool, m) + 1;
+                        if (ai < (int) pool.size()) { const int a = pool[(size_t) ai]; bool isCt = false; for (int x : ct) isCt |= x == a; if (! isCt && a - m <= 2 && tensionOk (a)) { forced = m; m = a; } }
+                    }
+                }
                 else if (cadence)
                 {   // chiusura: prima frase "domanda" (quinta o terza), alla fine "risposta" (fondamentale)
                     const bool answer = b == P.bars - 1 || (b % 8) == 7 || P.bars <= 4;
@@ -595,14 +744,19 @@ struct Gen
                     const int remaining = s1 - q;   // note che mancano (questa compresa) prima della battuta dopo
                     const int ci = idxIn (pool, prev), ti = idxIn (pool, nextT); const int d = ti - ci;
                     int stp;
-                    if (std::abs (d) > remaining + 1) stp = (d > 0 ? 1 : -1) * juce::jmin (3, (std::abs (d) + remaining) / (remaining + 1));
+                    if (remaining >= 2 && nr.p (F.leap * 0.5f))
+                    {   // salto: una terza o una quarta (di solito verso la nota d'arrivo, a volte via e poi si torna)
+                        stp = (d >= 0 ? 1 : -1) * (2 + nr.i (2)); if (nr.p (0.3f)) stp = -stp;
+                    }
+                    else if (nr.p (F.rep * 0.35f)) stp = 0;   // nota ribattuta (ritmo sulla stessa altezza)
+                    else if (std::abs (d) > remaining + 1) stp = (d > 0 ? 1 : -1) * juce::jmin (3, (std::abs (d) + remaining) / (remaining + 1));
                     else if (std::abs (d) <= 1 && remaining >= 2) stp = nr.p (0.8f) ? (nr.p (0.5f) ? 1 : -1) : 0;   // nota di volta
                     else stp = d > 0 ? 1 : d < 0 ? -1 : 0;
-                    if (stp == 0 && nr.p (0.75f)) stp = ci + 1 < (int) pool.size() && (ci == 0 || nr.p (0.5f)) ? 1 : -1;
+                    if (stp == 0 && ! nr.p (F.rep) && nr.p (0.75f)) stp = ci + 1 < (int) pool.size() && (ci == 0 || nr.p (0.5f)) ? 1 : -1;
                     m = pool[(size_t) juce::jlimit (0, (int) pool.size() - 1, ci + stp)];
                 }
                 // tempo forte e nota lunga: nota dell'accordo (la piu' vicina)
-                if (! cadence && q != s0 && n.strong && n.d >= 1.0 && ! ct.empty()) { bool isCt = false; for (int x : ct) isCt |= x == m; if (! isCt) m = nearestIn (ct, m); }
+                if (! cadence && q != s0 && n.strong && n.d >= 1.0 && ! ct.empty() && ! (nr.p (F.tension * 0.6f) && tensionOk (m))) { bool isCt = false; for (int x : ct) isCt |= x == m; if (! isCt) m = nearestIn (ct, m); }
                 // niente tritono e niente salti oltre la sesta
                 if (q > 0 && ! cadence)
                 {
@@ -612,7 +766,7 @@ struct Gen
                 }
                 else if (q > 0 && cadence && std::abs (m - prev) > 9) { const int o = m > prev ? m - 12 : m + 12; if (o >= lo - 2 && o <= hi + 2) m = o; }
                 // al massimo due note uguali di fila (fuori dal motivo ripetuto): la terza si muove di un grado
-                if (! cadence && q >= 2 && m == prev && notes[(size_t) q - 2].m == prev && ! (useShape && ! hyp)) m = pool[(size_t) juce::jlimit (0, (int) pool.size() - 1, idxIn (pool, m) + (m > centre ? -1 : 1))];
+                if (! cadence && q >= 2 && m == prev && notes[(size_t) q - 2].m == prev && ! (useShape && ! hyp) && ! (F.rep > 0.4f && nr.p (F.rep))) m = pool[(size_t) juce::jlimit (0, (int) pool.size() - 1, idxIn (pool, m) + (m > centre ? -1 : 1))];
                 if (b == 0 && q > s0) motifShape.push_back (idxIn (pool, m) - idxIn (pool, prev));
                 n.m = m; prev = m;
             }
@@ -622,6 +776,19 @@ struct Gen
         {
             const double nt = k + 1 < notes.size() ? notes[k + 1].t : P.len();
             if (nt - (notes[k].t + notes[k].d) < 0.26) notes[k].d = nt - notes[k].t;
+        }
+        // ogni frase di 4 battute respira: se le sincopi e gli anticipi hanno chiuso tutte le pause, la nota lunga piu' tarda si accorcia
+        for (int ph = 0; ph * 16 < (int) P.len(); ++ph)
+        {
+            bool br = false; int pick = -1;
+            for (size_t k = 0; k < notes.size(); ++k)
+            {
+                if (notes[k].t < ph * 16 || notes[k].t >= ph * 16 + 16) continue;
+                const double nt = k + 1 < notes.size() ? notes[k + 1].t : P.len();
+                if (nt - (notes[k].t + notes[k].d) >= 0.5 || notes[k].d >= 2.0) br = true;
+                if (notes[k].d >= 1.0 || pick < 0 || notes[k].d > notes[(size_t) pick].d) pick = (int) k;
+            }
+            if (! br && pick >= 0 && notes[(size_t) pick].d > 0.75) notes[(size_t) pick].d -= 0.55;
         }
         // corde e tasti: la mano resta nel box e si sposta poco
         double hand = lp + 1.5; int lastS = -1;
@@ -643,7 +810,7 @@ struct Gen
         for (size_t k = 0; k < notes.size(); ++k)
         {
             auto n = notes[k]; auto ps = pos[k]; if (ps.s < 0) continue;
-            const int slot = slotAt (n.t + 1e-6); ++grpN;
+            const int slot = slotAt (n.tH + 1e-6); ++grpN;
             const double t = juce::jmax (0.0, n.t + hum()); const double nextT = k + 1 < notes.size() ? notes[k + 1].t : P.len();
             double len = juce::jmin (n.d, nextT - n.t) - 0.02;
             float v = (n.strong ? 0.74f : 0.62f) + 0.12f * S.dyn * (n.strong ? 1.0f : -0.5f) + hv();
@@ -888,7 +1055,10 @@ inline Part generate (const Settings& S)
     Gen G (S, P);
     G.slotLen = juce::jmin (P.len(), S.perBar >= 2 ? 2.0 : S.perBar == 0 ? 8.0 : 4.0); G.nSlots = juce::jmax (1, (int) std::round (P.len() / G.slotLen));
     G.inScale = scaleSet (S.key, S.scale); G.penta = pentaSet (S.key, S.scale);
+    G.lf = leadFeel (S.genre); G.setBounds (S.slotOff);
     std::vector<int> prog = S.prog; if (prog.empty()) prog = progressions (S.genre).front();
+    // accordo di ogni slot: quello del giro, o quello cambiato a mano nel piano roll per quello slot soltanto
+    auto codeAt = [&] (int i) { const auto it = S.slotOv.find (i); return it != S.slotOv.end() ? it->second : prog[(size_t) (i % (int) prog.size())]; };
     juce::Random vr ((juce::int64) S.seed * 31 + 7);
     const auto tun = tuning (S.tuning);
     // colore dal mood quando COLORE e' AUTO
@@ -899,11 +1069,11 @@ inline Part generate (const Settings& S)
     const bool useTop = S.mode != LEAD && S.vstyle != V_POWER;
     for (int i = 0; i < G.nSlots; ++i)
     {
-        int code = prog[(size_t) (i % (int) prog.size())];
+        int code = codeAt (i);
         // interscambio automatico (solo se alzato): il V maggiore in minore, il iv minore in maggiore
-        if (codeDeg (code) < 10 && S.borrow > 0.001f && canBorrow (S.scale, codeDeg (code)))
+        if (codeDeg (code) < 10 && S.borrow > 0.001f && canBorrow (S.scale, codeDeg (code)) && S.slotOv.find (i) == S.slotOv.end())
         {
-            const int nxt = codeDeg (prog[(size_t) ((i + 1) % (int) prog.size())]) % 10;
+            const int nxt = codeDeg (codeAt ((i + 1) % G.nSlots)) % 10;
             const float pr = S.borrow * (nxt == 0 ? 0.9f : 0.45f);
             if (G.mr.p (pr)) code += 10;
         }
@@ -929,7 +1099,7 @@ inline Part generate (const Settings& S)
             topPrev = top;
         }
         Voicing v; bool reused = false;
-        if (i > 0 && prog[(size_t) (i % (int) prog.size())] == prog[(size_t) ((i - 1) % (int) prog.size())] && ! c.borrowed && ! P.chords.back().borrowed) { v = P.voic.back(); reused = true; }   // stesso accordo: stessa forma
+        if (i > 0 && codeAt (i) == codeAt (i - 1) && ! c.borrowed && ! P.chords.back().borrowed) { v = P.voic.back(); reused = true; }   // stesso accordo: stessa forma
         // arpeggio e ritmica: lo stesso accordo torna sempre con la stessa forma, cosi' il pattern resta riconoscibile giro dopo giro
         if (! reused && (S.mode == ARPEGGIO || S.mode == RITMICA))
             for (size_t j = 0; j < P.chords.size(); ++j) if (P.chords[j].name == c.name && P.chords[j].borrowed == c.borrowed) { v = P.voic[j]; reused = true; break; }
@@ -938,7 +1108,7 @@ inline Part generate (const Settings& S)
         if (v.score < -1e8) v = findVoicing (c, tun, V_JAZZ, S.pos, pv, vr);
         if (v.score < -1e8) { Chord t = c; t.tones.resize (3); v = findVoicing (t, tun, V_OPEN, S.pos, pv, vr); }
         if (v.score < -1e8) v = findVoicing (c, tun, V_POWER, S.pos, pv, vr);
-        P.chords.push_back (c); P.voic.push_back (v); P.chordAt.push_back (i * G.slotLen);
+        P.chords.push_back (c); P.voic.push_back (v); P.chordAt.push_back (G.slotStart (i));
         // note ammesse: la scala; sopra un accordo preso in prestito entrano le sue note e si tolgono quelle che ci stridono contro
         auto a = G.inScale;
         if (c.borrowed)
@@ -967,18 +1137,19 @@ inline Part generateComposition (const Settings& S)
         const double slotLen = juce::jmin ((double) out.len(), S.perBar >= 2 ? 2.0 : S.perBar == 0 ? 8.0 : 4.0);
         const int n = juce::jmax (1, (int) std::round (out.len() / slotLen));
         std::vector<int> prog = S.prog; if (prog.empty()) prog = progressions (S.genre).front();
+        auto codeAt = [&] (int i) { const auto it = S.slotOv.find (i); return it != S.slotOv.end() ? it->second : prog[(size_t) (i % (int) prog.size())]; };
         Rng br (S.seed * 97u + 5u); std::vector<int> res;
         for (int i = 0; i < n; ++i)
         {
-            int code = prog[(size_t) (i % (int) prog.size())];
-            if (codeDeg (code) < 10 && S.borrow > 0.001f && canBorrow (S.scale, codeDeg (code)))
+            int code = codeAt (i);
+            if (codeDeg (code) < 10 && S.borrow > 0.001f && canBorrow (S.scale, codeDeg (code)) && S.slotOv.find (i) == S.slotOv.end())
             {
-                const int nxt = codeDeg (prog[(size_t) ((i + 1) % (int) prog.size())]) % 10;
+                const int nxt = codeDeg (codeAt ((i + 1) % n)) % 10;
                 if (br.p (S.borrow * (nxt == 0 ? 0.9f : 0.45f))) code += 10;
             }
             res.push_back (code);
         }
-        H.prog = res; H.borrow = 0.0f;
+        H.prog = res; H.borrow = 0.0f; H.slotOv.clear();
     }
     if (hasB)
     {
@@ -1104,6 +1275,7 @@ inline Part generateAny (const Settings& S, bool feel = true)
     {
         Settings S2 = S; S2.half = false; S2.bars = juce::jmax (1, S.bars / 2); S2.bpm = S.bpm * 0.5;
         S2.perBar = S.perBar == 1 ? 2 : S.perBar == 0 ? 1 : 2;
+        for (auto& kv : S2.slotOff) kv.second /= 2;   // a meta' tempo un sedicesimo vale il doppio
         Part P = generateAny (S2, false);
         if (P.error.isEmpty()) { stretchPart (P, 2.0, S.bars); if (feel) humanFeel (P, S.genre, S.human, S.bpm, S.seed); }
         return P;

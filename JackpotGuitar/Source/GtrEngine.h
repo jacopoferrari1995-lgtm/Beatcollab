@@ -13,6 +13,7 @@
 #include <cmath>
 #include <algorithm>
 #include <functional>
+#include <map>
 
 namespace gtr
 {
@@ -71,11 +72,13 @@ inline Chord borrowedChord (int key, int scale, int deg, int color)
 
 // progressioni per genere (gradi 0..6). Sono giri tipici, tutti diatonici; il prestito si aggiunge a parte
 enum Genre { TRAP, DRILL, EMO, RNB, POP, REGGAETON, AFRO, BOOMBAP, LOFI, ROCK, FUNK, FOLK, LATIN,
-             HOUSE, NEOSOUL, PLUGG, AMAPIANO, PHONK, GARAGE, GOSPEL, CINEMA, kGenres };
+             HOUSE, NEOSOUL, PLUGG, AMAPIANO, PHONK, GARAGE, GOSPEL, CINEMA,
+             HYPERPOP, SHOEGAZE, MIDWEST, RAGE, SPERIMENTALE, kGenres };
 inline const char* genreName (int g)
 {
     static const char* n[kGenres] = { "TRAP", "DRILL", "EMO RAP", "R&B", "POP", "REGGAETON", "AFRO", "BOOM BAP", "LO-FI", "ROCK", "FUNK", "FOLK", "LATIN",
-                                      "HOUSE", "NEO SOUL", "PLUGG", "AMAPIANO", "PHONK", "UK GARAGE", "GOSPEL", "CINEMATICO" };
+                                      "HOUSE", "NEO SOUL", "PLUGG", "AMAPIANO", "PHONK", "UK GARAGE", "GOSPEL", "CINEMATICO",
+                                      "HYPERPOP", "SHOEGAZE", "MIDWEST EMO", "RAGE", "SPERIMENTALE" };
     return n[juce::jlimit (0, kGenres - 1, g)];
 }
 // I giri di ogni genere sono in gradi della scala scelta (0 = I/i ... 6 = VII). Pensati per il modo tipico del genere
@@ -104,16 +107,58 @@ inline const std::vector<std::vector<int>>& progressions (int g)
         /* PHONK */     { { 0, 0, 5, 4 }, { 0, 1, 0, 6 }, { 0, 5, 4, 0 }, { 0, 3, 0, 4 }, { 0, 6, 5, 4 } },
         /* UK GARAGE */ { { 5, 3, 1, 4 }, { 0, 3, 6, 2 }, { 1, 4, 2, 5 }, { 0, 5, 3, 4 } },
         /* GOSPEL */    { { 3, 4, 2, 5 }, { 0, 3, 0, 4 }, { 1, 4, 0, 5 }, { 3, 2, 1, 0 }, { 0, 5, 1, 4 }, { 5, 1, 4, 0 } },
-        /* CINEMA */    { { 0, 5, 2, 6 }, { 0, 5, 3, 4 }, { 5, 6, 0, 0 }, { 0, 2, 6, 3 }, { 0, 4, 5, 2 } } };
+        /* CINEMA */    { { 0, 5, 2, 6 }, { 0, 5, 3, 4 }, { 5, 6, 0, 0 }, { 0, 2, 6, 3 }, { 0, 4, 5, 2 } },
+        /* HYPERPOP */  { { 0, 4, 5, 3 }, { 5, 3, 0, 4 }, { 3, 4, 5, 5 }, { 0, 5, 3, 4 }, { 3, 0, 4, 5 } },
+        /* SHOEGAZE */  { { 0, 3 }, { 0, 2, 3, 0 }, { 5, 3, 0, 0 }, { 0, 0, 3, 3 }, { 3, 5, 0, 4 } },
+        /* MIDWEST */   { { 3, 4, 2, 5 }, { 0, 3, 1, 4 }, { 3, 2, 5, 1 }, { 0, 2, 3, 4 }, { 5, 3, 1, 4 } },
+        /* RAGE */      { { 0, 0, 5, 4 }, { 0, 5, 6, 0 }, { 0, 5 }, { 0, 6, 5, 6 }, { 0, 3, 0, 5 } },
+        /* SPERIM. */   { { 0, 1, 0, 1 }, { 0, 6, 1, 5 }, { 2, 6, 3, 0 }, { 0, 4, 1, 5 }, { 5, 1, 6, 2 }, { 0, 2, 0, 5 } } };
     return P[juce::jlimit (0, kGenres - 1, g)];
 }
 // colore tipico del genere (0 triadi, 1 settime, 2 none, 3 sus/add9)
-inline int genreColor (int g) { static const int c[kGenres] = { 0, 0, 3, 2, 3, 0, 1, 1, 2, 0, 1, 0, 0, 1, 2, 1, 2, 0, 2, 1, 3 }; return c[juce::jlimit (0, kGenres - 1, g)]; }
+inline int genreColor (int g) { static const int c[kGenres] = { 0, 0, 3, 2, 3, 0, 1, 1, 2, 0, 1, 0, 0, 1, 2, 1, 2, 0, 2, 1, 3, 3, 3, 2, 0, 2 }; return c[juce::jlimit (0, kGenres - 1, g)]; }
 // generi con il groove "dietro il battito" (le note in levare arrivano un filo dopo) o "davanti" (spingono)
 inline int genreFeel (int g)
 {
     switch (g) { case RNB: case NEOSOUL: case LOFI: case BOOMBAP: case GOSPEL: case AFRO: case AMAPIANO: case PLUGG: return 1;
-                 case ROCK: case FUNK: case HOUSE: case GARAGE: case DRILL: return -1; default: return 0; }
+                 case ROCK: case FUNK: case HOUSE: case GARAGE: case DRILL: case HYPERPOP: case RAGE: return -1;
+                 case SHOEGAZE: case SPERIMENTALE: return 1; default: return 0; }
+}
+
+// come respira la melodia nel genere: sincopi, anticipi sulla battuta, entrata dopo l'uno, note di tensione sui tempi forti,
+// salti (terze, quarte, quinte invece di soli gradi), note ribattute. Il pop resta cantabile, r&b e neo soul sincopano e usano le tensioni,
+// trap e phonk ribattono, emo e cinematico saltano.
+struct LeadFeel { float sync, push, rest1, tension, leap, rep; };
+inline LeadFeel leadFeel (int g)
+{
+    static const LeadFeel F[kGenres] = {
+        { 0.35f, 0.30f, 0.30f, 0.25f, 0.30f, 0.45f },   // TRAP
+        { 0.40f, 0.35f, 0.35f, 0.30f, 0.35f, 0.35f },   // DRILL
+        { 0.25f, 0.25f, 0.20f, 0.35f, 0.45f, 0.20f },   // EMO
+        { 0.50f, 0.40f, 0.35f, 0.50f, 0.30f, 0.15f },   // R&B
+        { 0.20f, 0.20f, 0.15f, 0.20f, 0.25f, 0.20f },   // POP
+        { 0.45f, 0.35f, 0.30f, 0.25f, 0.30f, 0.35f },   // REGGAETON
+        { 0.55f, 0.40f, 0.40f, 0.30f, 0.30f, 0.30f },   // AFRO
+        { 0.40f, 0.30f, 0.35f, 0.40f, 0.30f, 0.25f },   // BOOM BAP
+        { 0.35f, 0.30f, 0.30f, 0.55f, 0.35f, 0.15f },   // LO-FI
+        { 0.20f, 0.25f, 0.10f, 0.15f, 0.30f, 0.30f },   // ROCK
+        { 0.60f, 0.40f, 0.40f, 0.30f, 0.30f, 0.40f },   // FUNK
+        { 0.10f, 0.10f, 0.10f, 0.20f, 0.25f, 0.15f },   // FOLK
+        { 0.50f, 0.35f, 0.25f, 0.30f, 0.30f, 0.30f },   // LATIN
+        { 0.45f, 0.40f, 0.30f, 0.35f, 0.30f, 0.40f },   // HOUSE
+        { 0.55f, 0.40f, 0.40f, 0.60f, 0.35f, 0.10f },   // NEO SOUL
+        { 0.30f, 0.25f, 0.25f, 0.40f, 0.45f, 0.40f },   // PLUGG
+        { 0.50f, 0.40f, 0.40f, 0.40f, 0.30f, 0.35f },   // AMAPIANO
+        { 0.35f, 0.30f, 0.30f, 0.30f, 0.35f, 0.45f },   // PHONK
+        { 0.55f, 0.45f, 0.40f, 0.40f, 0.30f, 0.30f },   // UK GARAGE
+        { 0.30f, 0.30f, 0.20f, 0.55f, 0.35f, 0.10f },   // GOSPEL
+        { 0.10f, 0.15f, 0.20f, 0.45f, 0.45f, 0.10f },   // CINEMATICO
+        { 0.40f, 0.35f, 0.20f, 0.30f, 0.55f, 0.40f },   // HYPERPOP
+        { 0.15f, 0.20f, 0.30f, 0.55f, 0.35f, 0.20f },   // SHOEGAZE
+        { 0.45f, 0.30f, 0.30f, 0.50f, 0.50f, 0.15f },   // MIDWEST EMO
+        { 0.35f, 0.30f, 0.25f, 0.20f, 0.40f, 0.55f },   // RAGE
+        { 0.60f, 0.40f, 0.50f, 0.60f, 0.60f, 0.30f } }; // SPERIMENTALE
+    return F[juce::jlimit (0, kGenres - 1, g)];
 }
 
 // ------------------------------------------------------------------------------------------------ mood
@@ -121,7 +166,8 @@ inline int genreFeel (int g)
 enum Mood { M_AUTO, MALINCONICO, APERTO, IPNOTICO, SOGNANTE, TESO, CALDO, ENERGICO, NOTTURNO, EPICO, kMoods };
 inline const char* moodName (int m) { static const char* n[kMoods] = { "AUTO", "MALINCONICO", "APERTO", "IPNOTICO", "SOGNANTE", "TESO", "CALDO", "ENERGICO", "NOTTURNO", "EPICO" }; return n[juce::jlimit (0, kMoods - 1, m)]; }
 inline int moodOfGenre (int g) { static const int m[kGenres] = { MALINCONICO, TESO, MALINCONICO, CALDO, APERTO, CALDO, APERTO, CALDO, SOGNANTE, ENERGICO, ENERGICO, APERTO, CALDO,
-                                                                    IPNOTICO, CALDO, SOGNANTE, IPNOTICO, TESO, ENERGICO, CALDO, MALINCONICO }; return m[juce::jlimit (0, kGenres - 1, g)]; }
+                                                                    IPNOTICO, CALDO, SOGNANTE, IPNOTICO, TESO, ENERGICO, CALDO, MALINCONICO,
+                                                                    ENERGICO, SOGNANTE, APERTO, TESO, NOTTURNO }; return m[juce::jlimit (0, kGenres - 1, g)]; }
 struct MoodK
 {
     float dens = 0, space = 0, ring = 0;  // si sommano alle manopole
@@ -351,16 +397,45 @@ struct Settings
     float vary = 0.45f;                  // VARIAZIONE: quanto cambia ogni battuta rispetto alla prima della frase
     int octave = 0;                      // OTTAVA: tutta la parte su o giu'
     bool half = false;                   // HALF TIME: tutto suona a meta' tempo (le figure durano il doppio), gli accordi cambiano come prima
+    std::map<int, int> slotOv;           // accordi cambiati nel piano roll: solo quello slot (il giro sopra resta il riferimento)
+    std::map<int, int> slotOff;          // accordi spostati nel piano roll: sedicesimi prima (-) o dopo (+)
 };
 // nomi dei pattern di ogni modo
 inline const juce::StringArray& patternNames (int mode)
 {
     static const juce::StringArray P[kModes] = {
-        { "TENUTI", "COLPI 1 E 3", "STAB R&B", "NEO SOUL", "ROLL LENTO", "SPINTE", "PIZZICATI" },
+        { "TENUTI", "COLPI 1 E 3", "STAB R&B", "NEO SOUL", "ROLL LENTO", "SPINTE", "PIZZICATI", "SPINTA TRAP", "SWELL", "GLITCH", "POLIRITMO 3/16", "CAMPANE ALTE" },
         { "POP 8", "BALLATA", "REGGAE", "REGGAETON", "FUNK 16", "PALM MUTE", "AFRO", "6/8", "FOLK", "TRAP STRUM", "R&B 16" },
         { "SALITA", "TRAP TRISTE", "TRAVIS", "PIMA", "6/8 EMO", "TERZINE DRILL", "R&B ROLL", "HIGHLIFE", "CLASSICO", "CASCATA", "PEDALE", "DIADI" },
-        { "MELODIA", "TRAP SCURO", "DRILL", "R&B RUN", "BLUES", "LATIN" },
+        { "MELODIA", "TRAP SCURO", "DRILL", "R&B RUN", "BLUES", "LATIN", "SPAZIO", "RIFF", "SPERIMENTALE", "PLUGG", "EMO" },
         { "-" } };
     return P[juce::jlimit (0, kModes - 1, mode)];
+}
+// BASE in composizione: la scelta del parametro (0 spento, poi gli accordi storici, le ritmiche, gli accordi nuovi in fondo
+// cosi' le sessioni salvate restano uguali) <-> codice (0.. accordi, 100+ ritmica)
+constexpr int kAccOld = 7;
+inline int lyBaseCode (int choice)
+{
+    const int na = patternNames (ACCORDI).size(), nr = patternNames (RITMICA).size();
+    if (choice <= 0) return -1;
+    if (choice <= kAccOld) return choice - 1;
+    if (choice <= kAccOld + nr) return 100 + (choice - 1 - kAccOld);
+    return juce::jlimit (0, na - 1, kAccOld + (choice - 1 - kAccOld - nr));
+}
+inline int lyBaseChoice (int code)
+{
+    const int nr = patternNames (RITMICA).size();
+    if (code < 0) return 0;
+    if (code >= 100) return 1 + kAccOld + (code - 100);
+    if (code < kAccOld) return 1 + code;
+    return 1 + kAccOld + nr + (code - kAccOld);
+}
+inline juce::StringArray lyBaseNames()
+{
+    juce::StringArray b { "OFF" }; const auto& A = patternNames (ACCORDI); const auto& R = patternNames (RITMICA);
+    for (int i = 0; i < kAccOld; ++i) b.add ("ACCORDI " + A[i]);
+    for (auto& n : R) b.add ("RITMICA " + n);
+    for (int i = kAccOld; i < A.size(); ++i) b.add ("ACCORDI " + A[i]);
+    return b;
 }
 }

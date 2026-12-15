@@ -319,7 +319,32 @@ inline const std::vector<DStyle>& dstyles()
         { "Cyber Glitch", "Macchina che si inceppa: raffiche di colpi, stacchi improvvisi, rullante che si spezza", "Trap",
           { "X.X.......X..X..", "XX......X..X....", "X...X.X.......X." }, { "....X.......X...", "....X..X.X..X..." },
           { "xxxx....x.x.xxxx", "x.x.xxxx....x.x.", "xx..xx..xx..x.x." }, { "" }, { "....xx......x.x.", "x.......xxx....." },
-          1, 0.4f, 0.2f, 1, {}, 0, 0.6f, -1, 4, 0.15f, false, 0, 0.0f, 0.15f, 0.7f } };
+          1, 0.4f, 0.2f, 1, {}, 0, 0.6f, -1, 4, 0.15f, false, 0, 0.0f, 0.15f, 0.7f },
+        // ---- sperimentali e strani
+        { "Poliritmo 3 su 4", "Cassa e perc ogni tre sedicesimi sopra un rullante dritto: il giro si sposta da solo", "Lo-fi",
+          { "X..X..X..X..X...", "X..X..X..X....X.", "X..X..X...X..X.." }, { "....X.......X..." }, { "x.x.x.x.x.x.x.x.", "x...x...x...x..." }, { "" }, { "..x..x..x..x..x.", ".x..x..x..x..x.." },
+          2, 0.0f, 0.2f, 2, { "X..X..X..X..X...", "X.....X..X......" }, 0, 0.0f, -1, 4, 0.2f, false, 0, 0.0f, 0.0f, 0.1f },
+        { "IDM Inceppato", "Rulli di hat che si accartocciano, colpi spostati, pezzi che saltano", "Trap",
+          { "X.....X...X.....", "X..X......X..X..", "X.......X.X....X" }, { "....X.......X...", "....X..x...X...." }, {}, { "" }, { "..x.....x..x....", "" },
+          1, 0.2f, 0.25f, 1, {}, 1, 0.85f, -1, 4, 0.1f, false, 0, 6.0f, 0.15f, 0.6f },
+        { "Industriale", "Cassa che martella, clap doppio e metallo in sedicesimi: freddo e duro", "Old School",
+          { "X...X...X...X...", "X...X..XX...X...", "X.X.X...X...X.X." }, { "....X.......X...", "....X..X....X..X" }, { "x.x.x.x.x.x.x.x.", "xxxxxxxxxxxxxxxx" }, { "" }, { "x.xxx.xxx.xxx.xx", "..x...x...x...x." },
+          1, 0.8f, 0.0f, 0, {}, 0, 0.0f, -1, 4, 0.0f, false, 0, 0.0f, 0.05f, 0.2f },
+        { "Wonky", "Tutto un po' storto: swing altissimo, rullante tardi, cassa che inciampa", "Lo-fi",
+          { "X.....x..x..x...", "X..x....x..x....", "X......x...x.x.." }, { "....X.......X...", "....X....o..X..." }, { "x.x.x.x.x.x.x.x.", "x..xx..xx..xx..x" }, { "" }, { "......o.....o...", "" },
+          0, 0.0f, 0.5f, 2, { "X.....x..x..x...", "X..x....x......." }, 0, 0.0f, 66, 4, 0.3f, true, 10, 12.0f, 0.05f, 0.1f },
+        { "Senza Cassa", "Ambient: niente cassa, solo rim, shaker e respiri. La voce sta sopra a un tappeto", "Lo-fi",
+          { "" }, { "........X.......", "......X.....X..." }, { "x...x...x...x...", "..x...x...x...x." }, { "" }, { "xoxoxoxoxoxoxoxo", "..o...o...o...o." },
+          2, 0.0f, 0.2f, 0, {}, 0, 0.0f, 58, 4, 0.0f, true, 4, 4.0f, 0.1f, 0.0f },
+        { "Dembow Rotto", "Dembow che si spezza: buchi, colpi raddoppiati, ritorni a sorpresa", "Trap",
+          { "X...X...X...X...", "X...X......X.X.." }, { "...X..X....X..X.", "...X..XX...X...." }, { "x.x.x.x.x.x.x.x." }, { "" }, { "..x...x...x...x." },
+          1, 0.2f, 0.0f, 1, {}, 0, 0.3f, -1, 4, 0.1f, false, 0, 3.0f, 0.15f, 0.45f },
+        { "Drill Spezzata", "Drill con stacchi improvvisi e raffiche sul rullante", "Drill",
+          { "X.........X.....", "X.......X.....X." }, { "........X.......", "........X..x...." }, {}, { "" }, { "" },
+          0, 0.2f, 0.3f, 2, { "X.........X.....", "X.......X.X....." }, 2, 0.6f, -1, 4, 0.1f, false, 0, 2.0f, 0.12f, 0.4f },
+        { "Footwork Glitch", "Chicago a 160: cassa a terzine e clap che si inceppano", "Old School",
+          { "X..X..X..X..X...", "X..X..X...X..X.." }, { "....X.......X...", "..X...X...X...X." }, { "x.x.x.x.x.x.x.x." }, { "" }, { "..x..x..x..x..x." },
+          1, 0.0f, 0.0f, 2, { "X..X..X..X..X..." }, 0, 0.3f, -1, 2, 0.1f, false, 0, 0.0f, 0.08f, 0.55f } };
     return S;
 }
 

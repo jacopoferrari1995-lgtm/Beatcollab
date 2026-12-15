@@ -84,7 +84,11 @@ const std::vector<MStyle>& mstyles()
         { "In ordine", "Il campione rimontato quasi com'era, con un chop scambiato per battuta", 0 },
         { "Cyber chop", "Chop corti e raffiche a trentaduesimi su batteria cyber soffusa", 8 },
         { "Mezzo tempo soul", "Un chop lungo per battuta e un richiamo prima della successiva, batteria a meta tempo", 9 },
-        { "Spezzato sperimentale", "Chop fuori griglia e silenzi: niente e' dove te lo aspetti", 10 } };
+        { "Spezzato sperimentale", "Chop fuori griglia e silenzi: niente e' dove te lo aspetti", 10 },
+        { "Poliritmo chop", "Un chop ogni tre sedicesimi sopra il 4/4: la frase gira e si sposta da sola", 11 },
+        { "Granulare", "Pezzetti cortissimi a raffica, densita' che sale e scende come una nuvola", 12 },
+        { "Gruppi dispari", "Chop in gruppi 3+3+3+3+2+2 e 5+5+6: il campione zoppica con stile", 13 },
+        { "Al contrario", "Una battuta il campione va avanti, quella dopo i chop tornano indietro", 14 } };
     return M;
 }
 struct PStyle { const char* name; const char* desc; };
@@ -432,8 +436,8 @@ juce::String mpc (Processor& P, const MStyle& S, juce::uint32 seed, int sel)
     for (auto& v : c.pads) v.erase (std::remove_if (v.begin(), v.end(), [&] (int p) { return std::find (chops.begin(), chops.end(), p) != chops.end(); }), v.end());
     c.bars = 4;
     static const char* drumStyle[] = { "Boom Bap", "Jazz Hop", "Boom Bap Dusty", "Lo-fi", "Trap", "Trap Half Time", "Golden Era", "Boom Bap Premier",
-                                       "Cyberpunk Soffuso", "Half Time Boom Bap", "Sperimentale Estremo" };
-    int dsx = 0; for (int i = 0; i < (int) dstyles().size(); ++i) if (juce::String (dstyles()[(size_t) i].name) == drumStyle[juce::jlimit (0, 10, S.drum)]) dsx = i;
+                                       "Cyberpunk Soffuso", "Half Time Boom Bap", "Sperimentale Estremo", "Poliritmo 3 su 4", "IDM Inceppato", "Wonky", "Senza Cassa" };
+    int dsx = 0; for (int i = 0; i < (int) dstyles().size(); ++i) if (juce::String (dstyles()[(size_t) i].name) == drumStyle[juce::jlimit (0, 14, S.drum)]) dsx = i;
     const auto& ds = dstyles()[(size_t) dsx];
     drums (c, ds, false);
     auto& r = c.r; const int n = (int) chops.size();
@@ -522,6 +526,32 @@ juce::String mpc (Processor& P, const MStyle& S, juce::uint32 seed, int sel)
                 }
                 break;
             }
+            case 13:          // poliritmo: un chop ogni tre sedicesimi, la frase scorre sopra la battuta
+            {
+                const int startStep = (b * 16) % 3 == 0 ? 0 : 3 - (b * 16) % 3;
+                for (int s = startStep; s < 16; s += 3) c.hit (ch (order[(size_t) (((b * 16 + s) / 3) % n)]), b * kBar + s * 24.0, s == startStep ? 104 : 88);
+                break;
+            }
+            case 14:          // granulare: raffiche di pezzetti corti, densita' che sale e scende
+            {
+                for (int s = 0; s < 32; ++s)
+                {
+                    const float dens = 0.25f + 0.55f * (0.5f + 0.5f * std::sin ((float) (b * 32 + s) * 0.35f));
+                    if (s == 0 || r.nextFloat() < dens) c.hit (ch (order[(size_t) r.nextInt (n)]), b * kBar + s * 12.0 + r.nextInt ({ -3, 4 }), 54 + r.nextInt (40));
+                }
+                break;
+            }
+            case 15:          // gruppi dispari: 3+3+3+3+2+2 o 5+5+6 sedicesimi
+            {
+                static const int g1[] = { 0, 3, 6, 9, 12, 14 }, g2[] = { 0, 5, 10 };
+                const bool five = b % 2 == 1;
+                const int* g = five ? g2 : g1; const int ng = five ? 3 : 6;
+                for (int q = 0; q < ng; ++q) c.hit (ch (order[(size_t) ((b * 3 + q) % n)]), b * kBar + g[q] * 24.0, q == 0 ? 106 : 90);
+                break;
+            }
+            case 16:          // al contrario: avanti una battuta, indietro quella dopo
+                for (int q = 0; q < 8; ++q) { const int k = b % 2 == 0 ? q : 7 - q; c.hit (ch (k % n), b * kBar + q * 48.0, q % 2 ? 88 : 102); }
+                break;
             default:          // trap: un chop per battuta, lungo
                 c.hit (ch (order[(size_t) (b % n)]), b * kBar, 100); if (r.nextBool()) c.hit (ch (order[(size_t) ((b + 2) % n)]), b * kBar + 10 * 24.0, 88);
                 break;

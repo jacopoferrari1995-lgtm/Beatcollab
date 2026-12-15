@@ -89,6 +89,31 @@ const std::vector<GPreset>& presets()
           V { { "key", 7 }, { "scale", MAGGIORE }, { "genre", POP }, { "mode", RITMICA }, { "pat", 2 }, { "vstyle", V_TRIAD }, { "pos", 7 }, { "density", 0.45f }, { "body", PULITA }, { "space", 0.3f } }, { 0, 3, 4, 3 } },
         { "6/8 | Pennate in terzine", "Pennate in 12/8, acustica: ballate e trap lente.",
           V { { "key", 2 }, { "scale", MINORE }, { "genre", EMO }, { "mode", RITMICA }, { "pat", 7 }, { "vstyle", V_OPEN }, { "pos", 2 }, { "body", ACUSTICA }, { "space", 0.3f } }, { 0, 5, 2, 6 } },
+        // ---- nuovi: sincopi, spinte, sperimentali
+        { "TRAP | Spinta e riff ribattuto", "Accordi che arrivano un sedicesimo prima, arpeggio triste, lead a riff ribattuto. Composizione di 8 battute.",
+          V { { "key", 11 }, { "scale", MINORE }, { "genre", TRAP }, { "mood", MALINCONICO }, { "mode", COMPOSIZIONE }, { "lyBase", (float) lyBaseChoice (7) }, { "lyArp", 2 }, { "lyLead", 8 }, { "bars", 3 }, { "vstyle", V_OPEN }, { "pos", 3 }, { "body", NYLON }, { "space", 0.3f } }, { 0, 5, 2, 6 } },
+        { "R&B | Melodia sincopata", "Melodia che entra dopo l'uno, anticipa gli accordi e usa le none. Neo soul in Re# maggiore.",
+          V { { "key", 3 }, { "scale", MAGGIORE }, { "genre", NEOSOUL }, { "mode", LEAD }, { "pat", 0 }, { "bars", 3 }, { "pos", 5 }, { "tech", 0.5f }, { "swing", 0.2f }, { "body", PULITA }, { "space", 0.3f } }, { 1, 4, 0, 5 } },
+        { "PLUGG | Campanella alta", "Lead in alto, ottavi rimbalzanti e note ribattute, come una campanella.",
+          V { { "key", 0 }, { "scale", MAGGIORE }, { "genre", PLUGG }, { "mode", LEAD }, { "pat", 9 }, { "bars", 3 }, { "pos", 7 }, { "tech", 0.3f }, { "body", PULITA }, { "space", 0.4f } }, { 0, 5, 3, 4 } },
+        { "MIDWEST EMO | Campane e none", "Campane sulle corde alte, cascata in alto, lead emo che salta. Accordi di nona.",
+          V { { "key", 7 }, { "scale", MAGGIORE }, { "genre", MIDWEST }, { "mood", APERTO }, { "mode", COMPOSIZIONE }, { "lyBase", (float) lyBaseChoice (11) }, { "lyArp", 10 }, { "lyLead", 11 }, { "bars", 3 }, { "vstyle", V_TRIAD }, { "color", 3 }, { "pos", 4 }, { "body", PULITA } }, { 3, 4, 2, 5 } },
+        { "RAGE | Riff in faccia", "Riff corto che si ripete e martella, chitarra crunch.",
+          V { { "key", 1 }, { "scale", MINORE }, { "genre", RAGE }, { "mode", LEAD }, { "pat", 7 }, { "bars", 2 }, { "pos", 5 }, { "tech", 0.5f }, { "body", CRUNCH }, { "drive", 0.6f } }, { 0, 0, 5, 4 } },
+        { "HYPERPOP | Spinta distorta", "Power chord che spingono, distorte e in avanti.",
+          V { { "key", 1 }, { "scale", MAGGIORE }, { "genre", HYPERPOP }, { "mode", ACCORDI }, { "pat", 7 }, { "bars", 2 }, { "vstyle", V_POWER }, { "pos", 3 }, { "body", CRUNCH }, { "drive", 0.7f } }, { 0, 4, 5, 3 } },
+        { "SHOEGAZE | Muro che cresce", "Pennate che crescono come un volume che sale, accordi sospesi, tanto riverbero.",
+          V { { "key", 4 }, { "scale", MAGGIORE }, { "genre", SHOEGAZE }, { "mode", ACCORDI }, { "pat", 8 }, { "bars", 3 }, { "perBar", 2 }, { "vstyle", V_OPEN }, { "color", 4 }, { "body", CRUNCH }, { "drive", 0.5f }, { "space", 0.7f } }, { 0, 3 } },
+        { "CINEMATICO | Spazio", "Poche note lunghe che saltano di quinta e di sesta, tanto respiro.",
+          V { { "key", 2 }, { "scale", MINORE }, { "genre", CINEMA }, { "mode", LEAD }, { "pat", 6 }, { "bars", 3 }, { "pos", 5 }, { "tech", 0.4f }, { "body", PULITA }, { "space", 0.7f } }, { 0, 5, 2, 6 } },
+        { "AFRO | Poliritmo highlife", "Colpi ogni tre sedicesimi sopra il 4/4, triadi alte: il giro gira da solo.",
+          V { { "key", 7 }, { "scale", MAGGIORE }, { "genre", AFRO }, { "mode", ACCORDI }, { "pat", 10 }, { "bars", 2 }, { "vstyle", V_TRIAD }, { "pos", 7 }, { "body", PULITA } }, { 0, 3, 5, 4 } },
+        { "SPERIMENTALE | Glitch e silenzi", "L'accordo, poi raffiche a trentaduesimi e stacchi. Giro che oscilla di un semitono.",
+          V { { "key", 4 }, { "scale", FRIGIA }, { "genre", SPERIMENTALE }, { "mode", ACCORDI }, { "pat", 9 }, { "bars", 2 }, { "vstyle", V_TRIAD }, { "pos", 5 }, { "body", PULITA }, { "space", 0.5f } }, { 0, 1, 0, 1 } },
+        { "SPERIMENTALE | Poliritmo dorico", "Poliritmo 3/16 su un giro dorico, nylon: ipnotico e storto.",
+          V { { "key", 9 }, { "scale", DORICA }, { "genre", SPERIMENTALE }, { "mode", ACCORDI }, { "pat", 10 }, { "bars", 3 }, { "vstyle", V_OPEN }, { "pos", 3 }, { "body", NYLON } }, { 0, 4, 1, 5 } },
+        { "SPERIMENTALE | Lead a gruppi dispari", "Melodia a gruppi di 3 e di 5 sedicesimi, salti larghi e tensioni.",
+          V { { "key", 2 }, { "scale", FRIGIA }, { "genre", SPERIMENTALE }, { "mode", LEAD }, { "pat", 8 }, { "bars", 3 }, { "pos", 5 }, { "tech", 0.6f }, { "body", PULITA }, { "space", 0.4f } }, { 0, 1, 0, 6 } },
     };
     return P;
 }
@@ -109,7 +134,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
     StringArray bd; for (int i = 0; i < kBodies; ++i) bd.add (bodyName (i));
     ch ("key", "Tonalita'", keys, 9); ch ("scale", "Scala", sc, MINORE); ch ("genre", "Genere", gn, TRAP); ch ("mode", "Modo", md, ARPEGGIO);
     ch ("pat", "Pattern", { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12" }, 1);
-    { StringArray b { "OFF" }; for (auto& n : patternNames (ACCORDI)) b.add ("ACCORDI " + n); for (auto& n : patternNames (RITMICA)) b.add ("RITMICA " + n); ch ("lyBase", "Base", b, 2); }
+    ch ("lyBase", "Base", lyBaseNames(), 2);
     { StringArray a { "OFF" }; for (auto& n : patternNames (ARPEGGIO)) a.add (n); ch ("lyArp", "Arpeggio", a, 2); }
     { StringArray l { "OFF" }; for (auto& n : patternNames (LEAD)) l.add (n); ch ("lyLead", "Lead", l, 1); }
     { StringArray f; for (int i = 0; i < kFigs; ++i) f.add (figOf (i).name); ch ("arpFig", "Figura", f, 6); }
@@ -157,39 +182,69 @@ void Processor::setProg (const std::vector<int>& p)
     juce::StringArray s; for (int x : p) s.add (juce::String (x));
     apvts.state.setProperty ("prog", s.joinIntoString (","), &undo);
 }
+std::map<int, int> Processor::slotMap (const char* id) const
+{
+    std::map<int, int> m;
+    for (auto& t : juce::StringArray::fromTokens (apvts.state.getProperty (id).toString(), ",", ""))
+        if (t.contains (":")) m[t.upToFirstOccurrenceOf (":", false, false).getIntValue()] = t.fromFirstOccurrenceOf (":", false, false).getIntValue();
+    return m;
+}
+void Processor::setSlotMap (const char* id, const std::map<int, int>& m)
+{
+    juce::StringArray s; for (auto& kv : m) s.add (juce::String (kv.first) + ":" + juce::String (kv.second));
+    apvts.state.setProperty (id, s.joinIntoString (","), &undo);
+}
+void Processor::setSlotChord (int slot, int code)
+{
+    auto m = slotMap ("slotOv"); if (code < 0) m.erase (slot); else m[slot] = code; setSlotMap ("slotOv", m);
+}
+void Processor::setSlotOffset (int slot, int sixteenths)
+{
+    auto m = slotMap ("slotOff"); if (sixteenths == 0 || slot <= 0) m.erase (slot); else m[slot] = juce::jlimit (-8, 8, sixteenths); setSlotMap ("slotOff", m);
+}
+void Processor::clearSlots()
+{
+    if (apvts.state.getProperty ("slotOv").toString().isNotEmpty()) apvts.state.setProperty ("slotOv", "", &undo);
+    if (apvts.state.getProperty ("slotOff").toString().isNotEmpty()) apvts.state.setProperty ("slotOff", "", &undo);
+}
 void Processor::generaGiro()
 {
     undo.beginNewTransaction();
     const auto s = juce::Random::getSystemRandom().nextInt (0x7ffffff) | 1;
     const auto np = newProgression (vi ("genre"), vi ("mood"), vi ("scale"), barsOf (vi ("bars")), (juce::uint32) s);
-    setProg (np.prog); setSeed ((juce::uint32) s); curPreset = -1;
+    setProg (np.prog); setSeed ((juce::uint32) s); curPreset = -1; clearSlots();
     setV ("perBar", np.perBar == 2 ? 1.0f : np.perBar == 0 ? 2.0f : 0.0f);
     // anche il modo di suonare: un pattern adatto al genere (e in composizione i tre strati)
     juce::Random R ((juce::int64) s);
     const int g = vi ("genre"), mode = vi ("mode");
     struct GP { std::vector<int> acc, rit, arp, lead; };
     static const GP gp[kGenres] = {
-        { { 0, 6, 4 }, { 9, 1 }, { 1, 0, 10, 9 }, { 1, 0 } },          // TRAP
-        { { 6, 0 }, { 9, 5 }, { 5, 1, 10 }, { 2, 1 } },                // DRILL
-        { { 0, 4 }, { 7, 0, 1 }, { 4, 1, 0 }, { 0, 1 } },              // EMO
+        { { 0, 6, 4, 7 }, { 9, 1 }, { 1, 0, 10, 9 }, { 1, 0, 7, 9 } }, // TRAP
+        { { 6, 0, 7 }, { 9, 5 }, { 5, 1, 10 }, { 2, 1, 8 } },          // DRILL
+        { { 0, 4, 11 }, { 7, 0, 1 }, { 4, 1, 0 }, { 0, 1, 10 } },      // EMO
         { { 3, 2, 4 }, { 10, 4 }, { 6, 11, 10 }, { 3, 0 } },           // R&B
         { { 0, 1, 5 }, { 0, 1 }, { 3, 0, 9 }, { 0 } },                 // POP
         { { 6, 2 }, { 3 }, { 7, 11 }, { 5, 0 } },                      // REGGAETON
         { { 2, 6 }, { 6, 10 }, { 7, 11 }, { 0, 5 } },                  // AFRO
         { { 1, 3 }, { 4, 10 }, { 6, 2 }, { 4, 3 } },                   // BOOM BAP
-        { { 4, 3 }, { 10, 1 }, { 6, 10, 3 }, { 0, 3 } },               // LO-FI
+        { { 4, 3, 8 }, { 10, 1 }, { 6, 10, 3 }, { 0, 3, 6 } },         // LO-FI
         { { 1, 0 }, { 5, 0 }, { 0, 3 }, { 4, 0 } },                    // ROCK
         { { 2 }, { 4 }, { 11, 7 }, { 3, 4 } },                         // FUNK
         { { 0, 4 }, { 8, 0 }, { 2, 3 }, { 0 } },                       // FOLK
         { { 6, 0 }, { 3, 7 }, { 8, 9 }, { 5, 0 } },                    // LATIN
-        { { 2, 5, 1 }, { 10, 4 }, { 10, 0, 9 }, { 0, 3 } },            // HOUSE: stab in levare, pedale
+        { { 2, 5, 1, 10 }, { 10, 4 }, { 10, 0, 9 }, { 0, 3, 7 } },     // HOUSE: stab in levare, pedale
         { { 3, 2, 4 }, { 10, 4 }, { 6, 11 }, { 3, 4 } },               // NEO SOUL
-        { { 0, 4, 6 }, { 9, 1 }, { 0, 9, 1, 10 }, { 0, 1 } },          // PLUGG: campanelle che salgono e cascate
+        { { 0, 4, 6, 11 }, { 9, 1 }, { 0, 9, 1, 10 }, { 0, 1, 9 } },   // PLUGG: campanelle che salgono e cascate
         { { 2, 6 }, { 6, 10 }, { 11, 7, 10 }, { 0, 3 } },              // AMAPIANO
-        { { 6, 1 }, { 5, 9 }, { 5, 1, 10 }, { 1, 2 } },                // PHONK
+        { { 6, 1, 7 }, { 5, 9 }, { 5, 1, 10 }, { 1, 2, 7 } },          // PHONK
         { { 2, 5 }, { 10, 4 }, { 6, 11 }, { 3, 0 } },                  // UK GARAGE
         { { 3, 4, 1 }, { 1, 10 }, { 3, 6 }, { 3, 4 } },                // GOSPEL
-        { { 0, 4 }, { 1, 7 }, { 9, 0, 4, 10 }, { 0 } } };              // CINEMATICO
+        { { 0, 4, 8 }, { 1, 7 }, { 9, 0, 4, 10 }, { 0, 6 } },          // CINEMATICO
+        { { 7, 0, 9 }, { 0, 9 }, { 9, 1, 0 }, { 9, 7 } },              // HYPERPOP
+        { { 8, 4, 0 }, { 1, 7 }, { 9, 10, 4 }, { 6, 10 } },            // SHOEGAZE
+        { { 11, 3, 6 }, { 10, 7 }, { 11, 8, 6 }, { 8, 10, 0 } },       // MIDWEST EMO
+        { { 7, 6 }, { 5, 9 }, { 5, 1 }, { 7, 1 } },                    // RAGE
+        { { 9, 10, 11, 8 }, { 4, 2 }, { 6, 11, 5 }, { 8, 6, 7 } } };   // SPERIMENTALE
     const auto& G = gp[juce::jlimit (0, kGenres - 1, g)];
     auto pick = [&R] (const std::vector<int>& v) { return v[(size_t) R.nextInt ((int) v.size())]; };
     if (mode == ACCORDI) setV ("pat", (float) pick (G.acc));
@@ -203,8 +258,7 @@ void Processor::generaGiro()
     else if (mode == LEAD) setV ("pat", (float) pick (G.lead));
     else
     {
-        const int na = patternNames (ACCORDI).size();
-        setV ("lyBase", R.nextBool() ? (float) (1 + pick (G.acc)) : (float) (1 + na + pick (G.rit)));
+        setV ("lyBase", (float) lyBaseChoice (R.nextBool() ? pick (G.acc) : 100 + pick (G.rit)));
         { const int st = pick (G.arp); setV ("lyArp", (float) (1 + st)); if (R.nextFloat() < 0.5f) applyArpStyle (st); else { setV ("arpFig", (float) R.nextInt (kFigLibera)); setV ("arpRit", (float) R.nextInt (kRits)); } }
         setV ("lyLead", (float) (1 + pick (G.lead)));
         for (auto* k : { "seedB", "seedA", "seedL" }) apvts.state.setProperty (k, R.nextInt (0x7ffffff) | 1, &undo);
@@ -218,7 +272,7 @@ void Processor::aCaso()
     static const int modes[] = { ARPEGGIO, ARPEGGIO, ARPEGGIO, COMPOSIZIONE, COMPOSIZIONE, ACCORDI, RITMICA, RITMICA, LEAD, LEAD };
     setV ("mode", (float) modes[R.nextInt (10)]); setV ("vstyle", (float) R.nextInt (kVStyles)); setV ("pos", (float) R.nextInt (8));
     setV ("density", rr (0.3f, 0.75f)); setV ("dyn", rr (0.4f, 0.8f)); setV ("human", rr (0.25f, 0.55f)); setV ("strum", rr (0.2f, 0.6f));
-    const bool swingy = g == RNB || g == LOFI || g == BOOMBAP || g == AFRO || g == FUNK || g == NEOSOUL || g == GOSPEL || g == GARAGE || g == AMAPIANO;
+    const bool swingy = g == SPERIMENTALE || g == RNB || g == LOFI || g == BOOMBAP || g == AFRO || g == FUNK || g == NEOSOUL || g == GOSPEL || g == GARAGE || g == AMAPIANO;
     setV ("swing", swingy ? rr (0.1f, 0.35f) : (R.nextFloat() < 0.15f ? rr (0.05f, 0.2f) : 0.0f));
     setV ("rest", rr (0.1f, 0.45f)); setV ("ring", rr (0.5f, 0.9f)); setV ("emb", rr (0.1f, 0.5f)); setV ("tech", rr (0.3f, 0.7f)); setV ("vary", rr (0.25f, 0.6f));
     setV ("color", (float) (R.nextFloat() < 0.5f ? 0 : 1 + R.nextInt (4))); setV ("borrow", R.nextFloat() < 0.25f ? rr (0.2f, 0.6f) : 0.0f);
@@ -240,7 +294,8 @@ Settings Processor::settings() const
     S.pattern = juce::jlimit (0, patternNames (S.mode).size() - 1, vi ("pat"));
     S.vstyle = vi ("vstyle"); S.tuning = vi ("tuning"); S.bars = barsOf (vi ("bars")); { static const int pb[3] = { 1, 2, 0 }; S.perBar = pb[juce::jlimit (0, 2, vi ("perBar"))]; }
     S.mood = vi ("mood"); S.space = v ("rest");
-    { const int b = vi ("lyBase"), na = patternNames (ACCORDI).size(); S.lyBase = b == 0 ? -1 : b <= na ? b - 1 : 100 + (b - 1 - na); }
+    S.lyBase = lyBaseCode (vi ("lyBase"));
+    S.slotOv = slotMap ("slotOv"); S.slotOff = slotMap ("slotOff");
     S.lyArp = vi ("lyArp") - 1; S.lyLead = vi ("lyLead") - 1;
     S.seedB = seedOf ("seedB"); S.seedA = seedOf ("seedA"); S.seedL = seedOf ("seedL");
     S.arpFig = vi ("arpFig"); S.arpRit = vi ("arpRit"); S.grid = grid(); S.arpRot = vi ("arpRot");
@@ -258,7 +313,8 @@ juce::String Processor::settingsKey() const
     k << S.key << "|" << S.scale << "|" << S.genre << "|" << S.mode << "|" << S.pattern << "|" << S.vstyle << "|" << S.tuning << "|" << S.bars << "|" << S.perBar << "|" << f (S.color) << "|" << S.pos
       << "|" << f (S.density) << "|" << f (S.dyn) << "|" << f (S.strum) << "|" << f (S.human) << "|" << f (S.swing) << "|" << f (S.ring) << "|" << f (S.emb) << "|" << f (S.tech) << "|" << f (S.borrow) << "|" << f (S.vary) << "|" << S.octave << "|" << S.mood << "|" << f (S.space)
       << "|" << S.lyBase << "|" << S.lyArp << "|" << S.lyLead << "|" << (int) S.seed << "|" << (int) S.seedB << "|" << (int) S.seedA << "|" << (int) S.seedL << "|" << apvts.state.getProperty ("prog").toString()
-      << "|" << S.arpFig << "|" << S.arpRit << "|" << apvts.state.getProperty ("grid").toString() << "|" << S.arpRot << "|" << S.figSeq << "|" << (int) S.half;
+      << "|" << S.arpFig << "|" << S.arpRit << "|" << apvts.state.getProperty ("grid").toString() << "|" << S.arpRot << "|" << S.figSeq << "|" << (int) S.half
+      << "|" << apvts.state.getProperty ("slotOv").toString() << "|" << apvts.state.getProperty ("slotOff").toString();
     return k;
 }
 static juce::String serialize (const Part& P)
@@ -337,19 +393,28 @@ juce::File Processor::exportMidi (int layer)
     meta.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0); mf.addTrack (meta);
     static const char* ln[3] = { "Base", "Arpeggio", "Lead" };
     // in composizione ogni strato e' una traccia (trascinato in Arrangement diventa tre tracce); un solo strato se richiesto
-    const int l0 = comp ? (layer >= 0 ? layer : 0) : 0, l1 = comp ? (layer >= 0 ? layer : 2) : 0;
+    // layer -2: tutta la composizione in una traccia sola (un clip, un solo strumento)
+    const bool merged = comp && layer == -2;
+    std::vector<Ev> evs = P->ev;
+    if (merged)
+    {   // stessa nota da due chitarre: nel clip unico la prima si chiude prima che parta la seconda
+        std::stable_sort (evs.begin(), evs.end(), [] (const Ev& x, const Ev& y) { return x.beat < y.beat; });
+        std::array<Ev*, 128> last {};
+        for (auto& e : evs) { auto*& pv = last[(size_t) juce::jlimit (0, 127, e.note)]; if (pv != nullptr && pv->beat + pv->len > e.beat - 0.004) pv->len = juce::jmax (0.01, e.beat - pv->beat - 0.004); pv = &e; }
+    }
+    const int l0 = comp && ! merged ? (layer >= 0 ? layer : 0) : 0, l1 = comp && ! merged ? (layer >= 0 ? layer : 2) : 0;
     for (int ly = l0; ly <= l1; ++ly)
     {
-        juce::MidiMessageSequence seq; seq.addEvent (juce::MidiMessage::textMetaEvent (3, comp ? juce::String ("Guitar ") + ln[ly] : clipName()), 0);
+        juce::MidiMessageSequence seq; seq.addEvent (juce::MidiMessage::textMetaEvent (3, comp && ! merged ? juce::String ("Guitar ") + ln[ly] : clipName()), 0);
         int n = 0;
-        for (auto& e : P->ev)
+        for (auto& e : evs)
         {
-            if (comp && e.layer != ly) continue;
-            const int c = comp ? 1 + ly : cs ? 2 + e.str : 1, vel = juce::jlimit (1, 127, juce::roundToInt (e.vel * 127));
+            if (comp && ! merged && e.layer != ly) continue;
+            const int c = merged ? 1 : comp ? 1 + ly : cs ? 2 + e.str : 1, vel = juce::jlimit (1, 127, juce::roundToInt (e.vel * 127));
             seq.addEvent (juce::MidiMessage::noteOn (c, e.note, (juce::uint8) vel), e.beat * T);
             seq.addEvent (juce::MidiMessage::noteOff (c, e.note), juce::jmax (e.beat * T + 6, (e.beat + e.len) * T)); ++n;
         }
-        if (! comp || ly == 2)
+        if ((! comp || ly == 2) && ! merged)
             for (auto& b : P->bend)
             {
                 const int pw = juce::jlimit (0, 16383, 8192 + juce::roundToInt (b.semis / 2.0f * 8191.0f));
@@ -360,7 +425,7 @@ juce::File Processor::exportMidi (int layer)
         seq.updateMatchedPairs(); seq.sort(); mf.addTrack (seq);
     }
     auto dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot").getChildFile ("Guitar"); dir.createDirectory();
-    const juce::String suffix = comp && layer >= 0 ? juce::String (" ") + ln[layer] : juce::String();
+    const juce::String suffix = merged ? juce::String (" intero") : comp && layer >= 0 ? juce::String (" ") + ln[layer] : juce::String();
     auto f = dir.getChildFile (juce::File::createLegalFileName (clipName() + suffix + " " + juce::String ((int) (seed() % 1000)) + ".mid"));
     f.deleteFile(); juce::FileOutputStream os (f); if (os.openedOk()) { mf.writeTo (os); os.flush(); }
     return f;
@@ -533,6 +598,7 @@ void Processor::loadPreset (int i)
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
             if (! keep.contains (rp->getParameterID())) rp->setValueNotifyingHost (rp->getDefaultValue());
     for (auto& kv : P[(size_t) i].p) if (auto* rp = apvts.getParameter (kv.first)) rp->setValueNotifyingHost (rp->convertTo0to1 (kv.second));
+    clearSlots();
     {   // arpeggio: se il preset non dice figura e ritmo, vengono dallo stile
         bool hasFig = false; float md = -1, pt = 1, la = 2;
         for (auto& kv : P[(size_t) i].p) { const juce::String k (kv.first); if (k == "arpFig") hasFig = true; if (k == "mode") md = kv.second; if (k == "pat") pt = kv.second; if (k == "lyArp") la = kv.second; }
