@@ -371,6 +371,15 @@ void Processor::regenerate()
     auto p = std::make_shared<Part> (generateAny (settings()));
     if (edited()) deserialize (apvts.state.getProperty ("edit").toString(), *p);
     std::atomic_store (&partPtr, std::shared_ptr<const Part> (p));
+    if (linkOut)
+    {   // il giro va anche a Bass (SEGUI GUITAR): solo quando cambia
+        jplink::Giro g;
+        g.key = vi ("key"); g.scale = vi ("scale"); g.genre = vi ("genre"); g.mood = vi ("mood"); g.bars = vi ("bars"); g.perBar = vi ("perBar"); g.color = vi ("color"); g.half = v ("half") > 0.5f ? 1 : 0;
+        g.prog = apvts.state.getProperty ("prog", "0,5,2,6").toString(); g.slotOv = apvts.state.getProperty ("slotOv").toString(); g.slotOff = apvts.state.getProperty ("slotOff").toString();
+        juce::StringArray cn; for (size_t i = 0; i < p->chords.size() && i < 16; ++i) cn.add (p->chords[i].name); g.chords = cn.joinIntoString (" ");
+        g.from = presetName;
+        if (g.sig() != lastLinkSig) { lastLinkSig = g.sig(); jplink::write (g); }
+    }
 }
 void Processor::prepareToPlay (double s, int block)
 {
@@ -435,7 +444,7 @@ juce::File Processor::exportWav (int layer)
 {
     struct PH : juce::AudioPlayHead { double ppq = 0, bpm = 120; juce::Optional<PositionInfo> getPosition() const override { PositionInfo p; p.setIsPlaying (true); p.setPpqPosition (ppq); p.setBpm (bpm); return p; } };
     juce::MemoryBlock st; getStateInformation (st);
-    Processor q; q.setStateInformation (st.getData(), (int) st.getSize());
+    Processor q; q.linkOut = false; q.setStateInformation (st.getData(), (int) st.getSize());
     std::atomic_store (&q.partPtr, part()); q.genBpm = uiBpm.load();
     const bool comp = vi ("mode") == COMPOSIZIONE; q.soloLayer = comp ? layer : -1;
     for (auto id : { "listen", "live" }) if (auto* p = q.apvts.getParameter (id)) p->setValueNotifyingHost (1.0f);

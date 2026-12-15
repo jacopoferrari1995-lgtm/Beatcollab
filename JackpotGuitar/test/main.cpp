@@ -201,6 +201,25 @@ static void leadFeelTest()
                          100.0 * off / std::max (1L, n), 100.0 * step / std::max (1L, n), 100.0 * leap / std::max (1L, n), 100.0 * rep / std::max (1L, n), distinct / std::max (1, parts));
         }
 }
+// arpeggio: quante battute diverse su 8, note fuori dall'accordo (sospensioni, bassi che camminano)
+static void arpVarTest()
+{
+    for (int g : { POP, TRAP, FOLK, RNB, LOFI, EMO })
+    {
+        double distinct = 0; long n = 0, nonChord = 0; int parts = 0;
+        for (int key = 0; key < 12; ++key) for (int pat = 0; pat < 12; ++pat)
+        {
+            Settings S; S.mode = ARPEGGIO; S.genre = g; S.key = key; S.scale = key % 2 ? MINORE : MAGGIORE; S.bars = 8; S.seed = (juce::uint32) (key * 31 + pat * 7 + 1);
+            S.pattern = pat; const auto fr = arpStyle (pat); S.arpFig = fr.first; S.arpRit = fr.second; S.prog = progressions (g)[(size_t) (key % (int) progressions (g).size())]; S.human = 0; S.vary = 0;
+            auto P = generate (S); ++parts;
+            std::set<juce::String> bars;
+            for (int b = 0; b < 8; ++b) { juce::String k; for (auto& e : P.ev) if ((int) (e.beat / 4) == b) k << e.note << "@" << juce::roundToInt ((e.beat - b * 4) * 8) << " "; bars.insert (k); }
+            distinct += (double) bars.size();
+            for (auto& e : P.ev) { ++n; bool ct = false; for (int t : P.chords[(size_t) e.slot].tones) ct |= t == e.note % 12; nonChord += ! ct; }
+        }
+        std::printf ("ARPEGGIO %-10s battute diverse su 8: %.1f   note fuori dall'accordo (sospensioni, passaggi) %.1f%%\n", genreName (g), distinct / parts, 100.0 * nonChord / std::max (1L, n));
+    }
+}
 // accordi del piano roll: cambiato e spostato solo quello slot; MIDI intero in una traccia
 static int slotTest()
 {
@@ -230,6 +249,7 @@ int main (int argc, char** argv)
     if (mode == "sing" || mode == "all") bad += singTest (mode == "sing");
     if (mode == "var" || mode == "all") varTest();
     if (mode == "lead" || mode == "all") leadFeelTest();
+    if (mode == "arpvar" || mode == "all") arpVarTest();
     if (mode == "slot" || mode == "all") bad += slotTest();
     if (mode == "dens" || mode == "all") densTest();
     if (mode == "render" || mode == "all")

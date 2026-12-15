@@ -2,6 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "GtrGen.h"
 #include "GtrSynth.h"
+#include "JpLink.h"
 
 namespace gtr
 {
@@ -80,6 +81,7 @@ public:
     std::atomic<int> uiSlot { -1 };
     std::array<Strings, 3> syn;   // tre chitarre (in composizione: base a sinistra, arpeggio a destra, lead al centro)
     std::atomic<bool> allOffReq { false };
+    bool linkOut = true; juce::String lastLinkSig;   // il giro condiviso con Bass
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();

@@ -461,6 +461,13 @@ struct Gen
             }
             const bool pedal = ! useGrid && rl == 2 && br.p (0.35f);   // la proposta che torna: nota alta ripetuta fra le altre (pedale)
             const bool same = br.p (mk.repeat);
+            // la proposta che torna parte da un'altra nota della figura: stessa mano, battuta diversa
+            const int rotB = S.arpRot + ((! useGrid && rl == 2 && ! same && fig.size() > 2 && br.p (0.5f)) ? 1 : 0);
+            // nota alta che si muove (sospensione che risolve) e basso che cammina verso l'accordo dopo, dal genere
+            const float pMove = (0.3f + lf.tension * 0.5f) * (rl == 1 || rl == 3 ? 1.0f : 0.45f) * (same ? 0.4f : 1.0f);
+            const bool walker = S.genre == FOLK || S.genre == POP || S.genre == GOSPEL || S.genre == RNB || S.genre == BOOMBAP || S.genre == LOFI || S.genre == NEOSOUL || S.genre == MIDWEST || S.genre == EMO;
+            const float pWalk = walker ? 0.5f : 0.15f;
+            int topSlot = -1, bassN = 0, bassSlot = -1;
             const bool reverseHalf = ! useGrid && rl == 1 && ! same;              // risposta: la seconda meta' della battuta va al contrario
             const bool fill = ! useGrid && rl == 3 && P.bars > 1 && S.space <= 0.45f && dens > 0.3f && ! br.p (mk.repeat - 0.3f);   // fine frase: corsa dal basso all'acuto
             double breath = 1e9;
@@ -480,7 +487,7 @@ struct Gen
                 else if (inFill) { static const char* run[4] = { "B", "3", "2", "1" }; tk = run[juce::jmin (3, fillIdx++)]; }
                 else
                 {
-                    const int n = fig.size(); int idx = (fi + S.arpRot) % n; if (reverseHalf && pos >= 2.0) idx = n - 1 - idx;   // PARTENZA: da quale nota della figura si comincia
+                    const int n = fig.size(); int idx = (fi + rotB) % n; if (reverseHalf && pos >= 2.0) idx = n - 1 - idx;   // PARTENZA: da quale nota della figura si comincia
                     tk = pedal && (fi % 2 == 1) ? juce::String ("1") : fig[idx]; ++fi;
                 }
                 // distanza dalla nota dopo: le corde suonano fino a li' (piu' a lungo con RISUONA)
@@ -497,11 +504,47 @@ struct Gen
                 ++grpN; const double h = hum(); const float gv = hv();
                 Rng er (S.seed * 2654435u + (juce::uint32) k * 97u + (juce::uint32) (lifted (b) ? 1 : 0) * 7919u + (juce::uint32) (reverseHalf ? 3 : 0));
                 int q = 0;
+                const auto snd = sounding (i);
+                const int nextSlot = slotAt (b * 4.0 + nk * st + 1e-6);
                 for (auto c : tk)
                 {
+                    if (c == 'B' && ! useGrid)
+                    {   // basso che alterna: ogni tanto la seconda volta nello stesso accordo e' la quinta
+                        if (bassSlot != i) { bassSlot = i; bassN = 0; }
+                        if (bassN++ % 2 == 1 && er.p (0.35f)) c = 'A';
+                    }
                     const int s = voiceStr (i, (char) c); if (s < 0) continue;
-                    const int f = P.voic[(size_t) i].fret[(size_t) s];
+                    int f = P.voic[(size_t) i].fret[(size_t) s];
                     const bool bass = c == 'B' || c == 'A';
+                    if (! useGrid && ! bass && ! snd.empty() && s == snd.back() && topSlot != i * 100 + b && f >= 1)
+                    {   // nota alta: la prima volta nella battuta a volte arriva come sospensione (una nota della scala vicina), poi risolve
+                        topSlot = i * 100 + b;
+                        if (er.p (pMove))
+                            for (int dd : { 2, -1, 1, -2 })
+                            {
+                                const int f2 = f + dd, m2 = tun[(size_t) s] + f2; if (f2 < 0 || f2 > kFrets || ! ok (i, m2)) continue;
+                                bool ct = false, semi = false; for (int t : P.chords[(size_t) i].tones) { ct |= t == m2 % 12; semi |= ((m2 - t) % 12 + 12) % 12 == 1; }
+                                if (ct || semi) continue;
+                                f = f2; break;
+                            }
+                    }
+                    if (bass && ! useGrid && nextSlot != i && gap >= 0.5 - 1e-6 && nextSlot < (int) P.voic.size() && er.p (pWalk))
+                    {   // l'ultimo basso prima del cambio va per grado verso il basso dell'accordo dopo
+                        const auto ns = sounding (nextSlot);
+                        if (! ns.empty())
+                        {
+                            const int target = tun[(size_t) ns[0]] + P.voic[(size_t) nextSlot].fret[(size_t) ns[0]], cur = tun[(size_t) s] + f;
+                            int best = -1, bc = 99;
+                            for (int dm : { -2, -1, 1, 2 })
+                            {
+                                const int m2 = target + dm, f2 = m2 - tun[(size_t) s];
+                                if (f2 < 0 || f2 > kFrets || ! ok (i, m2) || m2 == cur) continue;
+                                if (std::abs (f2 - f) > 4) continue;
+                                const int c2 = std::abs (m2 - cur); if (c2 < bc) { bc = c2; best = f2; }
+                            }
+                            if (best >= 0) f = best;
+                        }
+                    }
                     float vv = v + gv + (bass ? 0.07f : c == '1' && imp >= 3 ? 0.04f : 0.0f);
                     const double tt = juce::jmax (0.0, t + h + ms (4.0 * q++));   // pizzicate insieme: appena sfalsate
                     if (! bass && f >= 1 && S.emb > 0.01f && er.p (S.emb * 0.22f))
@@ -513,6 +556,17 @@ struct Gen
                 }
             }
         }
+        // generi che spingono: l'accordo nuovo dell'arpeggio arriva un sedicesimo prima
+        if (! useGrid && lf.push > 0.01f)
+            for (int i = 1; i < nSlots; ++i)
+            {
+                if (S.slotOff.find (i) != S.slotOff.end()) continue;
+                Rng pr (S.seed * 173u + (juce::uint32) i * 11u); if (! pr.p (lf.push * 0.5f)) continue;
+                const double t0 = slotStart (i), nt = t0 - 0.25;
+                bool busy = false; for (auto& e : P.ev) if (e.slot == i - 1 && e.beat > nt - 0.02 && e.beat < t0 - 0.02) busy = true;
+                if (busy) continue;
+                for (auto& e : P.ev) if (e.slot == i && std::abs (e.beat - t0) < 0.04) { e.beat -= 0.25; e.len += 0.25; }
+            }
     }
 
     // --------------------------------------------------------------------------------------------- LEAD

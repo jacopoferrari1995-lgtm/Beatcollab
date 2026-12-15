@@ -2,6 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "BassGen.h"
 #include "BassSynth.h"
+#include "JpLink.h"
 
 namespace bss
 {
@@ -10,7 +11,7 @@ const std::vector<BPreset>& presets();
 juce::File presetFolder();
 inline int barsOf (int idx) { static const int b[5] = { 1, 2, 4, 8, 16 }; return b[juce::jlimit (0, 4, idx)]; }
 
-class Processor : public juce::AudioProcessor, private juce::AsyncUpdater, private juce::AudioProcessorValueTreeState::Listener, private juce::ValueTree::Listener
+class Processor : public juce::AudioProcessor, private juce::Timer, private juce::AsyncUpdater, private juce::AudioProcessorValueTreeState::Listener, private juce::ValueTree::Listener
 {
 public:
     Processor();
@@ -60,6 +61,9 @@ public:
     juce::String presetName { "Init" }; int curPreset = 0;
     std::atomic<double> uiBeat { -1 }, uiBpm { 120 }; std::atomic<bool> uiPlaying { false }; std::atomic<int> uiSlot { -1 };
     BassVoice syn; std::atomic<bool> allOffReq { false };
+    // SEGUI GUITAR
+    bool following() const { return (bool) apvts.state.getProperty ("follow", false); }
+    void setFollow (bool on); bool pullGuitar(); juce::String linkStatus;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
@@ -67,6 +71,7 @@ private:
     void parameterChanged (const juce::String&, float) override { triggerAsyncUpdate(); }
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override { triggerAsyncUpdate(); }
     std::shared_ptr<const Part> partPtr;
+    void timerCallback() override; juce::int64 lastLinkStamp = 0; juce::String lastLinkSig;
     double sr = 48000, ownPpq = 0, lastEnd = -1;
     struct Pend { double end; int note; }; std::array<Pend, 64> pend {}; int np = 0; int held = 0;
     struct Act { int at, type, note; float vel; bool legato, mute; };

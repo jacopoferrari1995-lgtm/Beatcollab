@@ -3,6 +3,7 @@
 #include <juce_dsp/juce_dsp.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <cstdio>
+#include <set>
 #include <chrono>
 using namespace bss;
 
@@ -160,9 +161,47 @@ int main (int argc, char** argv)
         auto p = mk (std::getenv ("JPRESET") ? std::atoi (std::getenv ("JPRESET")) : 2);
         run (*p, 1.3, 512);
         if (auto* t = std::getenv ("JTHEME")) skin::cur() = std::atoi (t);
+        if (std::getenv ("JFOLLOW")) { p->setFollow (true); p->regenerate(); }
         Editor ed (*p); if (std::getenv ("JBROWSE")) ed.browser.open(); if (std::getenv ("JGRID")) ed.gridEdit = true;
         auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
         juce::File f (argc > 2 ? argv[2] : "/tmp/bass.png"); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
+    }
+    if (mode == "feel" || mode == "all")
+    {   // carattere della linea: stile classico contro frase, per genere
+        struct C { int g, md, style; const char* nm; };
+        for (auto c : { C { POP, BASSO, 0, "POP OTTAVI (vecchio)" }, C { POP, BASSO, 8, "POP CANTATO" }, C { BOOMBAP, BASSO, 4, "WALKING (vecchio)" }, C { BOOMBAP, BASSO, 11, "BOOM BAP" },
+                        C { BOOMBAP, BASSO, 9, "HIP HOP" }, C { LOFI, BASSO, 3, "R&B (vecchio)" }, C { LOFI, BASSO, 10, "LO-FI PIGRO" }, C { TRAP, B808, 0, "TRAP LUNGO (vecchio)" }, C { TRAP, B808, 8, "808 CANTATO" }, C { GOSPEL, BASSO, 13, "GOSPEL" } })
+        {
+            long n = 0, rep = 0, step = 0, leap = 0; double distinct = 0, bars = 0; int parts = 0;
+            for (int k = 0; k < 12; ++k) for (int sd = 1; sd <= 3; ++sd)
+            {
+                BSettings S; S.genre = c.g; S.mode = c.md; const auto& st = bstyles (c.md)[(size_t) c.style]; S.fig = st.fig; S.rit = st.rit; S.glide = st.glide; S.len = st.len;
+                S.key = k; S.scale = k % 2 ? MINORE : MAGGIORE; S.bars = 8; S.seed = (juce::uint32) (sd * 977 + k); S.prog = progressions (c.g)[(size_t) (sd % (int) progressions (c.g).size())]; S.human = 0;
+                auto P = generateBass (S); ++parts;
+                std::set<int> d; std::set<juce::String> bs;
+                for (size_t i = 0; i < P.ev.size(); ++i) { if (P.ev[i].mute) continue; ++n; d.insert (P.ev[i].note); if (i == 0) continue; const int iv = std::abs (P.ev[i].note - P.ev[i - 1].note); if (iv == 0) ++rep; else if (iv <= 2) ++step; else if (iv >= 5) ++leap; }
+                for (int b = 0; b < 8; ++b) { juce::String key; for (auto& e : P.ev) if ((int) (e.beat / 4) == b) key << (e.note - (int) P.chords[(size_t) e.slot].root) << "@" << juce::roundToInt ((e.beat - b * 4) * 4) << " "; bs.insert (key); }
+                distinct += (double) d.size(); bars += (double) bs.size();
+            }
+            std::printf ("FEEL %-22s ribattute %3.0f%%  per grado %3.0f%%  salti %3.0f%%  altezze diverse %4.1f  battute diverse (rispetto all'accordo) %.1f su 8\n", c.nm,
+                         100.0 * rep / std::max (1L, n), 100.0 * step / std::max (1L, n), 100.0 * leap / std::max (1L, n), distinct / parts, bars / parts);
+        }
+    }
+    if (mode == "link" || mode == "all")
+    {   // SEGUI GUITAR: il giro scritto da Guitar arriva in Bass, con l'accordo cambiato e quello spostato
+        jplink::Giro g; g.key = 2; g.scale = MAGGIORE; g.genre = POP; g.mood = 0; g.bars = 3; g.perBar = 0; g.color = 0; g.half = 0;
+        g.prog = "0,4,5,3"; g.slotOv = "6:1"; g.slotOff = "3:-2"; g.chords = "D A Bm G D A Em G";
+        const bool w = jplink::write (g);
+        Processor p; p.setFollow (true); p.regenerate(); auto P = p.part();
+        const bool ok = w && p.vi ("key") == 2 && p.vi ("scale") == MAGGIORE && P->chords.size() == 8 && P->chords[6].name.startsWith ("Em") && std::abs (P->chordAt[3] - 11.5) < 0.01;
+        double f3 = 1e9; for (auto& e : P->ev) if (e.slot == 3) f3 = std::min (f3, e.beat);
+        const bool ok2 = ok && std::abs (f3 - 11.5) < 0.05;
+        double first = 1e9; for (auto& e : P->ev) if (e.slot == 3) first = std::min (first, e.beat);
+        std::printf ("SEGUI GUITAR: giro arrivato %s, accordi %s %s %s %s %s %s %s %s, accordo 4 a %.2f (prima nota %.2f), stato '%s'\n", ok ? "si" : "NO",
+                     P->chords[0].name.toRawUTF8(), P->chords[1].name.toRawUTF8(), P->chords[2].name.toRawUTF8(), P->chords[3].name.toRawUTF8(), P->chords[4].name.toRawUTF8(), P->chords[5].name.toRawUTF8(), P->chords[6].name.toRawUTF8(), P->chords[7].name.toRawUTF8(),
+                     P->chordAt[3], first, p.linkStatus.toRawUTF8());
+        if (! ok2) ++bad;
+        p.setFollow (false);
     }
     std::printf (bad ? "\nPROBLEMI: %d\n" : "\nTUTTO OK\n", bad);
     return bad ? 1 : 0;
