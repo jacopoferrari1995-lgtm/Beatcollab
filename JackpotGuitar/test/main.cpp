@@ -137,7 +137,7 @@ static void densTest()
         std::printf ("\n");
     }
     // figure diverse sullo stesso accordo: ordine delle corde della prima battuta
-    for (int f = 0; f < kFigs - 1; ++f)
+    for (int f = 0; f < kFigs; ++f) if (f != kFigGrid)
     {
         Settings S; S.mode = ARPEGGIO; S.arpFig = f; S.arpRit = 0; S.density = 0.5f; S.bars = 4; S.prog = { 0 }; S.human = 0; S.emb = 0;
         auto P = generate (S); std::printf ("FIGURA %-12s corde:", figOf (f).name); for (auto& e : P.ev) if (e.beat < 4) std::printf (" %d", 6 - e.str); std::printf ("\n");
@@ -241,6 +241,47 @@ static int slotTest()
 }
 int main (int argc, char** argv)
 {
+    if (std::getenv ("JTHEORY"))
+    {   // teoria: nomi e note di tutti gli accordi, in scala; prestiti
+        int bad = 0, tot = 0;
+        for (int sc = 0; sc < kScales; ++sc) for (int key = 0; key < 12; ++key)
+        {
+            const auto set = scaleSet (key, sc);
+            for (int d = 0; d < 7; ++d) for (int col = 0; col < kColors; ++col)
+            {
+                const auto c = diatonic (key, sc, d, col); ++tot;
+                for (int x : c.tones) if (! set[(size_t) x]) { ++bad; std::printf ("FUORI SCALA %s %s grado %d colore %s: %s\n", noteName (key), scaleName (sc), d, colorName (col), c.name.toRawUTF8()); }
+                // il nome deve corrispondere agli intervalli
+                std::set<int> iv; for (int x : c.tones) iv.insert ((x - c.root + 12) % 12);
+                auto has = [&] (int a) { return iv.count (a) > 0; };
+                const auto n = c.name.substring (juce::String (noteName (c.root)).length());
+                bool ok = true;
+                if (n.startsWith ("m") && ! n.startsWith ("maj")) ok &= has (3);
+                if (n.contains ("dim") || n.contains ("b5")) ok &= has (6);
+                if (n.contains ("#5") || n.contains ("aug")) ok &= has (8);
+                if (n.contains ("maj7") || n.contains ("maj9") || n.contains ("(maj")) ok &= has (11);
+                if ((n.contains ("7") || n == "9" || n == "m9" || n == "m11") && ! n.contains ("maj") && ! n.contains ("dim7")) ok &= has (10);
+                if (n.contains ("9")) ok &= has (2);
+                if (n.contains ("sus4") || n.contains ("11")) ok &= has (5);
+                if (n.contains ("sus2")) ok &= has (2) && ! has (3) && ! has (4);
+                if (n.contains ("6")) ok &= has (9);
+                if (! n.startsWith ("m") && ! n.contains ("sus") && ! n.contains ("dim")) ok &= has (4);
+                if (! ok) { ++bad; std::printf ("NOME SBAGLIATO %s %s grado %d colore %s: %s\n", noteName (key), scaleName (sc), d, colorName (col), c.name.toRawUTF8()); }
+            }
+        }
+        for (int sc : { (int) MINORE, (int) MAGGIORE, (int) DORICA })
+        {
+            std::printf ("%s di %s:", scaleName (sc), noteName (sc == MAGGIORE ? 0 : 9));
+            for (int d = 0; d < 7; ++d) std::printf ("  %s %s", degreeRoman (d, sc, sc == MAGGIORE ? 0 : 9).toRawUTF8(), diatonic (sc == MAGGIORE ? 0 : 9, sc, d, 1).name.toRawUTF8());
+            std::printf ("\n   prestiti:"); for (int d = 0; d < 7; ++d) if (canBorrow (sc, d)) std::printf ("  %s %s", degreeRoman (10 + d, sc, sc == MAGGIORE ? 0 : 9).toRawUTF8(), borrowedChord (sc == MAGGIORE ? 0 : 9, sc, d, 0).name.toRawUTF8());
+            std::printf ("\n   colori sul I:"); for (int col = 0; col < kColors; ++col) std::printf ("  %s", diatonic (sc == MAGGIORE ? 0 : 9, sc, 0, col).name.toRawUTF8());
+            std::printf ("\n   colori sul V:"); for (int col = 0; col < kColors; ++col) std::printf ("  %s", diatonic (sc == MAGGIORE ? 0 : 9, sc, 4, col).name.toRawUTF8());
+            std::printf ("\n");
+        }
+        std::printf ("TEORIA: %d accordi, %d errori\n", tot, bad);
+        return 0;
+    }
+
     if (argc > 1 && juce::String (argv[1]) == "feel") { juce::ScopedJuceInitialiser_GUI g0; arpFeel(); return 0; }
     juce::ScopedJuceInitialiser_GUI gi;
     const juce::String mode = argc > 1 ? argv[1] : "all";
@@ -350,12 +391,24 @@ int main (int argc, char** argv)
         std::printf ("MODIFICHE: restano %s, salvate %s, via se cambi il giro %s, tornano con annulla %s\n", kept ? "si" : "NO", saved ? "si" : "NO", gone ? "si" : "NO", back ? "si" : "NO");
         if (! (kept && saved && gone && back)) ++bad;
     }
+    if (mode == "lock")
+    {   // cambiare modo o VARIA non cambia gli accordi; GIRO BLOCCATO resiste ad A CASO e ai preset
+        auto p = mk (1); p->setV ("borrow", 0.7f); p->setV ("mode", (float) RITMICA); p->regenerate();
+        auto names = [&] { juce::StringArray s; for (auto& c : p->part()->chords) s.add (c.name); return s.joinIntoString (" "); };
+        const auto a = names(); p->setV ("mode", (float) ARPEGGIO); p->regenerate(); const auto b = names(); p->varia(); p->regenerate(); const auto c = names();
+        p->setProgLocked (true); const auto pr = p->prog(); const float k = p->v ("key"), sc = p->v ("scale");
+        p->aCaso(); p->regenerate(); const bool keep1 = p->prog() == pr && p->v ("key") == k && p->v ("scale") == sc; const auto d = names();
+        p->loadPreset (5); const bool keep2 = p->prog() == pr && p->v ("key") == k; p->generaGiro(); const bool keep3 = p->prog() == pr;
+        std::printf ("ACCORDI ritmica [%s] arpeggio [%s] varia [%s] -> %s | bloccato: a caso %s [%s], preset %s, genera giro %s\n", a.toRawUTF8(), b.toRawUTF8(), c.toRawUTF8(), a == b && b == c ? "uguali" : "DIVERSI",
+                     keep1 ? "ok" : "NO", d.toRawUTF8(), keep2 ? "ok" : "NO", keep3 ? "ok" : "NO");
+        if (! (a == b && b == c && keep1 && keep2 && keep3)) ++bad;
+    }
     if (mode == "snap")
     {
         auto p = mk (std::getenv ("JPRESET") ? std::atoi (std::getenv ("JPRESET")) : 1);
         run (*p, 1.3, 512);
         if (auto* t = std::getenv ("JTHEME")) skin::cur() = std::atoi (t);
-        if (std::getenv ("JGRID")) p->setV ("arpFig", (float) (kFigs - 1));
+        if (std::getenv ("JGRID")) p->setV ("arpFig", (float) kFigGrid);
         if (std::getenv ("JSLOT")) { p->setSlotChord (5, 3); p->setSlotOffset (2, -2); p->regenerate(); }
         Editor ed (*p); if (std::getenv ("JBROWSE")) ed.browser.open(); if (std::getenv ("JGRID")) ed.gridEdit = true;
         auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, std::getenv ("JX2") ? 2.0f : 1.0f);

@@ -33,9 +33,11 @@ inline Chord slotChord (const Settings& S, int code)
 inline bool canBorrow (int scale, int deg)
 {
     if (scale == ARMONICA) return false;
-    if (isMinorScale (scale)) return deg == 4 || (scale == MINORE && deg == 3);
-    return deg == 3 || (scale == MAGGIORE && deg == 6);
+    if (isMinorScale (scale)) return deg == 4 || (scale == MINORE && deg == 3) || ((scale == MINORE || scale == DORICA) && deg == 1);
+    return deg == 3 || (scale == MAGGIORE && (deg == 6 || deg == 5 || deg == 2));
 }
+// prestiti decisi dal giro stesso (non dal seme della suonata): lo stesso giro ha sempre gli stessi accordi
+inline juce::uint32 borrowSeed (const std::vector<int>& prog, int slot) { juce::uint32 h = 2166136261u; for (int x : prog) h = (h ^ (juce::uint32) (x + 1)) * 16777619u; return h * 97u + 5u + (juce::uint32) slot * 7919u; }
 inline std::array<bool, 12> scaleSet (int key, int scale) { std::array<bool, 12> a {}; for (int i = 0; i < 7; ++i) a[(size_t) ((key + scaleSteps (scale)[i]) % 12)] = true; return a; }
 inline std::array<bool, 12> pentaSet (int key, int scale)
 {
@@ -399,12 +401,12 @@ struct Gen
     }
     void arpeggio()
     {
-        const bool useGrid = S.arpFig == kFigs - 1;
+        const bool useGrid = S.arpFig == kFigGrid;
         const auto& R = ritOf (S.arpRit);
         const int steps = useGrid ? 16 : (int) std::strlen (R.steps);
         const double st = 4.0 / steps; const bool tripl = steps == 12;
         auto fig = juce::StringArray::fromTokens (S.arpFig == kFigLibera ? S.figSeq.toUpperCase() : juce::String (figOf (S.arpFig).seq), " ", "");
-        for (auto& t : fig) t = t.retainCharacters ("1234BA");
+        for (auto& t : fig) t = t.retainCharacters ("1234BAT");
         fig.removeEmptyStrings();
         if (fig.isEmpty()) fig.add ("B");
         // la battuta-tipo: decisa una volta, poi ripetuta (il motivo si riconosce); la seconda frase del giro di 8 un po' piu' piena
@@ -506,6 +508,16 @@ struct Gen
                 int q = 0;
                 const auto snd = sounding (i);
                 const int nextSlot = slotAt (b * 4.0 + nk * st + 1e-6);
+                if (tk.containsChar ('T'))
+                {   // T: tutto l'accordo arpeggiato a pennata, dal basso all'acuto (velocita' dalla PENNATA), corde che risuonano
+                    const double spread = ms (10.0 + 30.0 * S.strum);
+                    for (size_t z = 0; z < snd.size(); ++z)
+                    {
+                        const int s = snd[z]; const int f = P.voic[(size_t) i].fret[(size_t) s];
+                        add (juce::jmax (0.0, t + h + spread * (double) z), juce::jmax (len, gap * 1.5), s, f, (v + gv) * (z == 0 ? 1.0f : 0.86f), i);
+                    }
+                    continue;
+                }
                 for (auto c : tk)
                 {
                     if (c == 'B' && ! useGrid)
@@ -1129,7 +1141,7 @@ inline Part generate (const Settings& S)
         {
             const int nxt = codeDeg (codeAt ((i + 1) % G.nSlots)) % 10;
             const float pr = S.borrow * (nxt == 0 ? 0.9f : 0.45f);
-            if (G.mr.p (pr)) code += 10;
+            Rng bq (borrowSeed (S.prog, i)); if (bq.p (pr)) code += 10;   // dipende solo dal giro: cambiare modo o VARIA non cambia gli accordi
         }
         Chord c = slotChord (S2, code);
         const Voicing* pv = i > 0 ? &P.voic.back() : nullptr;
@@ -1199,7 +1211,7 @@ inline Part generateComposition (const Settings& S)
             if (codeDeg (code) < 10 && S.borrow > 0.001f && canBorrow (S.scale, codeDeg (code)) && S.slotOv.find (i) == S.slotOv.end())
             {
                 const int nxt = codeDeg (codeAt ((i + 1) % n)) % 10;
-                if (br.p (S.borrow * (nxt == 0 ? 0.9f : 0.45f))) code += 10;
+                Rng bq (borrowSeed (S.prog, i)); if (bq.p (S.borrow * (nxt == 0 ? 0.9f : 0.45f))) code += 10;
             }
             res.push_back (code);
         }
@@ -1467,6 +1479,11 @@ inline juce::String degreeRoman (int code, int scale, int key)
     code = codeDeg (code);
     const auto c = code >= 10 ? borrowedChord (key, scale, code - 10, 0) : diatonic (key, scale, code, 0);
     juce::String s (R[code % 10]); const int i3 = c.third >= 0 ? (c.third - c.root + 12) % 12 : 4;
+    if (code >= 10)
+    {   // preso in prestito: b o # rispetto alla scala maggiore (bII, bIII, bVI, bVII)
+        static const int maj[7] = { 0, 2, 4, 5, 7, 9, 11 }; const int d = ((c.root - key) % 12 + 12) % 12 - maj[code % 10];
+        if (d == -1 || d == 11) s = "b" + s; else if (d == 1) s = "#" + s;
+    }
     if (i3 == 3) s = s.toLowerCase();
     if (c.name.endsWith ("dim")) s += juce::String::fromUTF8 ("\xc2\xb0");
     return s;

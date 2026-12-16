@@ -177,6 +177,17 @@ std::vector<int> Processor::prog() const
     if (r.size() > 8) r.resize (8);
     return r;
 }
+Processor::ProgKeep Processor::keepProg() const
+{
+    ProgKeep k; k.key = v ("key"); k.scale = v ("scale"); k.bars = v ("bars"); k.perBar = v ("perBar"); k.borrow = v ("borrow");
+    k.color = vi ("color") == 0 ? (float) (genreColor (vi ("genre")) + 1) : v ("color");   // colore AUTO: si fissa quello del genere di adesso
+    k.prog = apvts.state.getProperty ("prog"); k.ov = apvts.state.getProperty ("slotOv"); k.off = apvts.state.getProperty ("slotOff"); return k;
+}
+void Processor::putProg (const ProgKeep& k)
+{
+    setV ("key", k.key); setV ("scale", k.scale); setV ("bars", k.bars); setV ("perBar", k.perBar); setV ("borrow", k.borrow); setV ("color", k.color);
+    apvts.state.setProperty ("prog", k.prog, &undo); apvts.state.setProperty ("slotOv", k.ov, &undo); apvts.state.setProperty ("slotOff", k.off, &undo);
+}
 void Processor::setProg (const std::vector<int>& p)
 {
     juce::StringArray s; for (int x : p) s.add (juce::String (x));
@@ -210,6 +221,8 @@ void Processor::clearSlots()
 void Processor::generaGiro()
 {
     undo.beginNewTransaction();
+    const bool lk = progLocked(); const auto keep = keepProg();
+    struct Put { Processor& p; bool on; ProgKeep k; ~Put() { if (on) p.putProg (k); } } put { *this, lk, keep };
     const auto s = juce::Random::getSystemRandom().nextInt (0x7ffffff) | 1;
     const auto np = newProgression (vi ("genre"), vi ("mood"), vi ("scale"), barsOf (vi ("bars")), (juce::uint32) s);
     setProg (np.prog); setSeed ((juce::uint32) s); curPreset = -1; clearSlots();
@@ -253,13 +266,13 @@ void Processor::generaGiro()
     {   // meta' delle volte uno stile del genere, meta' una combinazione nuova di figura e ritmo
         const int st = pick (G.arp); setV ("pat", (float) st);
         if (R.nextFloat() < 0.5f) applyArpStyle (st);
-        else { setV ("arpFig", (float) R.nextInt (kFigLibera)); setV ("arpRit", (float) R.nextInt (kRits)); setV ("arpRot", 0); }
+        else { const auto ga = genreArp (vi ("genre")); const auto pr = ga[(size_t) R.nextInt ((int) ga.size())]; setV ("arpFig", (float) pr.first); setV ("arpRit", (float) pr.second); setV ("arpRot", 0); }
     }
     else if (mode == LEAD) setV ("pat", (float) pick (G.lead));
     else
     {
         setV ("lyBase", (float) lyBaseChoice (R.nextBool() ? pick (G.acc) : 100 + pick (G.rit)));
-        { const int st = pick (G.arp); setV ("lyArp", (float) (1 + st)); if (R.nextFloat() < 0.5f) applyArpStyle (st); else { setV ("arpFig", (float) R.nextInt (kFigLibera)); setV ("arpRit", (float) R.nextInt (kRits)); } }
+        { const int st = pick (G.arp); setV ("lyArp", (float) (1 + st)); if (R.nextFloat() < 0.5f) applyArpStyle (st); else { const auto ga = genreArp (vi ("genre")); const auto pr = ga[(size_t) R.nextInt ((int) ga.size())]; setV ("arpFig", (float) pr.first); setV ("arpRit", (float) pr.second); } }
         setV ("lyLead", (float) (1 + pick (G.lead)));
         for (auto* k : { "seedB", "seedA", "seedL" }) apvts.state.setProperty (k, R.nextInt (0x7ffffff) | 1, &undo);
     }
@@ -267,6 +280,8 @@ void Processor::generaGiro()
 void Processor::aCaso()
 {
     auto& R = juce::Random::getSystemRandom(); undo.beginNewTransaction();
+    const bool lk = progLocked(); const auto keep = keepProg();
+    struct Put { Processor& p; bool on; ProgKeep k; ~Put() { if (on) p.putProg (k); } } put { *this, lk, keep };
     auto rr = [&R] (float a, float b) { return a + (b - a) * R.nextFloat(); };
     const int g = R.nextInt (kGenres); setV ("genre", (float) g); setV ("mood", (float) R.nextInt (kMoods));
     static const int modes[] = { ARPEGGIO, ARPEGGIO, ARPEGGIO, COMPOSIZIONE, COMPOSIZIONE, ACCORDI, RITMICA, RITMICA, LEAD, LEAD };
@@ -602,6 +617,7 @@ void Processor::loadPreset (int i)
 {
     const auto& P = presets(); i = juce::jlimit (0, (int) P.size() - 1, i);
     undo.beginNewTransaction();
+    const bool lk = progLocked(); const auto keepP = keepProg();
     static const juce::StringArray keep { "vol", "listen", "live", "midiOut", "chStr", "play", "tuning" };
     for (auto* prm : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
@@ -614,6 +630,7 @@ void Processor::loadPreset (int i)
         if (! hasFig) applyArpStyle ((int) md == COMPOSIZIONE ? juce::jmax (0, (int) la - 1) : (int) md == ARPEGGIO ? (int) pt : 1);
     }
     setProg (P[(size_t) i].prog); setSeed (1);
+    if (lk) putProg (keepP);
     curPreset = i; presetName = juce::String (P[(size_t) i].name).fromFirstOccurrenceOf (" | ", false, false);
     regenerate();
 }

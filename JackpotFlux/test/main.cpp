@@ -313,6 +313,26 @@ int main (int argc, char** argv)
         }
         return 0;
     }
+    if (std::getenv ("JMODE"))
+    {   // modi: giro e melodie restano nel modo
+        const auto& D = jpg::dstyles();
+        for (int md = 1; md < kModes; ++md)
+        {
+            int out = 0, n = 0; juce::StringArray giri;
+            for (int g = 0; g < (int) D.size(); g += 2)
+            {
+                Processor q; q.scaleMode = md; q.loadGroove (g, -1, 2, modeMinor (md, true), false); auto S = q.snap();
+                const int* ms = modeSteps (S->minor, S->mode); bool in[12] {}; for (int k = 0; k < 7; ++k) in[(S->key + ms[k]) % 12] = true;
+                for (int l = BASS; l < NL; ++l) if (l != CHOP) for (auto& x : S->lane[(size_t) l]) { ++n; out += ! in[x.note % 12]; }
+                if (g < 8) { juce::StringArray cs; for (int k = 0; k < 4; ++k) { int lo = 127; for (auto& x : S->lane[CHORDS]) if (x.t >= k * 4.0f && x.t < k * 4.0f + 0.1f) lo = juce::jmin (lo, x.note); if (lo < 127) cs.add (juce::MidiMessage::getMidiNoteName (lo, true, false, 3)); } giri.add (cs.joinIntoString ("-")); }
+            }
+            std::printf ("MODO %-9s note fuori dal modo %d su %d | bassi degli accordi: %s\n", modeName (md), out, n, giri.joinIntoString ("  ").toRawUTF8());
+        }
+        Processor a; a.scaleMode = MO_LIDIA; a.loadGroove (3, -1, 0, false, false); juce::MemoryBlock mb; a.getStateInformation (mb);
+        Processor b; b.setStateInformation (mb.getData(), (int) mb.getSize());
+        std::printf ("PROGETTO: modo salvato %s, note uguali %s\n", b.scaleMode == MO_LIDIA && b.snap()->mode == MO_LIDIA ? "ok" : "NO", b.snap()->lane[MEL] == a.snap()->lane[MEL] ? "ok" : "NO"); std::printf ("  mel %d vs %d, primo t %.4f vs %.4f note %d vs %d\n", (int) a.snap()->lane[MEL].size(), (int) b.snap()->lane[MEL].size(), a.snap()->lane[MEL][0].t, b.snap()->lane[MEL][0].t, a.snap()->lane[MEL][0].note, b.snap()->lane[MEL][0].note);
+        return 0;
+    }
     if (std::getenv ("JMAC"))
     {   // le macro sulle parti melodiche
         const auto& D = jpg::dstyles(); const char* nm[NL] = { "KICK", "SNARE", "HATS", "PERC", "808", "ACCORDI", "CHITARRA", "PAD", "ARP", "MEL", "CONTRO", "CHOP" };

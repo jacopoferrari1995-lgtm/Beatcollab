@@ -27,6 +27,15 @@ inline const int* scaleSteps (int s)
     return st[juce::jlimit (0, kScales - 1, s)];
 }
 inline bool isMinorScale (int s) { return s <= FRIGIA; }
+// grafia delle note: bemolli nelle tonalita' con i bemolli in chiave (Fa, Sib, Mib, Lab, Reb e i loro modi)
+inline const char* noteNameFlat (int pc) { static const char* n[12] = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" }; return n[((pc % 12) + 12) % 12]; }
+inline bool prefersFlats (int key, int scale)
+{
+    static const int parentOff[kScales] = { 3, 3, 10, 8, 0, 7 };   // tonica della maggiore "madre": minore +3, dorica -2, frigia -4, misolidia -5
+    const int p = (key + parentOff[juce::jlimit (0, kScales - 1, scale)]) % 12;
+    return p == 5 || p == 10 || p == 3 || p == 8 || p == 1;
+}
+inline const char* spell (int pc, bool flats) { return flats ? noteNameFlat (pc) : noteName (pc); }
 
 struct Chord
 {
@@ -46,12 +55,18 @@ inline Chord diatonic (int key, int scale, int deg, int color)
     c.tones = { c.root, t3, t5 }; c.third = t3; c.fifth = t5;
     const int i3 = (t3 - c.root + 12) % 12, i5 = (t5 - c.root + 12) % 12, i7 = (t7 - c.root + 12) % 12, i9 = (t9 - c.root + 12) % 12;
     juce::String q = i3 == 3 ? (i5 == 6 ? "dim" : "m") : (i5 == 8 ? "aug" : "");
-    if (color == 1 || color == 2) { c.tones.push_back (t7); q = q == "m" ? (i7 == 10 ? "m7" : "m(maj7)") : q == "dim" ? (i7 == 9 ? "dim7" : "m7b5") : (i7 == 11 ? "maj7" : "7"); }
-    if (color == 2 && i9 == 2) { c.tones.push_back (t9); q = q.replace ("7", "9"); if (q == "maj9" || q == "m9" || q == "9") {} else q += "(9)"; }
+    if (color == 1 || color == 2) { c.tones.push_back (t7); q = q == "m" ? (i7 == 10 ? "m7" : "m(maj7)") : q == "dim" ? (i7 == 9 ? "dim7" : "m7b5") : q == "aug" ? (i7 == 11 ? "maj7#5" : "7#5") : (i7 == 11 ? "maj7" : "7"); }
+    if (color == 2 && i9 == 2)
+    {
+        c.tones.push_back (t9);
+        if (q == "maj7" || q == "m7" || q == "7") q = q.replace ("7", "9");
+        else if (q == "m(maj7)") q = "m(maj9)";
+        else q += "(9)";
+    }
     const int s4 = pcOf (deg + 3), t6 = pcOf (deg + 5), i4 = (s4 - c.root + 12) % 12, i6 = (t6 - c.root + 12) % 12;
     if (color == 3)
     {
-        if (i9 == 2 && i5 == 7) { c.tones.push_back (t9); q += "add9"; }
+        if (i9 == 2 && i5 == 7) { c.tones.push_back (t9); q = q == "m" ? "m(add9)" : q + "add9"; }
         else if (i5 == 7 && i4 == 5) { c.tones = { c.root, s4, t5 }; c.third = -1; q = "sus4"; }
     }
     // colori scelti accordo per accordo; se la nota non e' nella scala resta la triade
@@ -59,15 +74,38 @@ inline Chord diatonic (int key, int scale, int deg, int color)
     if (color == 5 && i4 == 5 && i5 == 7) { c.tones = { c.root, s4, t5 }; c.third = -1; q = "sus4"; }
     if (color == 6 && i9 == 2 && i5 == 7) { c.tones.push_back (t9); q = q == "m" ? "m(add9)" : q + "add9"; }
     if (color == 7 && i6 == 9 && i5 == 7) { c.tones.push_back (t6); q += "6"; }
-    c.name = juce::String (noteName (c.root)) + q;
+    if (color == 8 && i4 == 5 && i5 == 7)
+    {   // 7sus4: quarta al posto della terza, settima minore (sul V e sui gradi con la b7)
+        c.tones = { c.root, s4, t5 }; c.third = -1;
+        if (i7 == 10) { c.tones.push_back (t7); q = "7sus4"; } else q = "sus4";
+    }
+    if (color == 9 && i9 == 2)
+    {   // undicesima: m11 sui minori con la b7 (neo soul); sui maggiori e dominanti resta la nona (l'11 naturale stona sulla terza maggiore)
+        if (i3 == 3 && i5 == 7 && i7 == 10 && i4 == 5) { c.tones = { c.root, t3, t5, t7, t9, s4 }; q = "m11"; }
+        else if (i3 == 4 && i5 == 7) { c.tones = { c.root, t3, t5, t7, t9 }; q = i7 == 11 ? "maj9" : "9"; }
+    }
+    if (color == 10 && i9 == 2 && i5 == 7)
+    {   // 6/9: sesta e nona, senza settima (maggiore; sui minori solo se la sesta e' maggiore, dorica)
+        if (i6 == 9) { c.tones = { c.root, t3, t5, t6, t9 }; q = (i3 == 3 ? "m6/9" : "6/9"); }
+        else { c.tones.push_back (t9); q = q == "m" ? "m(add9)" : q + "add9"; }
+    }
+    c.name = juce::String (spell (c.root, prefersFlats (key, scale))) + q;
     return c;
 }
 // accordi presi in prestito (interscambio modale), usati solo con INTERSCAMBIO > 0
 inline Chord borrowedChord (int key, int scale, int deg, int color)
 {
     // in minore: il V maggiore (dall'armonica) e il IV maggiore (dalla dorica); in maggiore: il iv minore e il bVII (dalla minore)
-    if (isMinorScale (scale)) { Chord c = diatonic (key, deg == 4 ? ARMONICA : DORICA, deg, color); c.borrowed = true; c.deg = deg; return c; }
-    Chord c = diatonic (key, MINORE, deg, color); c.borrowed = true; return c;
+    // in minore anche il bII maggiore (napoletano, dalla frigia); in maggiore anche bIII e bVI (dalla minore)
+    Chord c = isMinorScale (scale) ? diatonic (key, deg == 4 ? ARMONICA : deg == 1 ? FRIGIA : DORICA, deg, color) : diatonic (key, MINORE, deg, color);
+    c.borrowed = true; c.deg = deg;
+    // grafia: i gradi abbassati (bII, bIII, bVI, bVII) si scrivono con il bemolle, gli altri come la tonalita'
+    static const int maj[7] = { 0, 2, 4, 5, 7, 9, 11 }; const int dd = ((c.root - key) % 12 + 12) % 12 - maj[deg % 7];
+    const bool flats = (dd == -1 || dd == 11) || prefersFlats (key, scale);
+    const juce::String oldRoot (noteName (c.root)), oldFlat (noteNameFlat (c.root));
+    const auto q = c.name.startsWith (oldFlat) && oldFlat.length() == 2 ? c.name.substring (2) : c.name.substring (c.name.startsWith (oldRoot) ? oldRoot.length() : 1);
+    c.name = juce::String (spell (c.root, flats)) + q;
+    return c;
 }
 
 // progressioni per genere (gradi 0..6). Sono giri tipici, tutti diatonici; il prestito si aggiunge a parte
@@ -328,7 +366,7 @@ inline const char* modeName (int m) { static const char* n[kModes] = { "ACCORDI"
 // figura = l'ordine in cui la mano prende le voci dell'accordo. 1 = la voce piu' acuta, 2 la seconda dall'alto, 3, 4; B = basso, A = basso alternato.
 // Due cifre insieme = pizzicate insieme. La figura segue qualsiasi voicing e ricomincia a ogni cambio d'accordo.
 struct Fig { const char* name; const char* seq; };
-constexpr int kFigs = 21;
+constexpr int kFigs = 26;
 inline const Fig& figOf (int i)
 {
     static const Fig F[kFigs] = {
@@ -337,10 +375,15 @@ inline const Fig& figOf (int i)
         { "ROLL A TRE", "B 2 1" }, { "PINZA", "B1 3 2 3" }, { "DIADI", "B 12 3 12" }, { "CASCATA", "1 2 3 4 B" },
         { "ALTERNATO", "B 1 A 1" }, { "INTRECCIO", "B 2 1 2 A 2 1 3" },
         { "1-3-4-2", "1 3 4 2" }, { "3-1-2-4", "3 1 2 4" }, { "2-1-3-B", "2 1 3 B" }, { "4-2-3-1", "4 2 3 1" }, { "2-4-1-3", "2 4 1 3" },
-        { "LIBERA", "" }, { "GRIGLIA", "" } };
+        { "LIBERA", "" }, { "GRIGLIA", "" },
+        // dalle canzoni: T = accordo intero arpeggiato a pennata (dal basso all'acuto, veloce come PENNATA)
+        { "PENNATA E ARPEGGIO", "T 1 2 1" }, { "OSTINATO", "B 3 1 3 2 3 1 3" }, { "PEDALE BASSO", "B 1 B 2 B 3 B 2" },
+        { "R&B SPEZZATO", "B 23 1 23" }, { "DISCESA LUNGA", "1 2 3 4 3 2" } };
     return F[juce::jlimit (0, kFigs - 1, i)];
 }
-constexpr int kFigLibera = kFigs - 2;
+constexpr int kFigLibera = 19, kFigGrid = 20;   // le due figure speciali (le nuove si aggiungono dopo, per non cambiare i progetti salvati)
+inline bool figSpecial (int i) { return i == kFigLibera || i == kFigGrid; }
+inline int randomFigIdx (juce::Random& r) { int i; do i = r.nextInt (kFigs); while (figSpecial (i)); return i; }
 // figura casuale ma suonabile: 3-8 note, mai la stessa voce due volte di fila, il basso al massimo due volte
 inline juce::String randomFigure (juce::Random& r)
 {
@@ -357,13 +400,14 @@ inline juce::String randomFigure (juce::Random& r)
 }
 // ritmo: x nota, X nota accentata, - niente. 16 passi (sedicesimi) o 12 (terzine)
 struct Rit { const char* name; const char* steps; };
-constexpr int kRits = 10;
+constexpr int kRits = 14;
 inline const Rit& ritOf (int i)
 {
     static const Rit R[kRits] = {
         { "OTTAVI", "X-x-x-x-X-x-x-x-" }, { "SEDICESIMI", "Xxxxxxxxxxxxxxxx" }, { "PUNTATO 3+3+2", "X--x--x-X--x--x-" }, { "OTTAVO + 2 SEDIC.", "X-xxx-xxX-xxx-xx" },
         { "TERZINE", "XxxxxxXxxxxx" }, { "SINCOPATO", "X-x--x-xX-x--x-x" }, { "SEMIMINIME", "X---x---X---x---" }, { "LUNGA E CORSA", "X---x---X-xxxxx-" },
-        { "TRAP SPARSO", "X--x--x---x-x---" }, { "SHUFFLE", "X-xx-xX-xx-x" } };
+        { "TRAP SPARSO", "X--x--x---x-x---" }, { "SHUFFLE", "X-xx-xX-xx-x" },
+        { "3+3+3+3+4", "X--x--x--x--x---" }, { "ARIOSO", "X-------X-----x-" }, { "GALOPPO", "Xxx-Xxx-Xxx-Xxx-" }, { "SPINTA IN LEVARE", "X--x-x--X--x-x-x" } };
     return R[juce::jlimit (0, kRits - 1, i)];
 }
 // gli stili dell'arpeggio sono combinazioni pronte di figura e ritmo
@@ -373,9 +417,27 @@ inline std::pair<int, int> arpStyle (int style)
     return M[juce::jlimit (0, 11, style)];
 }
 
+// figura e ritmo che stanno bene a ogni genere (come lo suonano nei pezzi veri)
+inline std::vector<std::pair<int, int>> genreArp (int g)
+{
+    switch (g)
+    {
+        case TRAP: return { { 6, 8 }, { 3, 10 }, { 22, 0 }, { 0, 10 }, { 1, 13 } };
+        case DRILL: return { { 12, 4 }, { 6, 4 }, { 2, 4 }, { 22, 4 } };
+        case EMO: case MIDWEST: case SHOEGAZE: return { { 22, 1 }, { 22, 0 }, { 13, 5 }, { 25, 1 }, { 11, 1 } };
+        case RNB: case NEOSOUL: case GOSPEL: return { { 24, 5 }, { 24, 0 }, { 21, 11 }, { 5, 0 }, { 7, 5 } };
+        case POP: return { { 21, 0 }, { 21, 11 }, { 0, 0 }, { 2, 0 }, { 23, 0 } };
+        case FOLK: case CINEMA: return { { 7, 0 }, { 23, 0 }, { 2, 4 }, { 8, 4 }, { 21, 11 } };
+        case LOFI: case BOOMBAP: return { { 24, 0 }, { 10, 9 }, { 4, 6 }, { 21, 11 }, { 5, 9 } };
+        case REGGAETON: case LATIN: case AFRO: case AMAPIANO: return { { 6, 13 }, { 1, 12 }, { 24, 13 }, { 12, 2 } };
+        case ROCK: case FUNK: return { { 12, 12 }, { 3, 1 }, { 7, 0 }, { 23, 12 } };
+        case HOUSE: case GARAGE: return { { 1, 13 }, { 6, 1 }, { 3, 10 } };
+        default: return { { 3, 1 }, { 22, 1 }, { 25, 10 }, { 15, 8 }, { 6, 8 } };   // plugg, phonk, rage, hyperpop, sperimentale
+    }
+}
 // colori dell'accordo (nel menu di ogni accordo)
-constexpr int kColors = 8;
-inline const char* colorName (int c) { static const char* n[kColors] = { "TRIADE", "SETTIMA", "NONA", "SUS / ADD9", "SUS2", "SUS4", "ADD9", "SESTA" }; return n[juce::jlimit (0, kColors - 1, c)]; }
+constexpr int kColors = 11;
+inline const char* colorName (int c) { static const char* n[kColors] = { "TRIADE", "SETTIMA", "NONA", "SUS / ADD9", "SUS2", "SUS4", "ADD9", "SESTA", "7SUS4", "UNDICESIMA", "6/9" }; return n[juce::jlimit (0, kColors - 1, c)]; }
 struct Settings
 {
     int key = 9, scale = MINORE, genre = TRAP, mode = ARPEGGIO, pattern = 0, vstyle = V_OPEN, tuning = STANDARD;

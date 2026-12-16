@@ -196,7 +196,9 @@ public:
     int overlay = OV_NONE; void closeOverlay();
     juce::Rectangle<float> ovR, ovCloseR;
     // inizio
-    juce::Rectangle<float> stFileR, stCapR, stGenreR, stAllR, stPickR; std::vector<juce::Rectangle<float>> stFamR; int stFam = 0;
+    juce::Rectangle<float> stFileR, stCapR, stGenreR, stAllR, stPickR, stEmptyR, stGiroR, projR;
+    void projectMenu(); juce::File projDir() const { return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot").getChildFile ("Flux").getChildFile ("Progetti"); }
+    void afterLoad(); std::vector<juce::Rectangle<float>> stFamR; int stFam = 0;
     void paintStart (juce::Graphics&); bool startMouseDown (juce::Point<float>);
     // il file che hai portato
     int fileAsIs = 1, fileBuildAll = 1, anGroove = -1; std::array<bool, 9> filePick {};

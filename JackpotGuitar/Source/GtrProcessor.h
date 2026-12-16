@@ -42,6 +42,11 @@ public:
 
     // giro e seme: stanno nello stato (con annulla / ripeti)
     std::vector<int> prog() const;
+    // GIRO BLOCCATO: A CASO, GENERA GIRO e i preset non toccano accordi, tonalita', scala, lunghezza, colore e prestiti
+    bool progLocked() const { return (bool) apvts.state.getProperty ("lockProg", false); }
+    void setProgLocked (bool b) { apvts.state.setProperty ("lockProg", b, nullptr); }
+    struct ProgKeep { float key = 0, scale = 0, bars = 0, perBar = 0, color = 0, borrow = 0; juce::var prog, ov, off; };
+    ProgKeep keepProg() const; void putProg (const ProgKeep&);
     void setProg (const std::vector<int>& p);
     juce::uint32 seed() const { return (juce::uint32) (int) apvts.state.getProperty ("seed", 1); }
     void setSeed (juce::uint32 s) { apvts.state.setProperty ("seed", (int) (s & 0x7fffffff), &undo); }

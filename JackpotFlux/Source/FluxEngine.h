@@ -58,6 +58,29 @@ inline const char* secName (int s) { static const char* n[NSEC] = { "INTRO", "ST
 inline const char* secShort (int s) { static const char* n[NSEC] = { "INTRO", "STROFA", "HOOK", "BRIDGE", "OUTRO", "PRE", "BREAK" }; return n[juce::jlimit (0, NSEC - 1, s)]; }
 inline int secAt (int i) { static const int o[NSEC] = { S_INTRO, S_STROFA, S_PRE, S_HOOK, S_BRIDGE, S_BREAK, S_OUTRO }; return o[juce::jlimit (0, NSEC - 1, i)]; }   // ordine musicale
 
+// ---- modi (scale): naturale, dorica, frigia, lidia, misolidia, armonica
+enum ScaleMode { MO_NAT = 0, MO_DORICA, MO_FRIGIA, MO_LIDIA, MO_MISOLIDIA, MO_ARMONICA, kModes };
+inline const char* modeName (int m) { static const char* n[kModes] = { "naturale", "dorica", "frigia", "lidia", "misolidia", "armonica" }; return n[juce::jlimit (0, kModes - 1, m)]; }
+inline const char* modeShort (int m) { static const char* n[kModes] = { "", " dor", " frig", " lid", " mixo", " arm" }; return n[juce::jlimit (0, kModes - 1, m)]; }
+inline bool modeMinor (int m, bool minorIfNat) { return m == MO_NAT ? minorIfNat : (m == MO_DORICA || m == MO_FRIGIA || m == MO_ARMONICA); }
+inline const int* modeSteps (bool minor, int m)
+{
+    static const int st[kModes + 1][7] = { { 0, 2, 3, 5, 7, 8, 10 }, { 0, 2, 3, 5, 7, 9, 10 }, { 0, 1, 3, 5, 7, 8, 10 }, { 0, 2, 4, 6, 7, 9, 11 }, { 0, 2, 4, 5, 7, 9, 10 }, { 0, 2, 3, 5, 7, 8, 11 }, { 0, 2, 4, 5, 7, 9, 11 } };
+    return m == MO_NAT ? st[minor ? 0 : kModes] : st[juce::jlimit (1, kModes - 1, m)];
+}
+// giri tipici di ogni modo (fondamentale in semitoni dalla tonica + qualita'): tutte note del modo, con la nota caratteristica in evidenza
+inline const std::vector<std::vector<jpg::Chd>>& modalGiri (int m)
+{
+    using namespace jpg::qnames;
+    static const std::vector<std::vector<jpg::Chd>> G[kModes] = {
+        {},
+        { { { 0, Qm }, { 5, QM } }, { { 0, Qm }, { 2, Qm }, { 3, QM }, { 5, QM } }, { { 0, Qm }, { 10, QM }, { 5, QM }, { 0, Qm } }, { { 0, Qm7 }, { 5, Q7 } } },                 // dorica: il IV maggiore
+        { { { 0, Qm }, { 1, QM } }, { { 0, Qm }, { 1, QM }, { 3, QM }, { 1, QM } }, { { 0, Qm }, { 10, Qm }, { 8, QM }, { 1, QM } }, { { 0, Qm }, { 1, QM }, { 0, Qm }, { 8, QM } } }, // frigia: il bII
+        { { { 0, QM }, { 2, QM } }, { { 0, QM }, { 2, QM }, { 4, Qm }, { 2, QM } }, { { 0, QM7 }, { 2, QM }, { 9, Qm }, { 7, QM } }, { { 0, QM }, { 7, QM }, { 2, QM }, { 0, QM } } },     // lidia: il II maggiore
+        { { { 0, QM }, { 10, QM }, { 5, QM }, { 0, QM } }, { { 0, QM }, { 10, QM } }, { { 0, QM }, { 7, Qm }, { 10, QM }, { 5, QM } }, { { 0, Q7 }, { 5, QM } } },                     // misolidia: il bVII
+        { { { 0, Qm }, { 5, Qm }, { 7, QM }, { 0, Qm } }, { { 0, Qm }, { 8, QM }, { 7, QM }, { 7, QM } }, { { 0, Qm }, { 2, Qdim }, { 7, QM }, { 0, Qm } }, { { 0, Qm }, { 8, QM }, { 5, Qm }, { 7, Q7 } } } }; // armonica: il V maggiore
+    return G[juce::jlimit (0, kModes - 1, m)];
+}
 struct Note { float t, len; int note; int vel; bool operator== (const Note& o) const { return t == o.t && len == o.len && note == o.note && vel == o.vel; } };          // t e len in battiti dall'inizio del pattern (0..32)
 struct Rule { int from = BASS, to = MEL, type = DIRADA; bool on = true; };
 struct Snap
@@ -66,6 +89,7 @@ struct Snap
     std::vector<Rule> rules;
     std::array<bool, NL> var {}, mute {};
     int key = 9; bool minor = true; int fam = 0;
+    int mode = 0;                        // modo: 0 naturale (minore o maggiore), poi DORICA, FRIGIA, LIDIA, MISOLIDIA, ARMONICA
     std::array<bool, kDR> rowMute {};   // righe del sequencer di batteria spente
     int melChar = 0;                     // carattere con cui e' stata scritta la melodia
     bool chopLoop = false;               // la corsia CHOP e' il tuo sample: suona intero, a tempo, senza effetti di macro e regole
@@ -180,7 +204,7 @@ inline int autoGiro (int g, bool minor, juce::uint32 seed)
     auto& v = c.empty() ? any : c; if (v.empty()) return -1;
     return v[(size_t) (seed % (juce::uint32) v.size())];
 }
-struct GenOpts { int melChar = -1; int section = -1; int drumBank = -1; juce::uint32 drumSeed = 0; };
+struct GenOpts { int melChar = -1; int section = -1; int drumBank = -1; juce::uint32 drumSeed = 0; int mode = 0; };
 inline Snap makeFromGroove (int g, int giro, int key, bool minor, bool half, juce::uint32 seed, const Fixed* fx = nullptr, GenOpts opt = {})
 {
     Snap S; S.key = key; S.minor = minor; for (auto& v : S.var) v = true; S.var[KICK] = false; S.var[SNARE] = false;
@@ -192,7 +216,12 @@ inline Snap makeFromGroove (int g, int giro, int key, bool minor, bool half, juc
     // giro
     const auto& PB = jpg::progBank(); int gi = giro >= 0 && giro < (int) PB.size() ? giro : autoGiro (g, minor, seed);
     std::vector<jpg::Chd> ch; if (gi >= 0) { ch = PB[(size_t) gi].ch; S.minor = PB[(size_t) gi].minor; } else ch = { { 0, minor ? 0 : 1 } };
-    if (fx != nullptr && ! fx->giro.empty()) { ch = fx->giro; S.minor = minor; }
+    if (opt.mode > 0)
+    {   // modo scelto: il giro viene dai giri del modo (il numero del giro sceglie quale, AUTO lo pesca dal seme)
+        const auto& MG = modalGiri (opt.mode); ch = MG[(size_t) ((giro >= 0 ? giro : (int) (seed % 97u)) % (int) MG.size())];
+        S.minor = modeMinor (opt.mode, minor); S.mode = opt.mode;
+    }
+    if (fx != nullptr && ! fx->giro.empty()) { ch = fx->giro; S.minor = minor; S.mode = 0; }
     // ---- batteria: il generatore del sequencer del Sampler (stessa logica, sui ruoli), 8 battute con le variazioni di fine frase
     std::vector<Note> drum808;
     {
@@ -263,6 +292,7 @@ inline void renderBar (const Snap& S, const Macros& M, juce::uint32 seed, int ab
     for (int l = 0; l < NL; ++l)
     {
         if (mute[(size_t) l]) continue;
+        if (S.lane[(size_t) l].empty()) continue;   // corsia vuota in questa sezione: niente ghost, roll o fill
         if (l == CHOP && S.chopLoop)
         {   // il sample dell'utente: le note cosi' come sono (niente spazio, densita', umanita')
             for (auto& n : S.lane[CHOP]) { const float t = n.t - pb * BPB; if (t >= -1e-3f && t < BPB) tmp.add ({ CHOP, n.note, n.vel, juce::jmax (0.0f, t), n.len }); }
@@ -416,7 +446,7 @@ inline void renderBar (const Snap& S, const Macros& M, juce::uint32 seed, int ab
             if (keep) tmp.ev[k++] = e;
         }
         tmp.n = k;
-        if (R.type == ROLL)
+        if (R.type == ROLL && ! mute[(size_t) R.to] && ! S.lane[(size_t) R.to].empty())
         {
             int prev = -1; const int cnt = tmp.n;
             for (int q = 0; q < cnt; ++q) if (tmp.ev[q].lane == R.from)
@@ -428,7 +458,8 @@ inline void renderBar (const Snap& S, const Macros& M, juce::uint32 seed, int ab
     }
     // passaggi fra le sezioni del brano
     auto drop = [&tmp] (auto pred) { int k = 0; for (int q = 0; q < tmp.n; ++q) if (! pred (tmp.ev[q])) tmp.ev[k++] = tmp.ev[q]; tmp.n = k; };
-    if (role == R_FILL && ! mute[SNARE])
+    auto plays = [&] (int l) { return ! mute[(size_t) l] && ! S.lane[(size_t) l].empty(); };   // i passaggi non fanno suonare una corsia muta o vuota
+    if (role == R_FILL && plays (SNARE))
     {   // fill: l'ultimo battito diventa un giro di rullante che cresce, la cassa si ferma
         drop ([] (const Ev& e) { return e.t >= 3.0f && (e.lane == SNARE || e.lane == PERC || (e.lane == KICK && e.t >= 3.25f)); });
         const bool trip = (hsh (seed, 400u, (juce::uint32) absBar) & 1) != 0; const float st = trip ? 1.0f / 6.0f : 0.25f;
@@ -437,15 +468,15 @@ inline void renderBar (const Snap& S, const Macros& M, juce::uint32 seed, int ab
     else if (role == R_BUILD)
     {   // salita verso l'hook: rullante a ottavi poi sedicesimi in crescendo, cassa solo sull'uno, tutto si ferma sull'ultimo mezzo battito
         drop ([] (const Ev& e) { return e.lane == SNARE || e.lane == PERC || (e.lane == KICK && e.t > 0.01f); });
-        if (! mute[SNARE] || ! mute[KICK]) { int k = 0; for (float t = 0; t < 3.5f - 1e-3f; t += (t < 2.0f ? 0.5f : 0.25f), ++k) tmp.add ({ SNARE, 38, juce::jlimit (1, 127, 50 + k * 5), t, 0.2f }); }
+        if (plays (SNARE)) { int k = 0; for (float t = 0; t < 3.5f - 1e-3f; t += (t < 2.0f ? 0.5f : 0.25f), ++k) tmp.add ({ SNARE, 38, juce::jlimit (1, 127, 50 + k * 5), t, 0.2f }); }
         drop ([] (const Ev& e) { return e.t >= 3.5f; });
     }
     else if (role == R_DROP)
     {   // arrivo: cassa e 808 sull'uno, pieni
         bool k0 = false; for (int q = 0; q < tmp.n; ++q) if (tmp.ev[q].lane == KICK && tmp.ev[q].t < 0.05f) { k0 = true; tmp.ev[q].vel = 124; }
-        if (! k0 && ! mute[KICK]) tmp.add ({ KICK, 36, 124, 0.0f, 0.25f });
+        if (! k0 && plays (KICK)) tmp.add ({ KICK, 36, 124, 0.0f, 0.25f });
         for (int q = 0; q < tmp.n; ++q) if (tmp.ev[q].lane == BASS && tmp.ev[q].t < 0.05f) tmp.ev[q].vel = 124;
-        if (! mute[PERC]) tmp.add ({ PERC, 49, 108, 0.0f, 2.0f });   // crash sull'arrivo
+        if (plays (PERC)) tmp.add ({ PERC, 49, 108, 0.0f, 2.0f });   // crash sull'arrivo
     }
     // umanita': ogni genere ha il suo modo di stare sul tempo (la cassa resta il riferimento), piu' piccole oscillazioni
     if (M.human > 0.001f)

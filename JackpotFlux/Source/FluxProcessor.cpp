@@ -63,7 +63,7 @@ void Processor::makeVariants (int lane, int n, bool append, int style)
         if (lane == MEL) o.melChar = melCharSel >= 0 ? melCharSel : (base + k) % kMelChars;
         Fixed F2 = F;
         if (style >= 0 && lane == -4) F2.has[BASS] = false;   // batteria di un altro stile: l'808 la segue
-        const Snap A = makeFromGroove (style >= 0 && lane == -4 ? style : groove, giro, M->key, M->minor, half, (juce::uint32) rng.nextInt() | 1u, &F2, o);
+        const Snap A = makeFromGroove (style >= 0 && lane == -4 ? style : groove, giro, M->key, M->minor, half, (juce::uint32) rng.nextInt() | 1u, &F2, withMode (o));
         std::array<std::vector<Note>, NL> v {}; int cnt = 0;
         if (style >= 0 && lane == -4) { v[BASS] = A.lane[BASS]; }
         for (int l = 0; l < NL; ++l) if (target (l)) { v[(size_t) l] = A.lane[(size_t) l]; cnt += (int) A.lane[(size_t) l].size(); }
@@ -217,8 +217,8 @@ void Processor::rebuildSection (int s)
     const juce::uint32 sd = hsh (seed.load(), 0x51u + (juce::uint32) s * 977u + (juce::uint32) rng.nextInt (1 << 20));
     GenOpts o; o.section = s;
     auto take = [&] (const Snap& A, std::initializer_list<int> ls) { for (int l : ls) { secOv[(size_t) s][(size_t) l] = A.lane[(size_t) l]; secHas[(size_t) s][(size_t) l] = true; } };
-    if (s == S_STROFA) { const Snap A = makeFromGroove (groove, giro, M->key, M->minor, half, sd, fx(), o); take (A, { HATS, PERC, MEL, COUNTER, ARP, CHOP }); }
-    else if (s == S_PRE) { o.melChar = MC_RITMICA; const Snap A = makeFromGroove (groove, giro, M->key, M->minor, half, sd, fx(), o); take (A, { MEL, ARP }); }
+    if (s == S_STROFA) { const Snap A = makeFromGroove (groove, giro, M->key, M->minor, half, sd, fx(), withMode (o)); take (A, { HATS, PERC, MEL, COUNTER, ARP, CHOP }); }
+    else if (s == S_PRE) { o.melChar = MC_RITMICA; const Snap A = makeFromGroove (groove, giro, M->key, M->minor, half, sd, fx(), withMode (o)); take (A, { MEL, ARP }); }
     else if (s == S_BRIDGE)
     {
         const int curGiro = giro >= 0 ? giro : autoGiro (groove, M->minor, seed.load());
@@ -226,7 +226,7 @@ void Processor::rebuildSection (int s)
         if (cand.empty()) for (int i = 0; i < (int) PB.size(); ++i) if (i != curGiro && PB[(size_t) i].minor == M->minor) cand.push_back (i);
         const int alt = cand.empty() ? giro : cand[(size_t) (sd % (juce::uint32) cand.size())];
         const bool keepFix = fixedOn && ! fixed.giro.empty();
-        const Snap A = makeFromGroove (groove, keepFix ? giro : alt, M->key, M->minor, half, sd, keepFix ? fx() : nullptr, o);
+        const Snap A = makeFromGroove (groove, keepFix ? giro : alt, M->key, M->minor, half, sd, keepFix ? fx() : nullptr, withMode (o));
         take (A, { HATS, PERC, BASS, CHORDS, GUITAR, PAD, ARP, MEL, COUNTER, CHOP });
     }
 }
@@ -246,7 +246,7 @@ void Processor::loadStarter (int s, int key, bool minor)
 void Processor::loadGroove (int g, int gi, int key, bool minor, bool h, bool rem)
 {
     if (rem) remember();
-    if (gi >= 0 && gi < (int) jpg::progBank().size() && jpg::progBank()[(size_t) gi].minor != minor) gi = -1;
+    if (scaleMode == 0 && gi >= 0 && gi < (int) jpg::progBank().size() && jpg::progBank()[(size_t) gi].minor != minor) gi = -1;
     const bool newGroove = g != groove;
     groove = g; giro = gi; half = h;
     if (fixedOn && key != fixedKey)
@@ -256,7 +256,7 @@ void Processor::loadGroove (int g, int gi, int key, bool minor, bool h, bool rem
         fixedKey = key;
     }
     GenOpts opt; opt.melChar = melCharSel; opt.section = S_HOOK;
-    auto S = std::make_shared<Snap> (makeFromGroove (g, gi, key, minor, h, seed.load(), fx(), opt));
+    auto S = std::make_shared<Snap> (makeFromGroove (g, gi, key, minor, h, seed.load(), fx(), withMode (opt)));
     // stesso groove (cambi tonalita', giro, half, nuova idea): restano i tuoi mute. Groove nuovo: l'arrangiamento del genere
     // e i suoni consigliati sulle corsie che usano i synth interni
     if (! newGroove) { auto old = snap(); S->mute = old->mute; }
@@ -311,7 +311,7 @@ void Processor::octave (int lane, int dir, const std::vector<int>* only)
 void Processor::rerollLane (int lane)
 {
     remember();
-    auto S = snap(); GenOpts opt; opt.melChar = melCharSel; opt.section = mainSec; const auto other = makeFromGroove (groove, giro, S->key, S->minor, half, (juce::uint32) rng.nextInt() | 1u, fx(), opt);
+    auto S = snap(); GenOpts opt; opt.melChar = melCharSel; opt.section = mainSec; const auto other = makeFromGroove (groove, giro, S->key, S->minor, half, (juce::uint32) rng.nextInt() | 1u, fx(), withMode (opt));
     edit ([lane, &other] (Snap& s) { s.lane[(size_t) lane] = other.lane[(size_t) lane]; });
     remember();
 }
@@ -477,7 +477,7 @@ void Processor::loadDrumPreset (int style, int bank, juce::uint32 dseed, const j
     if (keepBass) { F.lane[BASS] = M->lane[BASS]; F.has[BASS] = true; } else F.has[BASS] = false;
     F.giro = currentGiro();   // stesso giro: l'808 nuovo suona le stesse note
     GenOpts o; o.section = mainSec; o.drumBank = bank; o.drumSeed = dseed != 0 ? dseed : 1u + (juce::uint32) bank;
-    const Snap A = makeFromGroove (style, giro, M->key, M->minor, half, seed.load(), &F, o);
+    const Snap A = makeFromGroove (style, giro, M->key, M->minor, half, seed.load(), &F, withMode (o));
     edit ([&] (Snap& s) { for (int l = KICK; l <= PERC; ++l) if (! lockLane[(size_t) l]) s.lane[(size_t) l] = A.lane[(size_t) l]; if (! keepBass) s.lane[BASS] = A.lane[BASS]; });
     drumPresetStyle = style; drumPresetName = name; varHas = false;
     remember();
@@ -527,7 +527,7 @@ juce::String Processor::varyDrums (float amt, int where)
 void Processor::rerollDrums()
 {
     remember();
-    auto S = snap(); GenOpts opt; opt.melChar = melCharSel; opt.section = mainSec; const auto other = makeFromGroove (groove, giro, S->key, S->minor, half, (juce::uint32) rng.nextInt() | 1u, fx(), opt);
+    auto S = snap(); GenOpts opt; opt.melChar = melCharSel; opt.section = mainSec; const auto other = makeFromGroove (groove, giro, S->key, S->minor, half, (juce::uint32) rng.nextInt() | 1u, fx(), withMode (opt));
     edit ([&other] (Snap& s) { for (int l = KICK; l <= PERC; ++l) s.lane[(size_t) l] = other.lane[(size_t) l]; });
     remember();
 }
@@ -546,6 +546,7 @@ void Processor::clearFixed()
 void Processor::applyAnalysis (int mode, int grooveChoice)
 {
     if (! an.ok) return;
+    scaleMode = 0;   // il file decide la sua scala
     remember();
     clearFixed();
     Fixed F;
@@ -848,7 +849,7 @@ void Processor::renderKit (juce::AudioBuffer<float>& b)
 void Processor::getStateInformation (juce::MemoryBlock& d)
 {
     auto st = apvts.copyState(); auto S = snap();
-    juce::ValueTree fl ("FLUX"); fl.setProperty ("seed", (int) seed.load(), nullptr); fl.setProperty ("key", S->key, nullptr); fl.setProperty ("minor", S->minor, nullptr); fl.setProperty ("starter", starter, nullptr); fl.setProperty ("lv", 3, nullptr);
+    juce::ValueTree fl ("FLUX"); fl.setProperty ("seed", (int) seed.load(), nullptr); fl.setProperty ("key", S->key, nullptr); fl.setProperty ("minor", S->minor, nullptr); fl.setProperty ("mode", scaleMode, nullptr); fl.setProperty ("starter", starter, nullptr); fl.setProperty ("lv", 3, nullptr);
     fl.setProperty ("groove", groove, nullptr); fl.setProperty ("giro", giro, nullptr); fl.setProperty ("half", half, nullptr); fl.setProperty ("kitSrc", kitSource, nullptr); fl.setProperty ("fmtWav", fmtWav, nullptr); fl.setProperty ("kitFolder", kitFolder, nullptr);
     { auto snd = sounds(); for (int l = 0; l < NL; ++l) { const auto& s = (*snd)[(size_t) l]; juce::ValueTree t ("SND");
         t.setProperty ("kind", s.kind, nullptr); t.setProperty ("synth", s.synth, nullptr); t.setProperty ("desc", joc::descToString (s.desc), nullptr); t.setProperty ("path", s.path, nullptr);
@@ -896,6 +897,7 @@ void Processor::getStateInformation (juce::MemoryBlock& d)
 }
 void Processor::setStateInformation (const void* data, int size)
 {
+    restored = true;
     auto x = getXmlFromBinary (data, size); if (! x) return;
     auto t = juce::ValueTree::fromXml (*x); if (! t.isValid()) return;
     auto fl = t.getChildWithName ("FLUX"); if (fl.isValid()) t.removeChild (fl, nullptr);
@@ -918,7 +920,7 @@ void Processor::setStateInformation (const void* data, int size)
       }
       eng.setSounds (snd);
       for (int l = 0; l < NL; ++l) if ((*snd)[(size_t) l].kind == 2) { const auto g = (*snd)[(size_t) l].gainDb; if (! loadLaneFile (l, juce::File ((*snd)[(size_t) l].path), (*snd)[(size_t) l].root)) { auto n = (*sounds())[(size_t) l]; n.kind = 0; n.smp = nullptr; setSound (l, n); } else { auto n = (*sounds())[(size_t) l]; n.gainDb = g; n.rev = (*snd)[(size_t) l].rev; n.dly = (*snd)[(size_t) l].dly; n.folder = (*snd)[(size_t) l].folder; setSound (l, n); } } }
-    auto S = std::make_shared<Snap>(); S->key = fl.getProperty ("key", 9); S->minor = fl.getProperty ("minor", true);
+    auto S = std::make_shared<Snap>(); S->key = fl.getProperty ("key", 9); S->minor = fl.getProperty ("minor", true); scaleMode = fl.getProperty ("mode", 0); S->mode = scaleMode;
     int l = 0, s = 0, secMuteSaved = 0;
     for (int k = 0; k < NSEC; ++k) sections[(size_t) k].m = secMacros (k);
     for (auto c : fl)

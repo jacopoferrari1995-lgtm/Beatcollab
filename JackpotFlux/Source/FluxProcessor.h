@@ -42,7 +42,10 @@ public:
     int songForm = 0;
     void barFor (int absBar, Macros& M, BarCtx& c, bool forceSong = false) const;
     Macros mixMacros (int sec) const;
-    std::atomic<juce::uint32> soloMask { 0 };   // corsie in solo (solo ascolto, non salvato)
+    std::atomic<juce::uint32> soloMask { 0 };
+    int scaleMode = 0;
+    bool restored = false, startShown = false;   // istanza nuova: si apre la pagina d'inizio   // modo scelto (dorica, frigia, lidia, misolidia, armonica)
+    GenOpts withMode (GenOpts o) const { o.mode = scaleMode; return o; }   // corsie in solo (solo ascolto, non salvato)
     void arrangeSections();                                              // macro e corsie di ogni sezione dal genere
     std::atomic<int> uiPart { -1 };
     // lucchetti: CASUALE e NUOVA IDEA non toccano quello che e' bloccato

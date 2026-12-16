@@ -71,7 +71,7 @@ struct Composer
     Composer (Snap& s, int f, bool h, juce::uint32 seed, std::vector<jpg::Chd> ch) : S (s), fam (f), half (h), r ((juce::int64) seed * 104729 + 31), giro (std::move (ch))
     {
         static const int mn[7] = { 0, 2, 3, 5, 7, 8, 10 }, mj[7] = { 0, 2, 4, 5, 7, 9, 11 };
-        for (int x : S.minor ? mn : mj) inSc[(S.key + x) % 12] = true;
+        (void) mn; (void) mj; const int* ms = modeSteps (S.minor, S.mode); for (int k = 0; k < 7; ++k) inSc[(S.key + ms[k]) % 12] = true;
         for (int n = 24; n <= 108; ++n) if (inSc[n % 12]) ladder.push_back (n);
         if (giro.empty()) giro = { { 0, S.minor ? 0 : 1 } };
     }

@@ -67,7 +67,7 @@ void Editor::resized()
     genreR = { 44, 186, 98, 24 }; moodR = { 146, 186, 98, 24 };
     for (int i = 0; i < 4; ++i) barsR[i] = { 300.0f + i * 34, 186, 31, 24 };
     for (int i = 0; i < 3; ++i) perBarR[i] = { 442.0f + i * 36, 186, 33, 24 };
-    remR = { 558, 186, 28, 24 }; addR = { 590, 186, 28, 24 }; halfR = { 248, 186, 46, 24 };
+    remR = { 558, 186, 28, 24 }; addR = { 590, 186, 28, 24 }; lockR = { 512, 211, 106, 15 }; halfR = { 248, 186, 46, 24 };
     for (int i = 0; i < 8; ++i) slotR[i] = { 44.0f + i * 73, 228, 68, 66 };
     fretR = { 672, 134, 470, 120 }; tuningR = { 1052, 100, 90, 24 };
     for (int i = 0; i < 5; ++i) octR[i] = { 882.0f + i * 33, 100, 30, 24 };
@@ -294,9 +294,10 @@ void Editor::styleMenu()
 void Editor::figMenu()
 {
     juce::PopupMenu m; m.addSectionHeader (U ("FIGURA: L'ORDINE DELLE CORDE (1 = LA PIU' ACUTA, B = BASSO)"));
-    for (int i = 0; i < kFigs; ++i)
+    std::vector<int> order; for (int i = 0; i < kFigs; ++i) if (! figSpecial (i)) order.push_back (i); order.push_back (kFigLibera); order.push_back (kFigGrid);
+    for (int i : order)
     {
-        const juce::String d = i == kFigs - 1 ? U ("   (la disegni nella griglia)") : i == kFigLibera ? U ("   (la scrivi tu: ") + proc.apvts.state.getProperty ("figSeq", "1 3 4 2").toString() + ")" : juce::String ("   ") + figOf (i).seq;
+        const juce::String d = i == kFigGrid ? U ("   (la disegni nella griglia)") : i == kFigLibera ? U ("   (la scrivi tu: ") + proc.apvts.state.getProperty ("figSeq", "1 3 4 2").toString() + ")" : juce::String ("   ") + figOf (i).seq;
         if (i == kFigLibera) m.addSeparator();
         m.addItem (1 + i, juce::String (figOf (i).name) + d, true, proc.vi ("arpFig") == i);
     }
@@ -307,14 +308,14 @@ void Editor::figMenu()
         if (sp == nullptr || r <= 0) return;
         if (r == 900) { sp->randomFig(); return; }
         if (r - 1 == kFigLibera) { sp->askFigure(); return; }
-        sp->proc.undo.beginNewTransaction(); sp->proc.setV ("arpFig", (float) (r - 1)); sp->proc.setV ("arpRot", 0); if (r - 1 == kFigs - 1) sp->gridEdit = true; sp->proc.curPreset = -1; sp->repaint();
+        sp->proc.undo.beginNewTransaction(); sp->proc.setV ("arpFig", (float) (r - 1)); sp->proc.setV ("arpRot", 0); if (r - 1 == kFigGrid) sp->gridEdit = true; sp->proc.curPreset = -1; sp->repaint();
     });
 }
 void Editor::randomFig()
 {
     // meta' delle volte una figura della lista, meta' una figura nuova (puo' partire da qualsiasi corda)
     auto& R = juce::Random::getSystemRandom(); proc.undo.beginNewTransaction();
-    if (R.nextBool()) { int f = proc.vi ("arpFig"), n = f; while (n == f) n = R.nextInt (kFigLibera); proc.setV ("arpFig", (float) n); }
+    if (R.nextBool()) { int f = proc.vi ("arpFig"), n = f; while (n == f) n = randomFigIdx (R); proc.setV ("arpFig", (float) n); }
     else proc.setFigSeq (randomFigure (R));
     proc.setV ("arpRot", 0); proc.curPreset = -1; gridEdit = false; repaint();
 }
@@ -422,6 +423,7 @@ void Editor::paint (juce::Graphics& g)
     for (int i = 0; i < 4; ++i) chipBtn (g, barsR[i], juce::String (barsOf (i + 1)), proc.vi ("bars") == i + 1, C::amber, 10.5f, hoverId == 140 + i);
     { static const char* pb[3] = { "1", "2", "1/2" }; for (int i = 0; i < 3; ++i) chipBtn (g, perBarR[i], pb[i], proc.vi ("perBar") == i, C::amber, 10.5f, hoverId == 150 + i); }
     const auto pr = proc.prog();
+    chipBtn (g, lockR, proc.progLocked() ? U ("GIRO BLOCCATO") : U ("BLOCCA GIRO"), proc.progLocked(), C::amber, 7.0f, hoverId == 162);
     chipBtn (g, remR, "-", false, pr.size() > 1 ? C::amber : C::dim, 13, hoverId == 160); chipBtn (g, addR, "+", false, pr.size() < 8 ? C::amber : C::dim, 13, hoverId == 161);
     for (int i = 0; i < 8; ++i)
     {
@@ -478,7 +480,7 @@ void Editor::paint (juce::Graphics& g)
             chipBtn (g, ritDiceR, U ("\xe2\x86\xbb"), false, C::amber, 12, hoverId == 284);
             g.setFont (jkit::mf (10)); g.setColour (C::dim);
             const juce::String fs = fg == kFigLibera ? proc.apvts.state.getProperty ("figSeq", "1 3 4 2").toString() : juce::String (figOf (fg).seq);
-            const juce::String seq = fg == kFigs - 1 ? U ("figura disegnata nella griglia") : U ("corde: ") + fs + U ("  (1 = acuta, B = basso)");
+            const juce::String seq = fg == kFigGrid ? U ("figura disegnata nella griglia") : U ("corde: ") + fs + U ("  (1 = acuta, B = basso)");
             g.drawText (seq, juce::Rectangle<float> (204, 376, 312, 24), juce::Justification::centredLeft);
             chipBtn (g, rotR, juce::String ("PARTENZA ") + juce::String (proc.vi ("arpRot") + 1), proc.vi ("arpRot") > 0, C::green, 9, hoverId == 286);
             chipBtn (g, writeR, U ("SCRIVI"), fg == kFigLibera, C::green, 9, hoverId == 287);
@@ -632,9 +634,9 @@ void Editor::layerMenu (int ly)
         if (sp == nullptr || r <= 0) return;
         static const char* ids2[3] = { "lyBase", "lyArp", "lyLead" };
         sp->proc.undo.beginNewTransaction();
-        if (r == 700) { sp->gridEdit = ! sp->gridEdit; if (sp->gridEdit) sp->proc.setV ("arpFig", (float) (kFigs - 1)); }
+        if (r == 700) { sp->gridEdit = ! sp->gridEdit; if (sp->gridEdit) sp->proc.setV ("arpFig", (float) (kFigGrid)); }
         else if (r >= 600) sp->proc.setV ("arpRit", (float) (r - 600));
-        else if (r >= 500) { if (r - 500 == kFigLibera) { sp->askFigure(); return; } sp->proc.setV ("arpFig", (float) (r - 500)); sp->proc.setV ("arpRot", 0); if (r - 500 == kFigs - 1) sp->gridEdit = true; }
+        else if (r >= 500) { if (r - 500 == kFigLibera) { sp->askFigure(); return; } sp->proc.setV ("arpFig", (float) (r - 500)); sp->proc.setV ("arpRot", 0); if (r - 500 == kFigGrid) sp->gridEdit = true; }
         else { sp->proc.setV (ids2[ly], (float) (r - 1)); if (ly == 1 && r > 1) sp->proc.applyArpStyle (r - 2); }
         sp->proc.curPreset = -1; sp->repaint();
     });
@@ -671,6 +673,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
     if (genreR.contains (p)) { genreMenu(); return; }
     for (int i = 0; i < 4; ++i) if (barsR[i].contains (p)) { proc.setV ("bars", (float) (i + 1)); repaint(); return; }
     if (rndR.contains (p)) { proc.aCaso(); repaint(); return; }
+    if (lockR.contains (p)) { proc.setProgLocked (! proc.progLocked()); repaint(); return; }
     for (int i = 0; i < 3; ++i) if (perBarR[i].contains (p)) { proc.setV ("perBar", (float) i); repaint(); return; }
     if (moodR.contains (p)) { moodMenu(); return; }
     if (addR.contains (p) || remR.contains (p))
@@ -708,7 +711,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
         }
         if (writeR.contains (p)) { askFigure(); return; }
         if (ritDiceR.contains (p)) { int f = proc.vi ("arpRit"), n = f; while (n == f) n = juce::Random::getSystemRandom().nextInt (kRits); proc.setV ("arpRit", (float) n); proc.curPreset = -1; repaint(); return; }
-        if (gridBtnR.contains (p)) { gridEdit = ! gridEdit; if (gridEdit) proc.setV ("arpFig", (float) (kFigs - 1)); repaint(); return; }
+        if (gridBtnR.contains (p)) { gridEdit = ! gridEdit; if (gridEdit) proc.setV ("arpFig", (float) (kFigGrid)); repaint(); return; }
     }
     else for (int i = 0; i < 12; ++i) if (patR[i].contains (p) && i < patternNames (proc.vi ("mode")).size()) { proc.setV ("pat", (float) i); proc.curPreset = -1; repaint(); return; }
     if (gridEdit && (proc.vi ("mode") == ARPEGGIO || proc.vi ("mode") == COMPOSIZIONE) && rollR.contains (p))
@@ -875,7 +878,7 @@ void Editor::mouseMove (const juce::MouseEvent& e)
     auto chk = [&] (const juce::Rectangle<float>& r, int id) { if (r.contains (p)) h = id; };
     for (int i = 0; i < 12; ++i) chk (keyR[i], 100 + i);
     for (int i = 0; i < kScales; ++i) chk (scaleR[i], 120 + i);
-    chk (genreR, 130); chk (halfR, 170); for (int i = 0; i < 4; ++i) chk (barsR[i], 140 + i); chk (rndR, 237); for (int i = 0; i < 3; ++i) chk (perBarR[i], 150 + i); chk (moodR, 132); chk (remR, 160); chk (addR, 161);
+    chk (genreR, 130); chk (halfR, 170); for (int i = 0; i < 4; ++i) chk (barsR[i], 140 + i); chk (rndR, 237); for (int i = 0; i < 3; ++i) chk (perBarR[i], 150 + i); chk (moodR, 132); chk (remR, 160); chk (lockR, 162); chk (addR, 161);
     chk (tuningR, 170); for (int i = 0; i < 5; ++i) chk (octR[i], 190 + i); for (int i = 0; i < kVStyles; ++i) chk (vstyleR[i], 180 + i);
     for (int i = 0; i < kModes; ++i) chk (modeR[i], 200 + i);
     if (proc.vi ("mode") == COMPOSIZIONE) for (int i = 0; i < 3; ++i) { chk (layR[i], 240 + i); chk (diceR[i], 243 + i); chk (editLayR[i], 250 + i); chk (layDragR[i], 260 + i); chk (layDragR[3], 263); }
