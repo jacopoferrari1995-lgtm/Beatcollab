@@ -85,7 +85,7 @@ void Editor::resized()
     // barra in alto
     playR = { 156, 14, 96, 28 }; loopR = { 256, 14, 70, 28 };
     grooveR = { 336, 14, 150, 28 }; giroR = { 490, 14, 132, 28 }; keyR = { 626, 14, 76, 28 }; halfR = { 706, 14, 44, 28 };
-    casR = { 760, 14, 88, 28 }; ideaR = { 852, 14, 96, 28 }; presetR = { 952, 14, 62, 28 }; prevR = { 1018, 14, 22, 28 }; nextR = { 1072, 14, 22, 28 };
+    casR = { 760, 14, 88, 28 }; ideaR = { 852, 14, 96, 28 }; presetR = { 952, 14, 62, 28 }; prevR = { 1018, 14, 40, 28 }; nextR = { 1062, 14, 38, 28 };
     fmtR = { 1104, 14, 64, 28 }; dragAllR = { 1172, 14, 42, 28 }; exportR = { 1218, 14, 46, 28 };
     startR = { 24, 58, 168, 24 };
     // pannello in basso: intestazione
@@ -93,8 +93,9 @@ void Editor::resized()
     for (int i = 0; i < 4; ++i) seqPageR[i] = { 252.0f + i * 96, 698, 92, 18 };
     for (int r = 0; r < kDR; ++r) { const float yy = seqGridR.getY() + r * seqPitch; seqNameR[r] = { 36, yy, 100, seqRowH }; seqRndR[r] = { 182, yy + 3, 18, 16 }; seqMuteR[r] = { 206, yy + 3, 34, 16 }; }
     // fallo vivere
-    for (int i = 0; i < 4; ++i) knobs[i]->setBounds (juce::Rectangle<int> (1056 + (i % 2) * 100, 442 + (i / 2) * 104, 96, 100).expanded (Knob::pad));
-    varR = { 1060, 656, 92, 26 }; abR = { 1158, 656, 92, 26 }; humR = { 1060, 690, 190, 22 }; tipsR = { 1060, 720, 190, 22 }; capR = { 1060, 748, 190, 22 };
+    for (int i = 0; i < 4; ++i) knobs[i]->setBounds (juce::Rectangle<int> (1056 + (i % 2) * 100, 444 + (i / 2) * 96, 96, 94).expanded (Knob::pad));
+    for (int i = 0; i < 4; ++i) secSlR[i] = { 1060, 654.0f + i * 16, 190, 13 };
+    varR = { 1060, 722, 92, 22 }; abR = { 1158, 722, 92, 22 }; humR = { 1060, 750, 190, 18 }; tipsR = { 852, 782, 90, 15 }; capR = { 946, 782, 90, 15 };
     formR = { 1040, 782, 80, 15 }; themeR = { 1124, 782, 70, 15 };
     ovR = { 220, 96, 840, 600 }; ovCloseR = { ovR.getRight() - 40, ovR.getY() + 14, 26, 26 };
     sizeChip.setBounds (W - 76, H - 18, 58, 15);
@@ -133,6 +134,23 @@ bool Editor::cellOn (int ins, int part) const
     for (int l : lanesOf (ins)) if (! proc.sections[(size_t) sec].mute[(size_t) l] && ! S->lane[(size_t) l].empty()) return true;
     return false;
 }
+int Editor::cellState (int ins, int part) const
+{
+    const auto sg = proc.song(); if (part < 0 || part >= (int) sg->size()) return instrOn (ins) ? 1 : 0;
+    const int sec = (*sg)[(size_t) part].sec; auto S = proc.snapForSec (sec);
+    bool content = false, plays = false;
+    for (int l : lanesOf (ins)) if (! S->lane[(size_t) l].empty()) { content = true; plays |= ! proc.sections[(size_t) sec].mute[(size_t) l]; }
+    return ! content ? 0 : plays ? 1 : 2;
+}
+void Editor::clearCell (int ins, int part)
+{
+    const auto sg = proc.song(); if (part < 0 || part >= (int) sg->size()) return;
+    const int sec = (*sg)[(size_t) part].sec;
+    proc.secDiff = true;
+    for (int l : lanesOf (ins)) { proc.secOv[(size_t) sec][(size_t) l].clear(); proc.secHas[(size_t) sec][(size_t) l] = true; proc.sections[(size_t) sec].mute[(size_t) l] = false; }
+    proc.rebuildSecSnaps(); proc.edit ([] (Snap&) {});
+    info = instrName (ins) + U (" tolto da ") + secName (sec) + U (" (tutte le ") + secName (sec) + U (" del brano). + per rimetterlo.");
+}
 int Editor::selSec() const { const auto sg = proc.song(); return selPart >= 0 && selPart < (int) sg->size() ? (*sg)[(size_t) selPart].sec : proc.mainSec; }
 std::shared_ptr<const Snap> Editor::viewSnap() const { return selPart >= 0 ? proc.snapForSec (selSec()) : proc.snap(); }
 void Editor::editLanes (const std::vector<int>& lanes, const std::function<void (Snap&)>& fn)
@@ -151,6 +169,12 @@ void Editor::setCell (int ins, int part, bool on)
     const auto sg = proc.song(); if (part < 0 || part >= (int) sg->size()) return;
     const int sec = (*sg)[(size_t) part].sec;
     if (on && ! instrOn (ins)) { regenCell (ins, -1); }
+    if (on && cellState (ins, part) == 0)
+    {   // la sezione era stata svuotata: torna al pattern principale, e se anche quello e' vuoto la scrivo qui
+        bool any = false; for (int l : lanesOf (ins)) { if (proc.secHas[(size_t) sec][(size_t) l] && proc.secOv[(size_t) sec][(size_t) l].empty()) { proc.secHas[(size_t) sec][(size_t) l] = false; any = true; } }
+        if (any) proc.rebuildSecSnaps();
+        if (cellState (ins, part) == 0) regenCell (ins, part);
+    }
     auto ls = lanesOf (ins);
     for (int l : ls) proc.sections[(size_t) sec].mute[(size_t) l] = ! on;
     const bool loopHere = proc.v ("song") < 0.5f && juce::roundToInt (proc.v ("section")) == sec;
@@ -199,15 +223,15 @@ void Editor::layoutGrid()
     colR.clear(); for (int i = 0; i < n; ++i) colR.push_back ({ x0 + i * cw, 58, cw - 4, 24 });
     addSecR = { 1210, 58, 50, 24 };
     const int nr = (int) rowsShown.size(); const float rh = juce::jlimit (26.0f, 46.0f, nr > 0 ? 290.0f / nr : 46.0f);
-    rowHeadR.clear(); rowNameR.clear(); rowSndPrevR.clear(); rowSndNextR.clear(); rowRegenR.clear(); rowMuteR.clear(); rowDragR.clear(); rowMoreR.clear(); cellR.clear();
+    rowHeadR.clear(); rowNameR.clear(); rowSndPrevR.clear(); rowSndNextR.clear(); rowRegenR.clear(); rowSoloR.clear(); rowMuteR.clear(); rowDragR.clear(); rowMoreR.clear(); cellR.clear();
     float y = 88;
     for (int i = 0; i < nr; ++i)
     {
         const juce::Rectangle<float> h (24, y, 168, rh - 4); rowHeadR.push_back (h);
         const float by = h.getCentreY() - 7;
-        rowNameR.push_back (h.withWidth (88));
-        rowSndPrevR.push_back ({ 114, by, 14, 14 }); rowSndNextR.push_back ({ 130, by, 14, 14 });
-        rowRegenR.push_back ({ 146, by, 14, 14 }); rowMuteR.push_back ({ 162, by, 14, 14 }); rowDragR.push_back ({ 178, by, 12, 14 });
+        rowNameR.push_back (h.withWidth (76));
+        rowSndPrevR.push_back ({ 100, by, 13, 14 }); rowSndNextR.push_back ({ 115, by, 13, 14 });
+        rowRegenR.push_back ({ 130, by, 14, 14 }); rowSoloR.push_back ({ 146, by, 14, 14 }); rowMuteR.push_back ({ 162, by, 14, 14 }); rowDragR.push_back ({ 178, by, 13, 14 });
         rowMoreR.push_back ({});
         std::vector<juce::Rectangle<float>> cr; for (int c = 0; c < n; ++c) cr.push_back ({ colR[(size_t) c].getX(), y, colR[(size_t) c].getWidth(), rh - 4 });
         cellR.push_back (cr); y += rh;
@@ -220,13 +244,78 @@ void Editor::layoutGrid()
     else if (editLane != l) { editLane = l; edNotes = viewSnap()->lane[(size_t) l]; sel.clear(); edMode = 0; edRange(); }
 }
 // ---------------------------------------------------------------------------------------- disegno
+void Editor::refreshPartEv()
+{
+    const auto sg = proc.song(); auto S = proc.snap();
+    juce::uint64 k = (juce::uint64) (size_t) S.get() * 1099511628211ull ^ (juce::uint64) (size_t) sg.get() ^ ((juce::uint64) proc.seed.load() << 20);
+    const auto M = proc.macros(); k = k * 31 + (juce::uint64) (M.density * 1000) * 7 + (juce::uint64) (M.energy * 1000) * 13 + (juce::uint64) (M.movement * 1000) * 17 + (juce::uint64) (M.space * 1000) * 19;
+    for (int s = 0; s < NSEC; ++s)
+    {
+        const auto& m = proc.sections[(size_t) s].m; k = k * 1000003u + (juce::uint64) (m.density * 997 + m.energy * 991 * 3 + m.movement * 983 * 5 + m.space * 977 * 7);
+        for (int l = 0; l < NL; ++l) { k = k * 3 + (proc.sections[(size_t) s].mute[(size_t) l] ? 1 : 0) + (proc.secHas[(size_t) s][(size_t) l] ? 2 : 0); k ^= (juce::uint64) proc.secOv[(size_t) s][(size_t) l].size() << (l % 20); }
+    }
+    k ^= (juce::uint64) proc.secDiff << 63;
+    if (k == partKey && partEv.size() == sg->size()) return;
+    partKey = k; partEv.assign (sg->size(), {});
+    auto be = std::make_unique<BarEvents>(); int bar0 = 0;
+    for (int p = 0; p < (int) sg->size(); ++p)
+    {
+        const int nb = juce::jmin (8, (*sg)[(size_t) p].bars);
+        for (int b = 0; b < nb; ++b)
+        {
+            Macros Mm; BarCtx bc; proc.barFor (bar0 + b, Mm, bc, true);
+            bc.mute = proc.sections[(size_t) juce::jmax (0, bc.sec)].mute; bc.useMute = true;   // la griglia ignora il solo
+            renderBar (*proc.snapForSec (bc.sec), Mm, proc.seed.load() + bc.seedAdd, bar0 + b, *be, &bc);
+            for (int q = 0; q < be->n; ++q) { Ev e = be->ev[q]; e.t += b * BPB; partEv[(size_t) p].push_back (e); }
+        }
+        bar0 += (*sg)[(size_t) p].bars;
+    }
+}
+Editor::UState Editor::capture() const
+{
+    UState u; u.s = proc.snap(); u.ov = proc.secOv; u.has = proc.secHas; u.sec = proc.sections; u.song = *proc.song();
+    u.seed = proc.seed.load(); u.groove = proc.groove; u.giro = proc.giro; u.half = proc.half; u.secDiff = proc.secDiff; return u;
+}
+juce::uint64 Editor::stateHash (const UState& u) const
+{
+    juce::uint64 k = (juce::uint64) (size_t) u.s.get() ^ ((juce::uint64) u.seed << 17) ^ ((juce::uint64) (u.groove + 7) << 40) ^ ((juce::uint64) (u.giro + 3) << 50) ^ (u.half ? 1ull << 61 : 0) ^ (u.secDiff ? 1ull << 62 : 0);
+    for (auto& p : u.song) k = k * 131 + (juce::uint64) (p.sec * 64 + p.bars);
+    for (int s = 0; s < NSEC; ++s)
+    {
+        const auto& m = u.sec[(size_t) s].m; k = k * 1000003u + (juce::uint64) (m.density * 997 + m.energy * 991 * 3 + m.movement * 983 * 5 + m.space * 977 * 7);
+        for (int l = 0; l < NL; ++l)
+        {
+            k = k * 3 + (u.sec[(size_t) s].mute[(size_t) l] ? 1 : 0) + (u.has[(size_t) s][(size_t) l] ? 2 : 0);
+            for (auto& n : u.ov[(size_t) s][(size_t) l]) k = k * 31 + (juce::uint64) (n.t * 96) * 7 + (juce::uint64) n.note * 3 + (juce::uint64) (n.len * 96) + (juce::uint64) n.vel;
+        }
+    }
+    return k;
+}
+void Editor::restore (const UState& u)
+{
+    proc.secOv = u.ov; proc.secHas = u.has; proc.sections = u.sec; proc.secDiff = u.secDiff;
+    proc.seed = u.seed; proc.groove = u.groove; proc.giro = u.giro; proc.half = u.half;
+    proc.setSong (u.song);
+    auto s = u.s; proc.edit ([s] (Snap& x) { x = *s; });
+    proc.rebuildSecSnaps();
+}
+void Editor::doUndo (bool redo)
+{
+    auto& from = redo ? redoSt : undoSt; auto& to = redo ? undoSt : redoSt;
+    if (from.empty()) { info = redo ? U ("Niente da rifare.") : U ("Niente da annullare."); repaint(); return; }
+    pendingU.reset();
+    to.push_back (capture()); restore (from.back()); from.pop_back();
+    edMode = 0; sel.clear(); if (editLane >= 0) edNotes = viewSnap()->lane[(size_t) editLane];
+    info = redo ? U ("Rifatto.") : U ("Annullato (") + juce::String ((int) undoSt.size()) + U (" passi ancora indietro).");
+    repaint();
+}
 void Editor::paint (juce::Graphics& g)
 {
     g.addTransform (juce::AffineTransform::scale (scaler.s));
     const float sc = juce::jlimit (1.0f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
     if (bg.isNull() || std::abs (bgScale - sc) > 0.01f || bgTheme != skin::cur()) { bgTheme = skin::cur(); bgScale = sc; bg = juce::Image (juce::Image::RGB, juce::roundToInt (W * sc), juce::roundToInt (H * sc), false); juce::Graphics ig (bg); ig.addTransform (juce::AffineTransform::scale (sc)); paintStatic (ig); }
     { g.saveState(); g.addTransform (juce::AffineTransform::scale (1.0f / sc)); g.drawImageAt (bg, 0, 0); g.restoreState(); }
-    layoutGrid();
+    layoutGrid(); refreshPartEv();
     auto S = proc.snap();
     // ---------------- barra
     chip (g, playR, proc.v ("play") > 0.5f ? U ("\xe2\x96\xa0  ANTEPRIMA") : U ("\xe2\x96\xb6  ANTEPRIMA"), proc.v ("play") > 0.5f, K::mint, 7.5f);
@@ -238,8 +327,8 @@ void Editor::paint (juce::Graphics& g)
     chip (g, casR, "CASUALE", flash > 0, K::pink, 8.5f);
     chip (g, ideaR, "NUOVA IDEA", flashIdea > 0, K::pink, 8.0f);
     chip (g, presetR, "IDEE  v", proc.curPreset >= 0, K::pink, 7.0f);
-    chip (g, prevR, "<", false, K::pink, 8.5f); chip (g, nextR, ">", false, K::pink, 8.5f);
-    g.setFont (num (7.5f)); g.setColour (K::sub); g.drawText (juce::String (proc.histIdx + 1) + "/" + juce::String ((int) proc.hist.size()), juce::Rectangle<float> (1040, 14, 32, 28), juce::Justification::centred);
+    chip (g, prevR, U ("\xe2\x86\xb6"), false, K::pink, 10.0f); chip (g, nextR, U ("\xe2\x86\xb7"), false, K::pink, 10.0f);
+    if (! undoSt.empty()) { g.setFont (num (5.5f)); g.setColour (K::sub); g.drawText (juce::String ((int) undoSt.size()), prevR.withTrimmedLeft (26).withTrimmedBottom (14), juce::Justification::centred); }
     chip (g, fmtR.withWidth (fmtR.getWidth() / 2 - 1), "MIDI", ! proc.fmtWav, K::mint, 6.5f);
     chip (g, fmtR.withTrimmedLeft (fmtR.getWidth() / 2 + 1), "WAV", proc.fmtWav, K::mint, 6.5f);
     chip (g, dragAllR, U ("8\xe2\x87\xa2"), dragging && dragLane == -1, K::mint, 7.5f);
@@ -247,21 +336,36 @@ void Editor::paint (juce::Graphics& g)
     paintGrid (g);
     paintPanel (g);
     // ---------------- fallo vivere
-    g.setFont (cap (7.0f)); g.setColour (K::amber); g.drawText ("FALLO VIVERE", juce::Rectangle<float> (1060, 434, 190, 10), juce::Justification::centredLeft);
-    chip (g, varR, "VARIATE", flash > 0, K::amber, 8.0f);
-    chip (g, abR, proc.abOriginal.load() ? "ORIGINALE" : "A / B", proc.abOriginal.load(), K::red, 7.5f);
+    g.setFont (cap (7.0f)); g.setColour (K::amber); g.drawText (U ("FALLO VIVERE  (TUTTO IL BRANO)"), juce::Rectangle<float> (1060, 434, 190, 10), juce::Justification::centredLeft);
+    {   // le macro della sezione scelta: spostano le manopole solo li'
+        const int ss = selSec(); const Macros D0 {}; const auto& Sm = proc.sections[(size_t) ss].m;
+        g.setFont (cap (6.0f)); g.setColour (K::sub); g.drawText (U ("SOLO IN ") + juce::String (secName (ss)).toUpperCase(), juce::Rectangle<float> (1060, 641, 190, 11), juce::Justification::centredLeft);
+        const float vals[4] = { Sm.density - D0.density, Sm.energy - D0.energy, Sm.movement - D0.movement, Sm.space - D0.space };
+        static const char* nm[4] = { "DENSITY", "ENERGY", "MOVEMENT", "SPACE" }; const juce::Colour cs[4] = { K::cyan, K::amber, K::violet, K::mint };
+        for (int i = 0; i < 4; ++i)
+        {
+            const auto r = secSlR[i]; g.setColour (K::lo.withAlpha (0.5f)); g.fillRoundedRectangle (r, 4);
+            const float cx = r.getX() + 70 + (r.getWidth() - 70) * 0.5f, w = (r.getWidth() - 70) * 0.5f * juce::jlimit (-1.0f, 1.0f, vals[i] * 2.0f);
+            g.setColour (cs[i].withAlpha (0.55f)); g.fillRect (juce::Rectangle<float> (juce::jmin (cx, cx + w), r.getY() + 2, std::abs (w), r.getHeight() - 4));
+            g.setColour (K::hi.withAlpha (0.25f)); g.fillRect (cx - 0.5f, r.getY() + 1, 1.0f, r.getHeight() - 2);
+            g.setFont (cap (5.5f)); g.setColour (K::ink); g.drawText (nm[i], r.withWidth (66).withTrimmedLeft (5), juce::Justification::centredLeft);
+            g.setFont (num (5.5f)); g.setColour (K::sub); g.drawText ((vals[i] >= 0 ? "+" : "") + juce::String (juce::roundToInt (vals[i] * 100)), r.withTrimmedRight (4), juce::Justification::centredRight);
+        }
+    }
+    chip (g, varR, "VARIATE", flash > 0, K::amber, 7.0f);
+    chip (g, abR, proc.abOriginal.load() ? "ORIGINALE" : "A / B", proc.abOriginal.load(), K::red, 6.5f);
     { g.setColour (K::lo.withAlpha (0.5f)); g.fillRoundedRectangle (humR, 6); g.setColour (K::amber.withAlpha (0.32f)); g.fillRoundedRectangle (humR.withWidth (humR.getWidth() * juce::jlimit (0.0f, 1.0f, proc.v ("human"))), 6);
       g.setFont (f (8.0f)); g.setColour (K::ink); g.drawText (U ("UMANITA' ") + juce::String (juce::roundToInt (proc.v ("human") * 100)) + "%", humR, juce::Justification::centred); }
-    { const int nt = (int) proc.tips().size(); chip (g, tipsR, U ("CONSIGLI (") + juce::String (nt) + ")", tipsOpen, K::amber, 7.0f); }
+    { const int nt = (int) proc.tips().size(); chip (g, tipsR, U ("CONSIGLI (") + juce::String (nt) + ")", tipsOpen, K::amber, 5.5f); }
     {
         const int cs = proc.capState.load(); const bool blink = (juce::Time::getMillisecondCounter() / 400) % 2 == 0;
         const juce::String t = cs == 1 ? U ("PRONTO: PREMI PLAY") : cs == 2 ? U ("ASCOLTO ") + juce::String (juce::jmin (8, (int) (proc.capPos.load() / 4) + 1)) + U ("/8") : U ("CATTURA IL MIDI");
-        chip (g, capR, t, cs > 0 && (cs == 2 || blink), K::red, 6.5f);
+        chip (g, capR, t, cs > 0 && (cs == 2 || blink), K::red, 5.0f);
     }
     // ---------------- piede
     g.setFont (f (8.0f)); g.setColour (info.isNotEmpty() ? K::ink : K::faint);
-    g.drawText (info.isNotEmpty() ? info : U ("clic su una casella = la apri sotto  |  casella vuota = aggiungi  |  doppio clic = rigenera  |  tasto destro = menu  |  trascina \xe2\x87\xa2 = nella DAW"),
-                juce::Rectangle<float> (24, 780, 1010, 18), juce::Justification::centredLeft, true);
+    g.drawText (info.isNotEmpty() ? info : U ("clic = apri sotto  |  + = aggiungi  |  doppio clic = rigenera  |  sulla casella: M = muta, \xc3\x97 = togli dalla sezione  |  S = solo"),
+                juce::Rectangle<float> (24, 780, 820, 18), juce::Justification::centredLeft, true);
     chip (g, formR, U ("ALTRO  v"), false, K::sub, 6.0f);
     skin::chipDraw (g, themeR, false);
     // ---------------- finestre
@@ -318,57 +422,78 @@ void Editor::paintGrid (juce::Graphics& g)
         g.setColour (c.withAlpha (selr ? 0.16f : 0.07f)); g.fillRoundedRectangle (h, 6);
         g.setColour (c); g.fillRoundedRectangle (h.withWidth (3).reduced (0, 4), 1.5f);
         const bool two = h.getHeight() >= 30;
-        g.setFont (cap (7.5f)); g.setColour (K::ink); g.drawText (instrName (ins), juce::Rectangle<float> (h.getX() + 10, two ? h.getY() + 4 : h.getY(), 92, two ? 14 : h.getHeight()), juce::Justification::centredLeft, true);
+        g.setFont (cap (7.5f)); g.setColour (K::ink); g.drawText (instrName (ins), juce::Rectangle<float> (h.getX() + 10, two ? h.getY() + 4 : h.getY(), 66, two ? 14 : h.getHeight()), juce::Justification::centredLeft, true);
         if (two)
         {
             juce::String sl;
             if (ln >= 0) { const auto& ls = (*proc.sounds())[(size_t) ln]; sl = soundLabel (ln, ls); }
             else sl = U ("KIT  ") + (proc.drumPresetStyle >= 0 ? proc.drumPresetName : grooveName (proc.groove));
-            g.setFont (f (7.0f)); g.setColour (c); g.drawText (sl.toUpperCase(), juce::Rectangle<float> (h.getX() + 10, h.getY() + 18, 92, 12), juce::Justification::centredLeft, true);
+            g.setFont (f (7.0f)); g.setColour (c); g.drawText (sl.toUpperCase(), juce::Rectangle<float> (h.getX() + 10, h.getY() + 18, 66, 12), juce::Justification::centredLeft, true);
         }
         bool lk = false; for (int l : lanesOf (ins)) lk |= proc.lockLane[(size_t) l];
-        if (lk) padlock (g, { h.getX() + 92, h.getY() + 2, 12, 12 }, true, K::cyan);
+        if (lk) padlock (g, { h.getX() + 64, h.getY() + 2, 12, 12 }, true, K::cyan);
         arrow (g, rowSndPrevR[(size_t) i], false, c, rowSndPrevR[(size_t) i].contains (mp)); arrow (g, rowSndNextR[(size_t) i], true, c, rowSndNextR[(size_t) i].contains (mp));
         chip (g, rowRegenR[(size_t) i], U ("\xe2\x9f\xb3"), false, K::pink, 6.5f, rowRegenR[(size_t) i].contains (mp));
         bool allOff = true; for (int p = 0; p < (int) sg->size(); ++p) allOff &= ! cellOn (ins, p);
         chip (g, rowMuteR[(size_t) i], "M", allOff, K::red, 6.0f, rowMuteR[(size_t) i].contains (mp));
         chip (g, rowDragR[(size_t) i], U ("\xe2\x87\xa2"), dragging && dragLane == (ln < 0 ? -4 : ln), K::mint, 6.5f, rowDragR[(size_t) i].contains (mp));
+        chip (g, rowSoloR[(size_t) i], "S", soloOn (ins), K::amber, 6.0f, rowSoloR[(size_t) i].contains (mp));
         for (int p = 0; p < (int) cellR[(size_t) i].size() && p < (int) sg->size(); ++p)
         {
-            const auto r = cellR[(size_t) i][(size_t) p]; const bool on = cellOn (ins, p); const bool selc = selr && p == selPart; const bool hov = r.contains (mp) && overlay == OV_NONE;
-            const int sec = (*sg)[(size_t) p].sec;
-            if (! on)
+            const auto r = cellR[(size_t) i][(size_t) p]; const int st = cellState (ins, p); const bool selc = selr && p == selPart; const bool hov = r.contains (mp) && overlay == OV_NONE;
+            const int sec = (*sg)[(size_t) p].sec; const auto ls = lanesOf (ins);
+            if (st == 0)
             {
                 dashedBox (g, r.reduced (1), K::hi.withAlpha (hov ? 0.35f : 0.14f));
                 g.setFont (f (hov ? 13.0f : 11.0f)); g.setColour (hov ? c : K::faint.withAlpha (0.6f)); g.drawText ("+", r, juce::Justification::centred);
                 if (selc) { g.setColour (K::ink.withAlpha (0.8f)); g.drawRoundedRectangle (r, 5, 1.4f); }
                 continue;
             }
-            g.setColour (c.withAlpha (selc ? 0.30f : hov ? 0.22f : 0.15f)); g.fillRoundedRectangle (r, 5);
-            auto Ss = proc.snapForSec (sec); const auto inner = r.reduced (4, 4);
+            const bool muted = st == 2; const bool soloOut = proc.soloMask.load() != 0 && ! soloOn (ins);
+            const auto inner = r.reduced (4, 4);
+            if (muted)
+            {   // muta: grigia e rigata, le note restano visibili
+                g.setColour (K::hi.withAlpha (0.05f)); g.fillRoundedRectangle (r, 5);
+                g.saveState(); g.reduceClipRegion (r.toNearestInt());
+                g.setColour (K::hi.withAlpha (0.07f)); for (float x = r.getX() - r.getHeight(); x < r.getRight(); x += 7) g.drawLine (x, r.getBottom(), x + r.getHeight(), r.getY(), 1.0f);
+                g.restoreState();
+                g.setColour (K::faint.withAlpha (0.6f)); g.drawRoundedRectangle (r.reduced (0.5f), 5, 1.0f);
+            }
+            else { g.setColour (c.withAlpha ((selc ? 0.30f : hov ? 0.22f : 0.15f) * (soloOut ? 0.4f : 1.0f))); g.fillRoundedRectangle (r, 5); }
+            // le note: quello che suona davvero in questa parte (le prime 8 battute); se muta, il pattern in grigio
             g.saveState(); g.reduceClipRegion (inner.toNearestInt());
-            const auto ls = lanesOf (ins);
+            const float span = (float) juce::jmin (8, (*sg)[(size_t) p].bars) * BPB;
+            std::vector<Ev> evs;
+            if (! muted && p < (int) partEv.size()) { for (auto& e : partEv[(size_t) p]) if (std::find (ls.begin(), ls.end(), e.lane) != ls.end()) evs.push_back (e); }
+            else { auto Ss = proc.snapForSec (sec); for (int l : ls) for (auto& n : Ss->lane[(size_t) l]) if (n.t < span) evs.push_back ({ l, n.note, n.vel, n.t, n.len }); }
+            const auto nc = [&] (int l) { return muted ? K::faint : soloOut ? (ln < 0 ? laneCol (l) : c).withMultipliedAlpha (0.35f) : (ln < 0 ? laneCol (l) : c); };
             if (ln < 0)
-            {   // batteria: cassa, rullante, hat, perc su quattro righe
-                for (int k = 0; k < 4; ++k)
+            {
+                for (auto& e : evs)
                 {
-                    const int l = ls[(size_t) k]; if (proc.sections[(size_t) sec].mute[(size_t) l]) continue;
+                    const int k = (int) (std::find (ls.begin(), ls.end(), e.lane) - ls.begin());
                     const float yy = inner.getY() + inner.getHeight() * (0.12f + 0.25f * (3 - k));
-                    for (auto& n : Ss->lane[(size_t) l]) { g.setColour (laneCol (l).withAlpha (0.35f + 0.6f * n.vel / 127.0f)); g.fillRect (inner.getX() + inner.getWidth() * n.t / (BARS * BPB), yy - 1, 1.6f, 2.5f); }
+                    g.setColour (nc (e.lane).withAlpha ((muted ? 0.5f : 0.35f + 0.6f * e.vel / 127.0f))); g.fillRect (inner.getX() + inner.getWidth() * e.t / span, yy - 1, 1.6f, 2.5f);
                 }
             }
             else
             {
-                const auto& v = Ss->lane[(size_t) ln]; int lo = 127, hi = 0; for (auto& n : v) { lo = juce::jmin (lo, n.note); hi = juce::jmax (hi, n.note); }
-                for (auto& n : v)
+                int lo = 127, hi = 0; for (auto& e : evs) { lo = juce::jmin (lo, e.note); hi = juce::jmax (hi, e.note); }
+                for (auto& e : evs)
                 {
-                    const float yy = hi > lo ? inner.getBottom() - 2 - (inner.getHeight() - 3) * (n.note - lo) / (float) (hi - lo) : inner.getCentreY();
-                    g.setColour (c.withAlpha (0.4f + 0.55f * n.vel / 127.0f)); g.fillRect (inner.getX() + inner.getWidth() * n.t / (BARS * BPB), yy - 1, juce::jmax (1.5f, inner.getWidth() * n.len / (BARS * BPB) - 0.5f), 2.2f);
+                    const float yy = hi > lo ? inner.getBottom() - 2 - (inner.getHeight() - 3) * (e.note - lo) / (float) (hi - lo) : inner.getCentreY();
+                    g.setColour (nc (ln).withAlpha (muted ? 0.5f : 0.4f + 0.55f * e.vel / 127.0f)); g.fillRect (inner.getX() + inner.getWidth() * e.t / span, yy - 1, juce::jmax (1.5f, inner.getWidth() * e.len / span - 0.5f), 2.2f);
                 }
             }
             g.restoreState();
+            if (muted) { g.setFont (cap (6.0f)); g.setColour (K::sub); g.drawText ("MUTO", r.reduced (5, 2), juce::Justification::bottomLeft); }
             bool own = false; for (int l : ls) own |= proc.secDiff && proc.secHas[(size_t) sec][(size_t) l];
-            if (own) { g.setColour (c); g.fillEllipse (r.getRight() - 7, r.getY() + 3, 4, 4); }
+            if (own && ! hov) { g.setColour (c); g.fillEllipse (r.getRight() - 7, r.getY() + 3, 4, 4); }
+            if (hov && r.getWidth() > 44)
+            {   // sulla casella: M = muta qui, x = togli da questa sezione
+                chip (g, cellMuteR (r), "M", muted, K::red, 5.5f, cellMuteR (r).contains (mp));
+                chip (g, cellDelR (r), U ("\xc3\x97"), false, K::sub, 6.5f, cellDelR (r).contains (mp));
+            }
             if (selc) { g.setColour (K::ink); g.drawRoundedRectangle (r.reduced (0.5f), 5, 1.6f); }
         }
     }
@@ -610,6 +735,7 @@ bool Editor::seqMouseDown (const juce::MouseEvent& e, juce::Point<float> p)
 void Editor::mouseDown (const juce::MouseEvent& e)
 {
     const auto p = e.position / scaler.s; dragging = false; downIns = downPart = downRow = -1; auto S = proc.snap();
+    if (! prevR.contains (p) && ! nextR.contains (p)) { pendingU.reset(); markUndo(); }
     if (themeR.contains (p)) { skin::cycle(); bg = {}; std::function<void (juce::Component*)> all = [&all] (juce::Component* c) { c->repaint(); for (auto* q : c->getChildren()) all (q); }; all (this); return; }
     if (proc.vars.open) { const auto q = p - dlgOff; if (edR.contains (q)) varMouseDown (e, q); return; }
     if (tipsOpen) { const auto q = p - dlgOff; if (edR.contains (q)) tipsMouseDown (q); else { tipsOpen = false; repaint(); } return; }
@@ -677,14 +803,20 @@ void Editor::mouseDown (const juce::MouseEvent& e)
     if (halfR.contains (p)) { proc.loadGroove (proc.groove, proc.giro, S->key, S->minor, ! proc.half); repaint(); return; }
     if (casR.contains (p)) { proc.casuale (e.mods.isShiftDown()); flash = 8; repaint(); return; }
     if (ideaR.contains (p)) { proc.newIdea(); flashIdea = 8; repaint(); return; }
-    if (prevR.contains (p)) { proc.histStep (-1); repaint(); return; }
-    if (nextR.contains (p)) { proc.histStep (1); repaint(); return; }
+    if (prevR.contains (p)) { doUndo (false); return; }
+    if (nextR.contains (p)) { doUndo (true); return; }
     if (fmtR.contains (p)) { proc.fmtWav = p.x > fmtR.getCentreX(); info = proc.fmtWav ? U ("Trascinando esce un WAV (48 kHz, 24 bit) con i suoni di Flux.") : U ("Trascinando esce un MIDI."); repaint(); return; }
     if (dragAllR.contains (p) || exportR.contains (p)) { info = U ("Trascina nella DAW: 8\xe2\x87\xa2 = le 8 battute che suonano, BRANO\xe2\x87\xa2 = tutto il brano."); repaint(); return; }
     // ---------------- fallo vivere, piede
     if (varR.contains (p)) { proc.variate(); flash = 8; repaint(); return; }
     if (abR.contains (p)) { proc.abOriginal = ! proc.abOriginal.load(); repaint(); return; }
     if (humR.contains (p)) { humStart = proc.v ("human"); if (e.getNumberOfClicks() > 1) proc.setV ("human", 0.5f); return; }
+    for (int i = 0; i < 4; ++i) if (secSlR[i].contains (p))
+    {
+        auto& m = proc.sections[(size_t) selSec()].m; float* v[4] = { &m.density, &m.energy, &m.movement, &m.space };
+        if (e.getNumberOfClicks() > 1) { const auto d = secMacros (selSec()); const float dv[4] = { d.density, d.energy, d.movement, d.space }; *v[i] = dv[i]; repaint(); return; }
+        secSlDrag = i; secSlStart = *v[i]; return;
+    }
     if (tipsR.contains (p)) { tipsOpen = true; tipList = proc.tips(); repaint(); return; }
     if (capR.contains (p))
     {
@@ -741,6 +873,13 @@ bool Editor::gridMouseDown (const juce::MouseEvent& e, juce::Point<float> p)
             info = instrName (ins) + (any ? U (": spento in tutto il brano.") : U (": acceso in tutto il brano.")); repaint(); return true;
         }
         if (rowDragR[(size_t) i].contains (p)) { downRow = i; return true; }
+        if (rowSoloR[(size_t) i].contains (p))
+        {
+            juce::uint32 m = 0; for (int l : lanesOf (ins)) m |= 1u << l;
+            const bool on = soloOn (ins); juce::uint32 cur = proc.soloMask.load();
+            if (e.mods.isCommandDown() || e.mods.isShiftDown()) cur = on ? (cur & ~m) : (cur | m); else cur = on ? 0u : m;
+            proc.soloMask = cur; info = cur == 0 ? U ("Solo spento.") : instrName (ins) + U (" in solo (shift = aggiungi altri al solo)."); repaint(); return true;
+        }
         if (rowHeadR[(size_t) i].contains (p))
         {
             if (e.mods.isPopupMenu()) { rowMenu (ins); return true; }
@@ -749,8 +888,14 @@ bool Editor::gridMouseDown (const juce::MouseEvent& e, juce::Point<float> p)
         }
         for (int c = 0; c < (int) cellR[(size_t) i].size() && c < (int) sg->size(); ++c) if (cellR[(size_t) i][(size_t) c].contains (p))
         {
+            const auto r = cellR[(size_t) i][(size_t) c]; const int st = cellState (ins, c);
+            if (st != 0 && r.getWidth() > 44 && cellMuteR (r).contains (p))
+            {
+                setCell (ins, c, st == 2); info = instrName (ins) + (st == 2 ? U (": suona di nuovo in ") : U (": muto in ")) + secName ((*sg)[(size_t) c].sec) + U (" (le note restano)."); repaint(); return true;
+            }
+            if (st != 0 && r.getWidth() > 44 && cellDelR (r).contains (p)) { clearCell (ins, c); selectCell (ins, c); return true; }
             if (e.mods.isPopupMenu()) { selectCell (ins, c); cellMenu (ins, c); return true; }
-            if (! cellOn (ins, c)) { setCell (ins, c, true); info = instrName (ins) + U (" aggiunto in ") + secName ((*sg)[(size_t) c].sec) + U (" (vale per tutte le ") + secName ((*sg)[(size_t) c].sec) + U (" del brano)."); }
+            if (st == 0) { setCell (ins, c, true); info = instrName (ins) + U (" aggiunto in ") + secName ((*sg)[(size_t) c].sec) + U (" (vale per tutte le ") + secName ((*sg)[(size_t) c].sec) + U (" del brano)."); }
             selectCell (ins, c); downIns = ins; downPart = c;
             return true;
         }
@@ -780,6 +925,11 @@ void Editor::mouseDrag (const juce::MouseEvent& e)
     if (overlay != OV_NONE || proc.vars.open || tipsOpen) return;
     if (editLane >= 0 && edMode != 0) { edMouseDrag (e, e.position / scaler.s); return; }
     if (humR.contains (p)) { proc.setV ("human", juce::jlimit (0.0f, 1.0f, humStart + e.getDistanceFromDragStartX() / scaler.s / humR.getWidth())); repaint(); return; }
+    if (secSlDrag >= 0)
+    {
+        auto& m = proc.sections[(size_t) selSec()].m; float* v[4] = { &m.density, &m.energy, &m.movement, &m.space };
+        *v[secSlDrag] = juce::jlimit (0.0f, 1.0f, secSlStart + e.getDistanceFromDragStartX() / scaler.s / 120.0f); repaint(); return;
+    }
     if (dragging || e.getDistanceFromDragStart() < 6) return;
     int lane = -2; bool whole = false;
     if (dragAllR.contains (p)) lane = -1;
@@ -798,7 +948,7 @@ void Editor::mouseUp (const juce::MouseEvent& e)
     const auto p = e.position / scaler.s;
     if (seqMode > 0) { seqMouseUp(); return; }
     if (editLane >= 0 && edMode != 0) { edMouseUp (p); return; }
-    downIns = downPart = downRow = -1;
+    downIns = downPart = downRow = -1; secSlDrag = -1;
 }
 // ---------------------------------------------------------------------------------------- menu
 void Editor::rowMenu (int ins)
@@ -1482,6 +1632,11 @@ void Editor::timerCallback()
     if (bgTheme != skin::cur() && bgTheme >= 0) { skin::apply(); bg = {}; repaint(); }
     for (auto* k : knobs) if (k->animate()) k->repaint();
     if (flash > 0) --flash; if (flashIdea > 0) --flashIdea;
+    if (pendingU && (pendingTicks -= 1) % 3 == 0)
+    {   // qualcosa e' cambiato dall'ultimo clic: lo metto nella pila di ANNULLA
+        if (stateHash (capture()) != stateHash (*pendingU)) { undoSt.push_back (std::move (*pendingU)); if (undoSt.size() > 80) undoSt.erase (undoSt.begin()); redoSt.clear(); pendingU.reset(); }
+        else if (pendingTicks <= 0) pendingU.reset();
+    }
     if (proc.anOpen && overlay != OV_FILE)
     {   // il MIDI catturato e' pronto
         anGroove = proc.an.groove >= 0 ? proc.an.groove : proc.groove >= 0 ? proc.groove : jpg::styleIndex ("Trap");

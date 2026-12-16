@@ -39,15 +39,11 @@ void Processor::prepareToPlay (double s, int) { sr = s; np = 0; nh = 0; cacheBar
 void Processor::parameterChanged (const juce::String& id, float)
 {
     if (id == "section") { triggerAsyncUpdate(); return; }
-    if (loadingSec) return;
-    const int s = juce::roundToInt (v ("section")); sections[(size_t) s].m = macros();   // le macro modificano la sezione attiva
+    // le manopole valgono per tutto il brano; ogni sezione ha le sue macro come spostamento (sections[s].m)
 }
 void Processor::handleAsyncUpdate()
 {
     const int s = juce::roundToInt (v ("section")); if (s == lastSection) return; lastSection = s;
-    loadingSec = true; const auto& m = sections[(size_t) s].m;
-    setV ("density", m.density); setV ("energy", m.energy); setV ("movement", m.movement); setV ("space", m.space);
-    loadingSec = false;
     edit ([this, s] (Snap& S) { S.mute = sections[(size_t) s].mute; });
 }
 // ---------------------------------------------------------------------------------------------------- varianti
@@ -335,6 +331,14 @@ void Processor::arrangeSections()
     auto S = snap();
     for (int s = 0; s < NSEC; ++s) { sections[(size_t) s].m = secMacros (s); sections[(size_t) s].mute = secMute (s, S->mute, *S); }
 }
+Macros Processor::mixMacros (int sec) const
+{   // manopole generali + spostamento della sezione rispetto al centro
+    Macros M = macros(); if (sec < 0 || sec >= NSEC) return M;
+    const Macros D0 {}; const auto& Sm = sections[(size_t) sec].m;
+    M.density = juce::jlimit (0.0f, 1.0f, M.density + Sm.density - D0.density); M.energy = juce::jlimit (0.0f, 1.0f, M.energy + Sm.energy - D0.energy);
+    M.movement = juce::jlimit (0.0f, 1.0f, M.movement + Sm.movement - D0.movement); M.space = juce::jlimit (0.0f, 1.0f, M.space + Sm.space - D0.space);
+    return M;
+}
 void Processor::barFor (int absBar, Macros& M, BarCtx& c, bool forceSong) const
 {
     c = {};
@@ -343,11 +347,17 @@ void Processor::barFor (int absBar, Macros& M, BarCtx& c, bool forceSong) const
     {
         int part = 0, in = 0; songAt (*sg, absBar, part, in);
         const int sec = (*sg)[(size_t) part].sec;
-        M = sections[(size_t) sec].m; c.mute = sections[(size_t) sec].mute; c.useMute = true; c.role = roleAt (*sg, part, in);
+        M = mixMacros (sec);
+        c.mute = sections[(size_t) sec].mute; c.useMute = true; c.role = roleAt (*sg, part, in);
         c.sec = sec; c.seedAdd = (juce::uint32) part * 7919u;   // la stessa sezione ripetuta (seconda strofa) non e' identica
     }
-    else M = macros();
+    else M = mixMacros (juce::roundToInt (v ("section")));
     M.human = v ("human");
+    if (const juce::uint32 sm = soloMask.load())
+    {   // SOLO: suonano solo le corsie in solo
+        if (! c.useMute) { c.mute = snap()->mute; c.useMute = true; }
+        for (int l = 0; l < NL; ++l) if ((sm & (1u << l)) == 0) c.mute[(size_t) l] = true;
+    }
 }
 void Processor::remember()
 {

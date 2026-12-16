@@ -273,7 +273,7 @@ inline void renderBar (const Snap& S, const Macros& M, juce::uint32 seed, int ab
         const float sp = M.space;
         if ((l == PERC && sp > 0.2f) || (l == ARP && sp > 0.3f) || (l == COUNTER && sp > 0.35f) || (l == GUITAR && sp > 0.45f) || (l == CHOP && sp > 0.6f)
             || (l == CHORDS && sp > 0.7f && ! mute[PAD]) || (l == HATS && sp > 0.5f && barOdd) || (l == HATS && sp > 0.8f)) continue;
-        const auto& notes = S.lane[(size_t) l];
+        const auto& notes = S.lane[(size_t) l]; const int first = tmp.n;
         for (size_t i = 0; i < notes.size(); ++i)
         {
             const auto& n = notes[i]; if (n.t < b0 - 1e-4f || n.t >= b0 + BPB - 1e-4f) continue;
@@ -292,12 +292,79 @@ inline void renderBar (const Snap& S, const Macros& M, juce::uint32 seed, int ab
                 if (l == KICK && metricWeight (e.t) < 0.8f && r < M.movement * 0.35f) e.t = juce::jlimit (0.0f, 3.75f, e.t + (r < M.movement * 0.17f ? -0.25f : 0.25f));
                 if ((l == MEL || l == COUNTER) && r < M.movement * 0.25f) e.note += (r < M.movement * 0.12f ? 12 : -12);
                 if (l == ARP && rnd01 (hsh (seed, 150u, (juce::uint32) phrase)) < M.movement * 0.5f) e.note += 12;   // arpeggio un'ottava su per tutta la battuta
-                if (l == BASS && r < M.movement * 0.2f && M.energy > 0.6f) e.note += 12;
+                if (l == BASS && r < M.movement * (M.energy > 0.6f ? 0.2f : 0.1f)) e.note += 12;
             }
             // ENERGY: dinamica e accenti
             const float acc = metricWeight (e.t) >= 0.85f ? 1.1f : 0.95f;
             e.vel = juce::jlimit (1, 127, (int) std::round (n.vel * (0.55f + 0.9f * M.energy) * acc));
             tmp.add (e);
+        }
+        // MACRO SULLE PARTI MELODICHE (accordi, chitarra, arpeggio, melodie, 808): non solo batteria
+        if (canVar && ! isDrum (l) && l != PAD && ! (l == CHOP && S.chopLoop) && tmp.n > first)
+        {
+            const float d = (M.density - 0.5f) * 2.0f; const int last = tmp.n;
+            auto R = [&] (juce::uint32 a, juce::uint32 b) { return rnd01 (hsh (seed, 500u + (juce::uint32) l * 17u + a, (juce::uint32) phrase, b)); };
+            auto nextOn = [&] (float t) { float nx = BPB; for (int q = first; q < last; ++q) if (tmp.ev[q].t > t + 0.05f) nx = juce::jmin (nx, tmp.ev[q].t); return nx; };
+            if (d > 0)
+            {   // DENSITY su: ripetizioni dove le note sono lunghe
+                for (int q = first; q < last; ++q)
+                {
+                    Ev& e = tmp.ev[q]; const juce::uint32 id = (juce::uint32) std::lround (e.t * 96);
+                    if ((l == ARP || l == CHOP) && R (1, id * 131u + (juce::uint32) e.note) < d * 0.8f)
+                    {   // nel buco prima della nota dopo: una ripetizione (a volte all'ottava)
+                        const float nx = nextOn (e.t), gap = nx - e.t;
+                        if (gap >= 0.5f - 1e-3f) { const float at = e.t + (gap >= 1.0f ? 0.5f : 0.25f); if (at < BPB - 0.05f) { e.len = juce::jmin (e.len, at - e.t); tmp.add ({ l, e.note + (l == ARP && R (2, id) < 0.3f ? 12 : 0), juce::jmax (1, (int) (e.vel * 0.8f)), at, juce::jmin (0.25f, nx - at) }); } }
+                    }
+                    else if ((l == CHORDS || l == GUITAR) && e.len >= 0.5f && R (3, id) < d * 0.7f)
+                    {   // l'accordo si ribatte (stesso dado per tutte le voci: si ribatte intero)
+                        const float at = e.t + (e.len >= 1.0f ? (R (4, id) < 0.5f ? 0.5f : 0.75f) : 0.25f); if (at >= BPB - 0.05f || at >= e.t + e.len - 0.1f) continue;
+                        const float tail = e.t + e.len - at; e.len = at - e.t; tmp.add ({ l, e.note, juce::jmax (1, (int) (e.vel * 0.72f)), at, juce::jmax (0.2f, tail) });
+                    }
+                    else if ((l == MEL || l == COUNTER) && e.len >= 0.75f && R (5, id) < d * 0.5f)
+                    { const float h = std::round (e.len * 2.0f) * 0.25f; if (h <= 0.1f || e.t + h >= BPB) continue; tmp.add ({ l, e.note, juce::jmax (1, (int) (e.vel * 0.85f)), e.t + h, e.len - h }); e.len = h; }
+                    else if (l == BASS && R (6, id) < d * 0.45f)
+                    {   // 808: una nota di passaggio nel buco
+                        const float nx = nextOn (e.t), gap = nx - (e.t + juce::jmin (e.len, 0.5f));
+                        if (gap >= 0.75f) { const float at = std::round ((e.t + juce::jmin (e.len, 0.5f) + gap * 0.5f) * 4.0f) / 4.0f; if (at < BPB) { e.len = juce::jmin (e.len, at - e.t); tmp.add ({ l, e.note + (R (7, id) < 0.5f ? 12 : 0), juce::jmax (1, (int) (e.vel * 0.75f)), at, 0.25f }); } }
+                    }
+                }
+            }
+            for (int q = first; q < tmp.n; ++q)
+            {   // ENERGY: piano = legato e lungo, forte = staccato e raddoppio d'ottava sopra gli accordi
+                Ev& e = tmp.ev[q];
+                if (M.energy < 0.35f && l != BASS) e.len = juce::jmin (e.len * (1.0f + (0.35f - M.energy) * 1.5f), BPB - e.t);
+                if (M.energy > 0.7f && (l == CHORDS || l == GUITAR || l == ARP)) e.len = juce::jmax (0.12f, e.len * (1.0f - (M.energy - 0.7f) * 1.2f));
+            }
+            if (M.energy > 0.75f && (l == CHORDS || l == GUITAR))
+            {
+                const int n0 = tmp.n;
+                for (int q = first; q < n0; ++q)
+                {   // la voce piu' alta di ogni accordo raddoppiata un'ottava sopra
+                    const Ev e = tmp.ev[q]; bool top = true; for (int z = first; z < n0; ++z) if (z != q && std::abs (tmp.ev[z].t - e.t) < 0.02f && tmp.ev[z].note > e.note) top = false;
+                    if (top && R (8, (juce::uint32) std::lround (e.t * 96)) < (M.energy - 0.75f) * 3.0f) tmp.add ({ l, e.note + 12, juce::jmax (1, (int) (e.vel * 0.6f)), e.t, e.len });
+                }
+            }
+            if (M.movement > 0)
+            {   // MOVEMENT: rivolti degli accordi, arpeggio al contrario, melodia spostata in levare
+                if ((l == CHORDS || l == GUITAR) && barOdd && R (9, 0) < M.movement * 0.6f)
+                    for (int q = first; q < tmp.n; ++q)
+                    {
+                        Ev& e = tmp.ev[q]; bool low = true; for (int z = first; z < tmp.n; ++z) if (z != q && std::abs (tmp.ev[z].t - e.t) < 0.02f && tmp.ev[z].note < e.note) low = false;
+                        if (low) { int cnt = 0; for (int z = first; z < tmp.n; ++z) cnt += std::abs (tmp.ev[z].t - e.t) < 0.02f; if (cnt >= 3) e.note += 12; }
+                    }
+                if (l == ARP && barOdd && R (10, 0) < M.movement * 0.5f)
+                {
+                    std::vector<int> idx; for (int q = first; q < tmp.n; ++q) idx.push_back (q);
+                    std::vector<int> ps; for (int q : idx) ps.push_back (tmp.ev[q].note); std::reverse (ps.begin(), ps.end());
+                    for (size_t k = 0; k < idx.size(); ++k) tmp.ev[idx[k]].note = ps[k];
+                }
+                if (l == MEL || l == COUNTER)
+                    for (int q = first; q < tmp.n; ++q)
+                    {
+                        Ev& e = tmp.ev[q]; if (metricWeight (e.t) >= 0.8f || e.len < 0.5f) continue;
+                        if (R (11, (juce::uint32) q) < M.movement * 0.2f && e.t + 0.25f < BPB - 0.1f) { e.t += 0.25f; e.len = juce::jmax (0.2f, e.len - 0.25f); }
+                    }
+            }
         }
         // DENSITY sopra il centro: aggiunte (ghost, hi-hat sui sedicesimi, ripetizioni)
         if (M.density > 0.5f && canVar)

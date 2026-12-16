@@ -41,6 +41,8 @@ public:
     void setSong (Song s) { std::atomic_store (&songPtr, std::shared_ptr<const Song> (std::make_shared<Song> (std::move (s)))); }
     int songForm = 0;
     void barFor (int absBar, Macros& M, BarCtx& c, bool forceSong = false) const;
+    Macros mixMacros (int sec) const;
+    std::atomic<juce::uint32> soloMask { 0 };   // corsie in solo (solo ascolto, non salvato)
     void arrangeSections();                                              // macro e corsie di ogni sezione dal genere
     std::atomic<int> uiPart { -1 };
     // lucchetti: CASUALE e NUOVA IDEA non toccano quello che e' bloccato

@@ -313,6 +313,68 @@ int main (int argc, char** argv)
         }
         return 0;
     }
+    if (std::getenv ("JMAC"))
+    {   // le macro sulle parti melodiche
+        const auto& D = jpg::dstyles(); const char* nm[NL] = { "KICK", "SNARE", "HATS", "PERC", "808", "ACCORDI", "CHITARRA", "PAD", "ARP", "MEL", "CONTRO", "CHOP" };
+        struct St { double n = 0, vel = 0, len = 0, oct = 0; };
+        auto run = [&] (Macros M) { std::array<St, NL> r {}; for (int g = 0; g < (int) D.size(); g += 3) { Processor q; q.loadGroove (g, -1, 0, true, false); auto S = q.snap(); BarEvents be;
+            for (int b = 0; b < 16; ++b) { renderBar (*S, M, 77u, b, be); for (int k = 0; k < be.n; ++k) { auto& e = be.ev[k]; auto& x = r[(size_t) e.lane]; x.n += 1; x.vel += e.vel; x.len += e.len; x.oct += e.note; } } }
+            for (auto& x : r) if (x.n > 0) { x.vel /= x.n; x.len /= x.n; x.oct /= x.n; } return r; };
+        Macros base; base.human = 0; auto B = run (base);
+        Macros d1 = base; d1.density = 1; auto Dn = run (d1); Macros d0 = base; d0.density = 0; auto Dl = run (d0);
+        Macros e1 = base; e1.energy = 1; auto E1 = run (e1); Macros e0 = base; e0.energy = 0.1f; auto E0 = run (e0);
+        Macros m1 = base; m1.movement = 1; auto Mv = run (m1);
+        for (int l = 0; l < NL; ++l) std::printf ("%-8s note %5.0f | density0 %5.0f density1 %5.0f | energia bassa len %.2f vel %3.0f, alta len %.2f vel %3.0f note %5.0f (base len %.2f vel %3.0f) | movement altezza media %+.2f\n", nm[l],
+            B[(size_t) l].n, Dl[(size_t) l].n, Dn[(size_t) l].n, E0[(size_t) l].len, E0[(size_t) l].vel, E1[(size_t) l].len, E1[(size_t) l].vel, E1[(size_t) l].n, B[(size_t) l].len, B[(size_t) l].vel, Mv[(size_t) l].oct - B[(size_t) l].oct);
+        return 0;
+    }
+    if (std::getenv ("JCOH"))
+    {   // COERENZA: quello che Flux genera intorno al file portato si appoggia davvero al file?
+        const auto& D = jpg::dstyles(); juce::Random rr (11);
+        auto sounding = [] (const std::vector<Note>& v, float t) { std::vector<int> pcs; for (auto& n : v) if (n.t <= t + 1e-3f && n.t + n.len > t + 1e-3f) pcs.push_back (n.note % 12); return pcs; };
+        int mOn = 0, mOk = 0, mClash = 0, bDown = 0, bRootOk = 0, kN = 0, kWith808 = 0, b808 = 0, b808OnKick = 0, chUser = 0, chUserOk = 0;
+        for (int g = 0; g < (int) D.size(); g += 2)
+        {
+            // 1) melodia MIDI dell'utente
+            {
+                Processor src; src.loadGroove (g, -1, rr.nextInt (12), rr.nextFloat() < 0.7f, false);
+                src.edit ([] (Snap& s) { for (int l = 0; l < NL; ++l) s.mute[(size_t) l] = l != MEL; }); auto f = src.exportMidi (8, MEL);
+                Processor q; if (! q.analyseFile (f)) continue; q.applyAnalysis (0, q.an.groove >= 0 ? q.an.groove : g); auto S = q.snap();
+                const auto& mel = S->lane[MEL]; const auto& ch = S->lane[CHORDS].empty() ? S->lane[PAD] : S->lane[CHORDS];
+                for (auto& n : mel)
+                {
+                    if (std::fmod (n.t, 1.0f) > 0.01f || n.t >= 32) continue; const auto pcs = sounding (ch, n.t); if (pcs.empty()) continue;
+                    ++mOn; const int p = n.note % 12; bool in = false, clash = false; for (int c : pcs) { in |= c == p; const int d = ((p - c) % 12 + 12) % 12; clash |= d == 1 || d == 11; }
+                    mOk += in; mClash += ! in && clash;
+                }
+                for (int b = 0; b < 8; ++b)
+                {   // il basso sul battere: e' una nota dell'accordo che suona?
+                    const auto pcs = sounding (ch, b * 4.0f + 0.01f); int bn = -1; for (auto& n : S->lane[BASS]) if (std::abs (n.t - b * 4.0f) < 0.3f) { bn = n.note % 12; break; }
+                    if (bn < 0 || pcs.empty()) continue; ++bDown; bRootOk += std::find (pcs.begin(), pcs.end(), bn) != pcs.end();
+                }
+            }
+            // 2) batteria MIDI dell'utente: l'808 segue la sua cassa?
+            {
+                Processor src; src.loadGroove (g, -1, 0, true, false);
+                src.edit ([] (Snap& s) { for (int l = 0; l < NL; ++l) s.mute[(size_t) l] = ! isDrum (l); }); auto f = src.exportMidi (8, -4);
+                Processor q; if (! q.analyseFile (f)) continue; q.applyAnalysis (0, q.an.groove >= 0 ? q.an.groove : g); auto S = q.snap();
+                for (auto& k : S->lane[KICK]) { if (k.t >= 32) continue; ++kN; bool w = false; for (auto& b : S->lane[BASS]) w |= std::abs (b.t - k.t) < 0.13f; kWith808 += w; }
+                for (auto& b : S->lane[BASS]) { if (b.t >= 32) continue; ++b808; bool on = false; for (auto& k : S->lane[KICK]) on |= std::abs (b.t - k.t) < 0.13f; b808OnKick += on; }
+            }
+            // 3) accordi MIDI dell'utente: la melodia generata sta nei suoi accordi?
+            {
+                Processor src; src.loadGroove (g, -1, rr.nextInt (12), rr.nextFloat() < 0.7f, false);
+                src.edit ([] (Snap& s) { for (int l = 0; l < NL; ++l) s.mute[(size_t) l] = l != CHORDS; }); auto f = src.exportMidi (8, CHORDS);
+                Processor q; if (! q.analyseFile (f)) continue; q.applyAnalysis (0, q.an.groove >= 0 ? q.an.groove : g); auto S = q.snap();
+                for (auto& n : S->lane[MEL]) { if (std::fmod (n.t, 1.0f) > 0.01f || n.t >= 32) continue; const auto pcs = sounding (S->lane[CHORDS], n.t); if (pcs.empty()) continue; ++chUser; chUserOk += std::find (pcs.begin(), pcs.end(), n.note % 12) != pcs.end(); }
+            }
+        }
+        auto pc = [] (int a, int n) { return n ? 100.0 * a / n : 0.0; };
+        std::printf ("TUA MELODIA: note sul battere dentro gli accordi generati %.0f%%, semitono contro l'accordo %.0f%% (%d note) | basso sul battere nell'accordo %.0f%%\n", pc (mOk, mOn), pc (mClash, mOn), mOn, pc (bRootOk, bDown));
+        std::printf ("TUA BATTERIA: casse con l'808 %.0f%%, note di 808 su una cassa %.0f%%\n", pc (kWith808, kN), pc (b808OnKick, b808));
+        std::printf ("TUOI ACCORDI: note della melodia generata sul battere nell'accordo %.0f%% (%d)\n", pc (chUserOk, chUser), chUser);
+        return 0;
+    }
     if (std::getenv ("JAN"))
     {   // ANALISI: file prodotti da Flux stesso, di cui sappiamo tonalita', accordi, groove e tempo
         const auto& D = jpg::dstyles(); const auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("fluxan"); tmp.createDirectory();
@@ -452,6 +514,7 @@ int main (int argc, char** argv)
             juce::PNGImageFormat png; juce::FileOutputStream os (juce::File ("/tmp/menu.png")); os.setPosition (0); os.truncate(); png.writeImageToStream (im, os);
         }
         if (std::getenv ("JEDIT")) { ed.selectCell (6, ed.selPart); ed.sel = { 0, 1, 2 }; }
+        if (std::getenv ("JMUTE")) { const auto sg = p.song(); ed.setCell (0, 0, false); ed.setCell (6, 1, false); ed.clearCell (8, 2); p.soloMask = 1u << MEL; ed.selectCell (6, 3); p.sections[(size_t) (*sg)[3].sec].m.energy = 0.8f; }
         if (std::getenv ("JFLOW"))
         {   // la griglia: accendi, rigenera solo in una sezione, modifica nella sezione, crea da un file
             const auto sg = p.song(); int strofa = -1; for (int i = 0; i < (int) sg->size(); ++i) if ((*sg)[(size_t) i].sec == S_STROFA) { strofa = i; break; }
@@ -465,6 +528,12 @@ int main (int argc, char** argv)
             Processor q; q.loadGroove (jpg::styleIndex ("R&B"), -1, 2, true, false); q.edit ([] (Snap& s) { for (int l = 0; l < NL; ++l) s.mute[(size_t) l] = l != CHORDS; }); auto f = q.exportMidi (8, CHORDS);
             ed.openAnalysis (f); ed.fileBuildAll = 0; ed.filePick.fill (false); ed.filePick[0] = true; ed.fCreateR = { 830, 640, 200, 36 }; ed.fileMouseDown ({ 900, 650 });
             int instr = 0; for (int i = 0; i < 9; ++i) instr += ed.instrOn (i);
+            int intro = 0; for (int i = 0; i < (int) sg->size(); ++i) if ((*sg)[(size_t) i].sec == S_INTRO) { intro = i; break; }
+            ed.setCell (0, intro, true); ed.markUndo(); ed.setCell (0, intro, false); const int stMute = ed.cellState (0, intro);
+            ed.undoSt.push_back (std::move (*ed.pendingU)); ed.pendingU.reset();
+            ed.setCell (0, intro, true); ed.clearCell (0, intro); const int stDel = ed.cellState (0, intro), stStrofa = ed.cellState (0, strofa);
+            ed.doUndo (false); const int stBack = ed.cellState (0, intro);
+            std::printf ("CASELLE: muta=%d (2) | tolta dall'intro=%d (0), strofa=%d (1) | annulla -> %d (2)\n", stMute, stDel, stStrofa, stBack);
             std::printf ("FLOW: pad acceso in strofa %s, melodia propria %s (hook uguale %s), modifica nella strofa %s, arpeggio tolto %s, da file scelgo io: %d strumenti (batteria + accordi), overlay %d\n",
                          padOn ? "ok" : "NO", own ? "ok" : "NO", mainSame ? "ok" : "NO", inSec ? "ok" : "NO", gone ? "ok" : "NO", instr, ed.overlay);
         }

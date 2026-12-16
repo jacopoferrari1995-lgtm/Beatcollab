@@ -9,34 +9,44 @@
 namespace flux
 {
 // ------------------------------------------------------------------------------------------------ varianti dei synth
-inline int synthCount (int lane) { static const int n[NL] = { 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 3 }; return n[juce::jlimit (0, NL - 1, lane)]; }
+inline int synthCount (int lane) { static const int n[NL] = { 3, 3, 3, 3, 3, 8, 5, 6, 7, 8, 8, 5 }; return n[juce::jlimit (0, NL - 1, lane)]; }
 inline const char* synthName (int lane, int v)
 {
-    static const char* n[NL][4] = { { "KICK 808", "KICK PUNCH", "KICK MORBIDA", "" }, { "RULLANTE", "CLAP", "RIM", "" }, { "HAT CHIUSO", "HAT METALLO", "SHAKER", "" },
-                                    { "CLAP E RIM", "CONGA", "CLICK", "" }, { "808 GLIDE", "SUB", "REESE", "" },
-                                    { "PIANO", "RHODES", "ORGANO", "" }, { "NYLON", "ELETTRICA PULITA", "STOPPATA", "" }, { "PAD CALDO", "ARCHI", "CORO", "" },
-                                    { "PLUCK", "SYNTH ARP", "CAMPANELLO", "" }, { "CAMPANELLO", "LEAD", "FLAUTO", "KEYS" },
-                                    { "ARCHI", "KEYS", "VOCE", "FLAUTO" }, { "CAMPANA FM", "VOCE", "PLUCK", "" } };
-    return n[juce::jlimit (0, NL - 1, lane)][juce::jlimit (0, 3, v)];
+    static const char* n[NL][8] = { { "KICK 808", "KICK PUNCH", "KICK MORBIDA" }, { "RULLANTE", "CLAP", "RIM" }, { "HAT CHIUSO", "HAT METALLO", "SHAKER" },
+                                    { "CLAP E RIM", "CONGA", "CLICK" }, { "808 GLIDE", "SUB", "REESE" },
+                                    { "PIANO", "RHODES", "ORGANO", "WURLI", "SUPERSAW", "PAD SCURO", "CARILLON", "MARIMBA" },
+                                    { "NYLON", "ELETTRICA PULITA", "STOPPATA", "MARIMBA", "PLUCK SYNTH" },
+                                    { "PAD CALDO", "ARCHI", "CORO", "PAD SCURO", "PAD VETRO", "SUPERSAW" },
+                                    { "PLUCK", "SYNTH ARP", "CAMPANELLO", "CARILLON", "MARIMBA", "QUADRA", "PLUGG" },
+                                    { "CAMPANELLO", "LEAD", "FLAUTO", "KEYS", "PLUGG", "SINE", "QUADRA", "CARILLON" },
+                                    { "ARCHI", "KEYS", "VOCE", "FLAUTO", "OTTONI", "SINE", "MARIMBA", "WURLI" },
+                                    { "CAMPANA FM", "VOCE", "PLUCK", "CARILLON", "QUADRA" } };
+    const char* r = n[juce::jlimit (0, NL - 1, lane)][juce::jlimit (0, 7, v)]; return r != nullptr ? r : "";
 }
 // corsia di Flux -> traccia di Overclock per i suoni cyber
 inline int cyTrack (int lane) { static const int t[NL] = { joc::T_KICK, joc::T_SNARE, joc::T_HAT, joc::T_PERC, joc::T_808, -1, -1, -1, -1, -1, -1, joc::T_FX }; return t[juce::jlimit (0, NL - 1, lane)]; }
 // correzione di livello per ogni synth interno (misurata: corsie bilanciate fra loro qualunque synth scegli)
 inline float synthTrimDb (int lane, int v)
 {
-    static const float t[NL][4] = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 3, 7, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 },
-                                    { 0, -1.5f, -3, 0 }, { 8.5f, 8, 10, 0 }, { -1.5f, 7, 6.5f, 0 }, { 5, 9, 1.5f, 0 },
-                                    { 3, 11, -5, 1 }, { 8, 7, 7, 1 }, { 4, 2.5f, 10, 0 } };
-    return t[juce::jlimit (0, NL - 1, lane)][juce::jlimit (0, 3, v)];
+    static const float t[NL][8] = { { 0, 0, 0 }, { 0, 0, 0 }, { 3, 7, 0 }, { 0, 0, 0 }, { 0, 0, 0 },
+                                    { 0, -1.5f, -3, -1.5f, 9, 12, 0.5f, -0.5f }, { 8.5f, 8, 10, -3, 1 }, { -1.5f, 7, 6.5f, 12, 1, 10 }, { 5, 9, 1.5f, 2, -0.5f, 5.5f, 3 },
+                                    { 3, 11, -5, 1, 5, 0, 6.5f, 3 }, { 8, 7, 7, 1, 9.5f, 1.5f, 5, 3 }, { 4, 2.5f, 10, 2.5f, 6 } };
+    return t[juce::jlimit (0, NL - 1, lane)][juce::jlimit (0, 7, v)];
 }
 // i modelli dei synth melodici
-enum Model { M_NONE = 0, M_BELL, M_KS, M_EPIANO, M_RHODES, M_ORGAN, M_LEAD, M_STRINGS, M_PAD, M_VOX, M_FMBELL, M_FLUTE, M_SYNARP };
+enum Model { M_NONE = 0, M_BELL, M_KS, M_EPIANO, M_RHODES, M_ORGAN, M_LEAD, M_STRINGS, M_PAD, M_VOX, M_FMBELL, M_FLUTE, M_SYNARP,
+             M_WURLI, M_SUPERSAW, M_DARKPAD, M_MUSICBOX, M_MARIMBA, M_GLASSPAD, M_SQUARE, M_PLUGG, M_SINE, M_BRASS };
 inline int modelOf (int lane, int v)
 {
-    static const int m[NL][4] = { {}, {}, {}, {}, {},
-                                  { M_EPIANO, M_RHODES, M_ORGAN, 0 }, { M_KS, M_KS, M_KS, 0 }, { M_PAD, M_STRINGS, M_VOX, 0 },
-                                  { M_KS, M_SYNARP, M_BELL, 0 }, { M_BELL, M_LEAD, M_FLUTE, M_EPIANO }, { M_STRINGS, M_EPIANO, M_VOX, M_FLUTE }, { M_FMBELL, M_VOX, M_KS, 0 } };
-    return m[juce::jlimit (0, NL - 1, lane)][juce::jlimit (0, 3, v)];
+    static const int m[NL][8] = { {}, {}, {}, {}, {},
+                                  { M_EPIANO, M_RHODES, M_ORGAN, M_WURLI, M_SUPERSAW, M_DARKPAD, M_MUSICBOX, M_MARIMBA },
+                                  { M_KS, M_KS, M_KS, M_MARIMBA, M_SYNARP },
+                                  { M_PAD, M_STRINGS, M_VOX, M_DARKPAD, M_GLASSPAD, M_SUPERSAW },
+                                  { M_KS, M_SYNARP, M_BELL, M_MUSICBOX, M_MARIMBA, M_SQUARE, M_PLUGG },
+                                  { M_BELL, M_LEAD, M_FLUTE, M_EPIANO, M_PLUGG, M_SINE, M_SQUARE, M_MUSICBOX },
+                                  { M_STRINGS, M_EPIANO, M_VOX, M_FLUTE, M_BRASS, M_SINE, M_MARIMBA, M_WURLI },
+                                  { M_FMBELL, M_VOX, M_KS, M_MUSICBOX, M_SQUARE } };
+    return m[juce::jlimit (0, NL - 1, lane)][juce::jlimit (0, 7, v)];
 }
 
 struct LaneSound
@@ -123,7 +133,7 @@ public:
         if (lane == MEL || lane == COUNTER)
         {
             const int md = modelOf (lane, var);
-            if (md == M_LEAD || md == M_FLUTE || md == M_STRINGS || md == M_VOX)
+            if (md == M_LEAD || md == M_FLUTE || md == M_STRINGS || md == M_VOX || md == M_SINE || md == M_SQUARE || md == M_BRASS)
                 for (auto& x : vs) if (x.on && x.lane == lane && x.left > 0 && x.smp == nullptr) { glideFrom = x.f; x.left = 0; }
         }
         if (lane <= PERC) lane = synthLane;   // la riga si suona con il synth della sua famiglia (hat aperto e crash = hat)
@@ -193,7 +203,7 @@ private:
     struct Voice
     {
         bool on = false, open = false, choke = false; int lane = 0, note = 0, var = 0;
-        bool crash = false; float velN = 0.8f, fStart = 0, glideT = 0.0f; float a = 0, f = 440, env = 0, ph = 0, ph2 = 0, ph3 = 0, t = 0, pan = 0, lp = 0, lp2 = 0, ksA = 0.5f, ksDec = 0.996f, ksRel = 0.9988f, nz2 = 0; int model = 0; double left = 0;
+        bool crash = false; float velN = 0.8f, fStart = 0, glideT = 0.0f; float a = 0, f = 440, env = 0, ph = 0, ph2 = 0, ph3 = 0, px[5] = { 0, 0.21f, 0.47f, 0.63f, 0.88f }, t = 0, pan = 0, lp = 0, lp2 = 0, ksA = 0.5f, ksDec = 0.996f, ksRel = 0.9988f, nz2 = 0; int model = 0; double left = 0;
         BP bp, hp1, hp2;
         joc::SamplePtr smp; double pos = 0, rate = 1;
         std::vector<float> ks; int ksW = 0; float ksPrev = 0;
@@ -320,12 +330,12 @@ private:
                 // espressione: scivolata dalla nota precedente, vibrato che arriva sulle note lunghe, la velocity apre il timbro
                 float fNow = v.f;
                 if (v.glideT > 0) fNow = v.f + (v.fStart - v.f) * std::exp (-v.t / v.glideT);
-                if ((md == M_LEAD || md == M_FLUTE || md == M_STRINGS || md == M_VOX || md == M_BELL) && v.t > 0.28f)
+                if ((md == M_LEAD || md == M_FLUTE || md == M_STRINGS || md == M_VOX || md == M_BELL || md == M_SINE || md == M_BRASS || md == M_SQUARE) && v.t > 0.28f)
                     fNow *= 1.0f + 0.0045f * std::min (1.0f, (v.t - 0.28f) * 2.5f) * std::sin (tw * 5.3f * v.t);
                 const float bright = 0.55f + 0.9f * v.velN;
                 const float fSave = v.f; v.f = fNow;
-                const bool slow = md == M_PAD || md == M_STRINGS || (md == M_VOX && (v.lane == PAD || v.lane == COUNTER));
-                const float atkT = slow ? (v.lane == PAD ? 0.35f : 0.12f) : md == M_FLUTE ? 0.05f : 0.003f;
+                const bool slow = md == M_PAD || md == M_STRINGS || md == M_DARKPAD || md == M_GLASSPAD || (md == M_SUPERSAW && v.lane == PAD) || md == M_BRASS || (md == M_VOX && (v.lane == PAD || v.lane == COUNTER));
+                const float atkT = slow ? (v.lane == PAD ? 0.35f : md == M_BRASS ? 0.06f : 0.12f) : md == M_FLUTE ? 0.05f : md == M_SINE ? 0.01f : 0.003f;
                 const float atk = std::min (1.0f, v.t / atkT);
                 auto osc = [&] (float& p, float fr) { p += fr * dt; p -= std::floor (p); return p; };
                 switch (md)
@@ -388,6 +398,63 @@ private:
                         const float x = (2 * v.ph - 1) + (2 * v.ph2 - 1);
                         const float cut = 0.04f + 0.4f * std::exp (-v.t / 0.08f); v.lp += (x - v.lp) * cut; v.lp2 += (v.lp - v.lp2) * cut;
                         y = v.lp2 * 0.6f; v.env = std::min (1.0f, v.t * 600.0f) * std::exp (-v.t / 0.35f); break;
+                    }
+                    case M_WURLI:
+                    {   // wurlitzer: FM con armoniche dispari e un filo di saturazione
+                        osc (v.ph, v.f); osc (v.ph2, v.f * 3.0f);
+                        const float idx = 1.1f * bright * std::exp (-v.t / 0.3f) + 0.2f;
+                        y = std::tanh (1.6f * std::sin (tw * v.ph + idx * std::sin (tw * v.ph2))) * 0.8f;
+                        v.env = atk * std::exp (-v.t / 1.8f); break;
+                    }
+                    case M_SUPERSAW: case M_DARKPAD:
+                    {   // cinque dente di sega stonate; scuro = filtro basso e chiuso
+                        static const float dt5[5] = { 1.0f, 1.0061f, 0.9941f, 1.0118f, 0.9883f };
+                        float x = 0; for (int k = 0; k < 5; ++k) { v.px[k] += v.f * dt5[k] * dt; v.px[k] -= std::floor (v.px[k]); x += (2 * v.px[k] - 1) * (k == 0 ? 0.5f : 0.3f); }
+                        const float cut = md == M_DARKPAD ? 0.045f + 0.02f * bright : 0.1f + 0.15f * bright * std::exp (-v.t / 0.6f);
+                        v.lp += (x - v.lp) * cut; v.lp2 += (v.lp - v.lp2) * cut; y = v.lp2 * 0.45f;
+                        v.env = atk * (v.lane == PAD || md == M_DARKPAD ? 1.0f : std::exp (-v.t / 3.0f)); break;
+                    }
+                    case M_GLASSPAD:
+                    {   // pad di vetro: FM leggero che respira
+                        osc (v.ph, v.f * 1.002f); osc (v.ph2, v.f * 2.0f); osc (v.ph3, v.f * 0.998f);
+                        const float idx = 0.6f + 0.35f * std::sin (tw * 0.4f * v.t);
+                        y = 0.6f * std::sin (tw * v.ph + idx * std::sin (tw * v.ph2)) + 0.4f * std::sin (tw * v.ph3);
+                        v.env = atk; break;
+                    }
+                    case M_MUSICBOX:
+                    {   // carillon: parziali alte non armoniche, corto e cristallino
+                        osc (v.ph, v.f); osc (v.ph2, v.f * 3.0f); osc (v.ph3, v.f * 6.27f);
+                        y = std::sin (tw * v.ph) + 0.4f * std::sin (tw * v.ph2) * std::exp (-v.t / 0.3f) + 0.25f * bright * std::sin (tw * v.ph3) * std::exp (-v.t / 0.06f);
+                        v.env = std::min (1.0f, v.t * 1500.0f) * std::exp (-v.t / 0.9f); y *= 0.7f; break;
+                    }
+                    case M_MARIMBA:
+                    {   // marimba: legno, quarta parziale che sparisce subito
+                        osc (v.ph, v.f); osc (v.ph2, v.f * 3.93f); osc (v.ph3, v.f * 9.2f);
+                        y = std::sin (tw * v.ph) + 0.5f * bright * std::sin (tw * v.ph2) * std::exp (-v.t / 0.05f) + 0.15f * std::sin (tw * v.ph3) * std::exp (-v.t / 0.012f);
+                        v.env = std::min (1.0f, v.t * 1200.0f) * std::exp (-v.t / 0.4f); break;
+                    }
+                    case M_SQUARE:
+                    {   // onda quadra filtrata: lead da videogioco / plugg
+                        osc (v.ph, v.f); const float pw = 0.5f - 0.15f * std::sin (tw * 0.7f * v.t);
+                        const float x = v.ph < pw ? 0.7f : -0.7f; const float cut = 0.08f + 0.22f * bright;
+                        v.lp += (x - v.lp) * cut; v.lp2 += (v.lp - v.lp2) * cut; y = v.lp2 * 0.55f;
+                        v.env = std::min (1.0f, v.t * 400.0f) * std::exp (-v.t / 3.0f); break;
+                    }
+                    case M_PLUGG:
+                    {   // campana plugg: triangolo con un colpo di pitch all'attacco
+                        osc (v.ph, v.f * (1.0f + 0.03f * std::exp (-v.t / 0.015f)));
+                        const float tri = 1.0f - 4.0f * std::abs (v.ph - 0.5f);
+                        y = 0.75f * tri + 0.3f * std::sin (tw * v.ph * 2) * std::exp (-v.t / 0.2f);
+                        v.env = std::min (1.0f, v.t * 1000.0f) * std::exp (-v.t / 0.6f); break;
+                    }
+                    case M_SINE:
+                        osc (v.ph, v.f); y = std::sin (tw * v.ph) + 0.08f * std::sin (tw * v.ph * 3); v.env = atk; y *= 0.85f; break;
+                    case M_BRASS:
+                    {   // ottoni: sega con filtro che si apre lento
+                        osc (v.ph, v.f); osc (v.ph2, v.f * 1.003f);
+                        const float x = (2 * v.ph - 1) + 0.7f * (2 * v.ph2 - 1);
+                        const float cut = 0.03f + 0.12f * bright * std::min (1.0f, v.t / 0.12f) * (0.6f + 0.4f * std::exp (-v.t / 0.5f));
+                        v.lp += (x - v.lp) * cut; v.lp2 += (v.lp - v.lp2) * cut; y = v.lp2 * 0.55f; v.env = atk; break;
                     }
                     default: y = 0; v.on = false; break;
                 }

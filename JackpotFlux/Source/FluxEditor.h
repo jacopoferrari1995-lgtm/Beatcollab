@@ -101,8 +101,8 @@ public:
             if (k == juce::KeyPress::escapeKey) { proc.cancelVariants(); repaint(); return true; }
         }
         if (k == juce::KeyPress::escapeKey && overlay != OV_NONE) { closeOverlay(); return true; }
-        if (editLane >= 0 && overlay == OV_NONE && editKey (k)) return true;
-        if (k.getModifiers().isCommandDown() && (k.getKeyCode() == 'Z' || k.getKeyCode() == 'z')) { proc.undo.beginNewTransaction(); if (k.getModifiers().isShiftDown()) proc.undo.redo(); else proc.undo.undo(); repaint(); return true; }
+        if (editLane >= 0 && overlay == OV_NONE) { markUndo(); if (editKey (k)) return true; }
+        if (k.getModifiers().isCommandDown() && (k.getKeyCode() == 'Z' || k.getKeyCode() == 'z')) { doUndo (k.getModifiers().isShiftDown()); return true; }
         return false;
     }
     struct UndoMark : juce::MouseListener
@@ -141,6 +141,24 @@ public:
     juce::Rectangle<float> humR, abR, rowAddR;
     void randomRow (int r); void kitMenu(); void moreMenu(); void partMenu (int i);
     void paintGrid (juce::Graphics&); void paintPanel (juce::Graphics&); bool gridMouseDown (const juce::MouseEvent&, juce::Point<float>);
+    // stato della casella: 0 vuota (niente in questa sezione), 1 suona, 2 muta (c'e' ma non suona)
+    int cellState (int ins, int part) const;
+    void clearCell (int ins, int part);       // toglie lo strumento solo da questa sezione
+    juce::Rectangle<float> cellMuteR (juce::Rectangle<float> r) const { return { r.getRight() - 17, r.getY() + 2, 15, 13 }; }
+    juce::Rectangle<float> cellDelR (juce::Rectangle<float> r) const { return { r.getRight() - 34, r.getY() + 2, 15, 13 }; }
+    std::vector<juce::Rectangle<float>> rowSoloR;
+    bool soloOn (int ins) const { juce::uint32 m = 0; for (int l : lanesOf (ins)) m |= 1u << l; return (proc.soloMask.load() & m) == m; }
+    // quello che suona davvero in ogni parte del brano (macro, arrangiamento, passaggi): la griglia lo mostra
+    std::vector<std::vector<Ev>> partEv; juce::uint64 partKey = 0; void refreshPartEv();
+    // macro della sezione (spostano le manopole generali)
+    juce::Rectangle<float> secSlR[4]; int secSlDrag = -1; float secSlStart = 0;
+    // annulla / rifai di tutto (note, caselle, sezioni, idee)
+    struct UState { std::shared_ptr<const Snap> s; std::array<std::array<std::vector<Note>, NL>, NSEC> ov; std::array<std::array<bool, NL>, NSEC> has; std::array<Section, NSEC> sec;
+                    Song song; juce::uint32 seed = 0; int groove = 0, giro = -1; bool half = false, secDiff = false; };
+    std::vector<UState> undoSt, redoSt; std::unique_ptr<UState> pendingU;
+    UState capture() const; void restore (const UState&); juce::uint64 stateHash (const UState&) const;
+    void doUndo (bool redo); int pendingTicks = 0;
+    void markUndo() { if (! pendingU) pendingU = std::make_unique<UState> (capture()); pendingTicks = 300; }
 
     // ---- editor in basso: sequencer (batteria) o piano roll (gli altri)
     juce::Rectangle<float> panelR { 20, 444, 1240, 340 };
