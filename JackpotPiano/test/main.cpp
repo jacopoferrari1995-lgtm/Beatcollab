@@ -1,0 +1,182 @@
+#include "../Source/PianoProcessor.h"
+#include "../Source/PianoEditor.h"
+#include <juce_dsp/juce_dsp.h>
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <cstdio>
+#include <set>
+#include <chrono>
+using namespace pno;
+
+struct Head : juce::AudioPlayHead
+{
+    double sr = 48000, bpm = 120; juce::int64 pos = 0; bool playing = true;
+    juce::Optional<PositionInfo> getPosition() const override { PositionInfo p; p.setIsPlaying (playing); p.setBpm (bpm); p.setPpqPosition (pos / sr * bpm / 60.0); p.setTimeInSamples (pos); return p; }
+};
+static std::unique_ptr<Processor> mk (int preset)
+{
+    auto p = std::make_unique<Processor>(); if (preset >= 0) p->loadPreset (preset); p->setPlayConfigDetails (0, 2, 48000, 512); p->prepareToPlay (48000, 512); return p;
+}
+struct Run { std::vector<float> L, R; int ons = 0; double cpu = 0; };
+static Run run (Processor& p, double len, int blk, bool uneven = false)
+{
+    Head h; p.setPlayHead (&h); Run r; const juce::int64 N = (juce::int64) (len * 48000); r.L.resize ((size_t) N); r.R.resize ((size_t) N);
+    juce::AudioBuffer<float> b (2, 4096); juce::MidiBuffer m; juce::Random rnd (5); double t = 0;
+    while (h.pos < N)
+    {
+        int n = uneven ? 1 + rnd.nextInt (blk) : blk; n = (int) juce::jmin ((juce::int64) n, N - h.pos);
+        b.setSize (2, n, false, false, true); m.clear();
+        const auto t0 = std::chrono::high_resolution_clock::now(); p.processBlock (b, m); t += std::chrono::duration<double> (std::chrono::high_resolution_clock::now() - t0).count();
+        for (int i = 0; i < n; ++i) { r.L[(size_t) (h.pos + i)] = b.getSample (0, i); r.R[(size_t) (h.pos + i)] = b.getSample (1, i); }
+        for (const auto mm : m) r.ons += mm.getMessage().isNoteOn();
+        h.pos += n;
+    }
+    r.cpu = t / len * 100.0; p.setPlayHead (nullptr); return r;
+}
+static float peakOf (const std::vector<float>& x) { float p = 0; for (float v : x) p = std::max (p, std::abs (v)); return p; }
+static bool finite (const std::vector<float>& x) { for (float v : x) if (! std::isfinite (v)) return false; return true; }
+static void writeWav (const juce::File& f, const Run& r)
+{
+    f.deleteFile(); juce::WavAudioFormat w; std::unique_ptr<juce::FileOutputStream> os (f.createOutputStream()); if (os == nullptr) return;
+    std::unique_ptr<juce::AudioFormatWriter> wr (w.createWriterFor (os.get(), 48000, 2, 24, {}, 0)); if (wr == nullptr) return; os.release();
+    juce::AudioBuffer<float> b (2, (int) r.L.size()); for (int i = 0; i < (int) r.L.size(); ++i) { b.setSample (0, i, r.L[(size_t) i]); b.setSample (1, i, r.R[(size_t) i]); }
+    wr->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+}
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI gi;
+    const juce::String mode = argc > 1 ? argv[1] : "all";
+    int bad = 0;
+    if (mode == "gen" || mode == "all")
+    {   // scala, registro, stessa nota sovrapposta, dentro il giro, quante note insieme
+        long n = 0, out = 0, over = 0, range = 0, poly = 0, empty = 0, parts = 0;
+        for (int k = 0; k < 12; ++k) for (int sc = 0; sc < kScales; ++sc) for (int md = 0; md < kPModes; ++md) for (int vc = 0; vc < kPVoices; ++vc) for (int r = 0; r < ritCount (md); r += 3)
+        {
+            PSettings S; S.key = k; S.scale = sc; S.mode = md; S.voicing = vc; S.rit = r; S.lh = (k + vc + r) % kPLeft; S.fig = (k + r + vc) % kPFigs;
+            S.seed = (juce::uint32) (k * 131 + vc * 7 + r + md); S.genre = (k + vc + r) % kGenres; S.prog = progressions (S.genre)[(size_t) (r % (int) progressions (S.genre).size())];
+            S.bars = (k % 2) ? 8 : 4; S.density = (float) ((vc + r) % 11) / 10.0f; S.borrow = sc == 0 && k % 3 == 0 ? 0.7f : 0.0f; S.octave = (k % 3) - 1;
+            S.perBar = k % 4 == 0 ? 2 : k % 4 == 1 ? 0 : 1; S.space = (r % 4) * 0.3f; S.mood = (k + vc) % kMoods; S.figSeq = "B 23 1 U A 2"; S.rot = vc % 3;
+            S.half = (k + vc) % 3 == 0; S.human = 0.6f; S.emb = (float) (vc % 3) * 0.4f; S.dbl = (float) (r % 3) * 0.45f; S.roll = (float) (k % 3) * 0.4f; S.pedal = (float) (vc % 2);
+            S.color = (float) ((k + r) % 6) - 1.0f; S.vary = (float) (k % 4) * 0.25f;
+            auto P = generatePiano (S); const auto ss = scaleSet (k, sc); ++parts;
+            if (P.ev.empty()) { ++empty; if (empty < 4) std::printf ("VUOTA k%d %s %s %s rit %d\n", k, scaleName (sc), pmodeName (md), pvoiceName (vc), r); }
+            std::map<int, double> endOf;
+            for (size_t i = 0; i < P.ev.size(); ++i)
+            {
+                const auto& e = P.ev[i]; ++n;
+                bool okN = ss[(size_t) (e.note % 12)];
+                if (! okN && e.slot < (int) P.chords.size() && P.chords[(size_t) e.slot].borrowed) for (int t : P.chords[(size_t) e.slot].tones) okN |= t == e.note % 12;
+                if (! okN) { ++out; if (out < 6) std::printf ("FUORI SCALA k%d %s %s %s nota %d\n", k, scaleName (sc), pmodeName (md), pvoiceName (vc), e.note); }
+                if (e.note < 21 || e.note > 108) ++range;
+                auto it = endOf.find (e.note);
+                if (it != endOf.end() && it->second > e.beat + 1e-6) { ++over; if (over < 4) std::printf ("SOVRAPPOSTA nota %d a %.3f (finiva %.3f) %s\n", e.note, e.beat, it->second, pmodeName (md)); }
+                endOf[e.note] = e.beat + e.len;
+                if (e.beat < 0 || e.beat + e.len > P.len() + 1e-6) { ++over; if (over < 4) std::printf ("FUORI GIRO %.3f+%.3f L %.1f\n", e.beat, e.len, P.len()); }
+                int sim = 0; for (auto& f : P.ev) if (f.beat <= e.beat + 1e-6 && f.beat + f.len > e.beat + 1e-6) ++sim;
+                if (sim > 16) ++poly;
+            }
+        }
+        std::printf ("GEN: %ld parti, %ld note, fuori scala %ld, stessa nota sovrapposta o fuori giro %ld, fuori registro %ld, >16 note insieme %ld, parti vuote %ld\n", parts, n, out, over, range, poly, empty);
+        bad += (int) (out + over + range + empty);
+        for (int md = 0; md < kPModes; ++md)
+        {
+            std::printf ("DENSITA' %-9s", pmodeName (md));
+            for (int d = 0; d <= 10; d += 2) { PSettings S; S.mode = md; S.density = d / 10.0f; S.prog = { 0, 5, 2, 6 }; S.rit = md == P_ACCORDI ? 3 : 0; S.lh = LH_BALLATA; auto P = generatePiano (S); std::printf (" %4d", (int) P.ev.size()); }
+            std::printf ("\n");
+        }
+    }
+    if (mode == "voicing" || mode == "all")
+    {   // i voicing di ogni stile su i - VI - III - VII in La minore (con le none dove servono) e ii - V - I in Do
+        for (int vc = 0; vc < kPVoices; ++vc)
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                PSettings S; S.voicing = vc; S.mode = P_ACCORDI; S.rit = 0; S.human = 0; S.vary = 0; S.roll = 0; S.emb = 0; S.density = 0.5f;
+                if (pass == 0) { S.key = 9; S.scale = MINORE; S.prog = { 0, 5, 2, 6 }; } else { S.key = 0; S.scale = MAGGIORE; S.prog = { 1, 4, 0, 0 }; }
+                auto P = generatePiano (S);
+                std::printf ("%-9s", pass == 0 ? pvoiceName (vc) : "");
+                for (size_t c = 0; c < P.chords.size(); ++c)
+                {
+                    std::vector<int> nn; for (auto& e : P.ev) if (e.slot == (int) c && e.beat < P.chordAt[c] + 0.1) nn.push_back (e.note);
+                    std::sort (nn.begin(), nn.end()); nn.erase (std::unique (nn.begin(), nn.end()), nn.end());
+                    juce::String s; for (int x : nn) s << noteName (x % 12) << (x / 12 - 1) << " ";
+                    std::printf (" | %-6s %-26s", P.chords[c].name.toRawUTF8(), s.toRawUTF8());
+                }
+                std::printf ("\n");
+            }
+    }
+    if (mode == "preview" || mode == "all")
+    {   // PROVA a trasporto fermo: ogni suono deve suonare
+        for (int sd = 0; sd < kPSounds; ++sd)
+        {
+            auto p = mk (-1); p->setV ("sound", (float) sd); p->setV ("play", 1); p->regenerate();
+            Head h; h.playing = false; p->setPlayHead (&h);
+            juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; float pk = 0; int non = 0;
+            for (int k = 0; k < 500; ++k) { m.clear(); p->processBlock (b, m); for (int i = 0; i < 512; ++i) pk = std::max (pk, std::abs (b.getSample (0, i))); for (const auto mm : m) non += mm.getMessage().isNoteOn(); }
+            p->setPlayHead (nullptr);
+            std::printf ("PROVA %-11s picco %.3f note MIDI %d %s\n", psoundName (sd), pk, non, pk > 0.02f && pk < 0.99f ? "" : "  <-- !!");
+            if (pk <= 0.02f) ++bad;
+        }
+    }
+    if (mode == "render" || mode == "all")
+    {   // tutti i preset: picco, numeri finiti, CPU; blocchi irregolari uguali ai blocchi fissi
+        double worst = 0;
+        for (int i = 0; i < (int) presets().size(); ++i)
+        {
+            auto p = mk (i); auto r = run (*p, 10.0, 512);
+            const float pk = juce::jmax (peakOf (r.L), peakOf (r.R)); worst = juce::jmax (worst, r.cpu);
+            float rms = 0; for (float x : r.L) rms += x * x; rms = std::sqrt (rms / (float) r.L.size());
+            std::printf ("%-34s picco %.3f rms %.3f note %4d cpu %5.2f%% voci %d %s\n", presets()[(size_t) i].name, pk, rms, r.ons, r.cpu, p->syn.active(), finite (r.L) && pk > 0.02f ? "" : "  <-- !!");
+            if (! finite (r.L) || pk <= 0.02f) ++bad;
+            if (std::getenv ("JWAV")) writeWav (juce::File (juce::String ("/tmp/piano_") + juce::String (i) + ".wav"), r);
+        }
+        auto a = mk (7), b2 = mk (7); auto ra = run (*a, 4.0, 512), rb = run (*b2, 4.0, 300, true);
+        float d = 0; for (size_t i = 0; i < ra.L.size(); ++i) d = juce::jmax (d, std::abs (ra.L[i] - rb.L[i]));
+        std::printf ("BLOCCHI IRREGOLARI: differenza massima %.6f   CPU peggiore %.2f%%\n", d, worst);
+    }
+    if (mode == "sounds")
+    {   // ogni suono: una scala di note tenute e un accordo, per ascoltare e misurare
+        for (int sd = 0; sd < kPSounds; ++sd)
+        {
+            PianoSynth s; s.prepare (48000); s.sound = sd; s.room = 0.15f;
+            const int N = 48000 * 7; Run r; r.L.resize ((size_t) N); r.R.resize ((size_t) N);
+            const int notes[6] = { 36, 48, 60, 72, 84, 96 }; int at = 0;
+            std::vector<float> L (512), R (512);
+            for (int pos = 0; pos < N; pos += 512)
+            {
+                const int t = pos / 24000;
+                if (pos % 24000 < 512 && t < 6) { s.noteOn (notes[t], 0.3f + 0.12f * t); at = notes[t]; }
+                if (pos % 24000 >= 18000 && pos % 24000 < 18512 && t < 6) s.noteOff (at);
+                if (pos == 48000 * 3) { s.noteOn (57, 0.8f); s.noteOn (60, 0.7f); s.noteOn (64, 0.75f); s.noteOn (45, 0.8f); }
+                if (pos == 48000 * 5) { s.noteOff (57); s.noteOff (60); s.noteOff (64); s.noteOff (45); }
+                const int n = juce::jmin (512, N - pos); s.render (L.data(), R.data(), n);
+                for (int i = 0; i < n; ++i) { r.L[(size_t) (pos + i)] = L[(size_t) i]; r.R[(size_t) (pos + i)] = R[(size_t) i]; }
+            }
+            std::printf ("SUONO %-11s picco %.3f\n", psoundName (sd), peakOf (r.L));
+            writeWav (juce::File (juce::String ("/tmp/pianosound_") + juce::String (sd) + ".wav"), r);
+        }
+    }
+    if (mode == "cal")
+    {   // livelli: nota singola Do4 e accordo di 5 note a velocity 0.7 (primo secondo), per suono
+        for (int sd = 0; sd < kPSounds; ++sd)
+        {
+            for (int kind = 0; kind < 2; ++kind)
+            {
+                PianoSynth s; s.prepare (48000); s.sound = sd; s.room = 0.0f; s.body = 0.5f;
+                if (kind == 0) s.noteOn (60, 0.7f); else for (int n : { 45, 57, 60, 64, 69 }) s.noteOn (n, 0.7f);
+                std::vector<float> L (48000), R (48000); s.render (L.data(), R.data(), 48000);
+                float pk = 0, e = 0; for (int i = 0; i < 48000; ++i) { pk = juce::jmax (pk, std::abs (L[(size_t) i]), std::abs (R[(size_t) i])); e += 0.5f * (L[(size_t) i] * L[(size_t) i] + R[(size_t) i] * R[(size_t) i]); }
+                std::printf ("%-11s %-7s picco %6.3f (%5.1f dB)  rms %5.1f dB\n", psoundName (sd), kind ? "accordo" : "nota", pk, 20 * std::log10 (pk + 1e-9f), 10 * std::log10 (e / 48000 + 1e-12f));
+            }
+        }
+    }
+    if (mode == "ui")
+    {
+        auto p = mk (std::getenv ("JPRE") ? std::atoi (std::getenv ("JPRE")) : 7);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor()); ed->setSize (Editor::W, Editor::H);
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        juce::File f ("/tmp/piano_ui.png"); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat png; png.writeImageToStream (img, os);
+        std::printf ("UI salvata\n");
+    }
+    std::printf (bad == 0 ? "TUTTO OK\n" : "PROBLEMI: %d\n", bad);
+    return bad == 0 ? 0 : 1;
+}
