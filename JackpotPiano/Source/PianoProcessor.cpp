@@ -9,7 +9,7 @@ juce::File presetFolder()
     d.createDirectory(); return d;
 }
 static const char* kGenIds[] = { "key", "scale", "genre", "mood", "mode", "voicing", "lh", "fig", "rit", "rot", "bars", "perBar", "color", "octave",
-                                 "density", "dyn", "human", "swing", "rest", "roll", "pedal", "emb", "dbl", "borrow", "vary", "half" };
+                                 "density", "dyn", "human", "swing", "rest", "roll", "pedal", "emb", "dbl", "borrow", "vary", "inv", "half" };
 
 // preset: gruppo | nome. Lo stile imposta voicing, ritmo, figura, sinistra, roll, pedale, abbellimenti e doppie; il resto lo dice il preset
 const std::vector<PPreset>& presets()
@@ -80,7 +80,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
     ch ("color", "Colore", { "AUTO", "TRIADI", "SETTIME", "NONE", "SUS / ADD9" }, 0);
     p.push_back (std::make_unique<AudioParameterInt> (ParameterID { "octave", 1 }, "Ottava", -1, 1, 0));
     fl ("density", "Densita'", 0.5f); fl ("dyn", "Dinamica", 0.6f); fl ("human", "Umano", 0.3f); fl ("swing", "Swing", 0.0f); fl ("rest", "Pause", 0.2f);
-    fl ("roll", "Roll", 0.15f); fl ("pedal", "Pedale", 0.85f); fl ("emb", "Abbellimenti", 0.1f); fl ("dbl", "Doppie", 0.0f); fl ("borrow", "Interscambio", 0.0f); fl ("vary", "Variazione", 0.4f);
+    fl ("roll", "Roll", 0.15f); fl ("pedal", "Pedale", 0.85f); fl ("emb", "Abbellimenti", 0.1f); fl ("dbl", "Doppie", 0.0f); fl ("borrow", "Interscambio", 0.0f); fl ("vary", "Variazione", 0.4f); fl ("inv", "Rivolti", 0.3f);
     ch ("sound", "Suono", sn, S_GRAN);
     fl ("tone", "Tono", 0.5f); fl ("room", "Stanza", 0.25f); fl ("body", "Corpo", 0.5f); fl ("vol", "Volume", 0.0f, -36.0f, 6.0f);
     bo ("half", "Half time", false);
@@ -122,7 +122,7 @@ void Processor::applyStyle (int style)
     const auto& L = pstyles (vi ("mode")); const auto& s = L[(size_t) juce::jlimit (0, (int) L.size() - 1, style)];
     setV ("style", (float) style); setV ("voicing", (float) s.voicing); setV ("rit", (float) s.rit); setV ("lh", (float) s.lh);
     if (vi ("mode") == P_ARPEGGIO) setV ("fig", (float) s.fig);
-    setV ("roll", s.roll); setV ("pedal", s.pedal); setV ("emb", s.emb); setV ("dbl", s.dbl); setV ("rot", 0);
+    setV ("roll", s.roll); setV ("pedal", s.pedal); setV ("emb", s.emb); setV ("dbl", s.dbl); setV ("inv", s.inv); setV ("rot", 0);
 }
 void Processor::setFollow (bool on)
 {
@@ -222,7 +222,7 @@ PSettings Processor::settings() const
     S.bars = barsOf (vi ("bars")); { static const int pb[3] = { 1, 2, 0 }; S.perBar = pb[juce::jlimit (0, 2, vi ("perBar"))]; }
     S.color = (float) (vi ("color") - 1); S.octave = vi ("octave");
     S.density = v ("density"); S.dyn = v ("dyn"); S.human = v ("human"); S.swing = v ("swing"); S.space = v ("rest");
-    S.roll = v ("roll"); S.pedal = v ("pedal"); S.emb = v ("emb"); S.dbl = v ("dbl"); S.borrow = v ("borrow"); S.vary = v ("vary");
+    S.roll = v ("roll"); S.pedal = v ("pedal"); S.emb = v ("emb"); S.dbl = v ("dbl"); S.borrow = v ("borrow"); S.vary = v ("vary"); S.inv = v ("inv");
     S.prog = prog(); S.seed = seed(); S.half = v ("half") > 0.5f;
     auto mapOf = [this] (const char* id) { std::map<int, int> m; for (auto& t : juce::StringArray::fromTokens (apvts.state.getProperty (id).toString(), ",", "")) if (t.contains (":")) m[t.upToFirstOccurrenceOf (":", false, false).getIntValue()] = t.fromFirstOccurrenceOf (":", false, false).getIntValue(); return m; };
     S.slotOv = mapOf ("slotOv"); S.slotOff = mapOf ("slotOff");
@@ -233,7 +233,7 @@ juce::String Processor::settingsKey() const
     const auto S = settings(); juce::String k; auto f = [] (float x) { return juce::String (juce::roundToInt (x * 1000.0f)); };
     k << S.key << "|" << S.scale << "|" << S.genre << "|" << S.mood << "|" << S.mode << "|" << S.voicing << "|" << S.lh << "|" << S.fig << "|" << S.rit << "|" << S.rot << "|" << S.figSeq << "|" << apvts.state.getProperty ("grid").toString()
       << "|" << S.bars << "|" << S.perBar << "|" << f (S.color) << "|" << S.octave << "|" << f (S.density) << "|" << f (S.dyn) << "|" << f (S.human) << "|" << f (S.swing) << "|" << f (S.space)
-      << "|" << f (S.roll) << "|" << f (S.pedal) << "|" << f (S.emb) << "|" << f (S.dbl) << "|" << f (S.borrow) << "|" << f (S.vary) << "|" << (int) S.seed << "|" << apvts.state.getProperty ("prog").toString() << "|" << (int) S.half
+      << "|" << f (S.roll) << "|" << f (S.pedal) << "|" << f (S.emb) << "|" << f (S.dbl) << "|" << f (S.borrow) << "|" << f (S.vary) << "|" << f (S.inv) << "|" << (int) S.seed << "|" << apvts.state.getProperty ("prog").toString() << "|" << (int) S.half
       << "|" << apvts.state.getProperty ("slotOv").toString() << "|" << apvts.state.getProperty ("slotOff").toString();
     return k;
 }

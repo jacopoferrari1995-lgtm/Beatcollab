@@ -36,12 +36,13 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (p), proc (p)
     add ("human", "UMANO", C::amber, pct, "Piccole imprecisioni di tempo e forza, come un pianista vero (dietro il battito nei generi soul).");
     add ("swing", "SWING", C::amber, pct, "Ritarda i sedicesimi in levare.");
     add ("rest", "PAUSE", C::amber, pct, "A fine frase la mano si ferma e lascia respirare.");
-    add ("vary", "VARIAZIONE", C::amber, pct, "Quanto ogni battuta cambia rispetto alla prima della frase. A zero il pattern si ripete identico.");
+    add ("vary", "VARIAZIONE", C::amber, pct, "Quanto cambiano la risposta e la chiusura della frase (corse, respiri). La battuta-tipo resta sempre uguale, cosi' il giro resta in testa.");
     add ("roll", "ROLL", C::violet, pct, "L'accordo arpeggiato velocissimo dal basso all'alto, come lo suona un pianista (lo-fi, ballate). A zero tutte le note insieme.");
     add ("pedal", "PEDALE", C::violet, pct, "Pedale di risonanza: le note suonano fino al cambio d'accordo. A zero ogni nota dura solo il suo colpo.");
     add ("emb", "ABBELLIMENTI", C::violet, pct, "Acciaccature sulla nota alta, corse gospel a fine frase, note di passaggio nella melodia. Sempre nella scala.");
     add ("dbl", "DOPPIE", C::violet, pct, "Melodia: terze, seste o ottave sotto la nota (gospel, ballate).");
     add ("borrow", "INTERSCAMBIO", C::red, pct, "Accordi presi in prestito. Spento: la scala si rispetta sempre.");
+    add ("inv", "RIVOLTI", C::red, pct, "Rivolti degli accordi: la sinistra prende la terza o la quinta quando cosi' il basso scende o sale per grado (Do - Sol/Si - Lam). A zero sempre la fondamentale.");
     add ("color", "COLORE BASE", C::red, [] (float v) { static const char* n[5] = { "AUTO", "TRIADI", "SETTIME", "NONE", "SUS/ADD9" }; return juce::String (n[juce::jlimit (0, 4, juce::roundToInt (v))]); }, "Colore degli accordi. AUTO: quello del genere (neo soul, gospel e lo-fi prendono le none). Ogni accordo puo' avere il suo: clic sull'accordo.");
     add ("tone", "TONO", C::phos, pct, "Quanto e' brillante il martelletto (o quanto si sporca il rhodes).");
     add ("room", "STANZA", C::phos, pct, "Il riverbero della stanza.");
@@ -79,7 +80,7 @@ void Editor::resized()
     auto put = [this] (const char* id, int x, int y) { if (auto* k = knobById (knobs, id)) k->setBounds (x, y, 74, 100); };
     int x = 44; for (auto* id : { "density", "dyn", "human", "swing", "rest", "vary" }) { put (id, x, 696); x += 80; }
     x += 16; for (auto* id : { "roll", "pedal", "emb", "dbl" }) { put (id, x, 696); x += 80; }
-    x += 16; for (auto* id : { "borrow", "color" }) { put (id, x, 696); x += 80; }
+    x += 16; for (auto* id : { "borrow", "inv", "color" }) { put (id, x, 696); x += 80; }
     for (int i = 0; i < kPSounds; ++i) soundR[i] = { 44.0f + (i % 4) * 192, 822.0f + (i / 4) * 34, 186, 28 };
     x = 830; for (auto* id : { "tone", "room", "body" }) { put (id, x, 812); x += 80; }
     put ("vol", 1070, 812);
@@ -104,7 +105,7 @@ void Editor::paintStatic (juce::Graphics& g)
     grp (g, 300, 172, 84, U ("BATTUTE")); grp (g, 442, 172, 108, U ("ACC. PER BATT.")); grp (g, 558, 172, 60, U ("ACCORDI")); grp (g, 146, 172, 98, U ("MOOD")); grp (g, 248, 172, 46, U ("TEMPO"));
     grp (g, 44, 172, 98, U ("GENERE")); grp (g, 44, 213, 580, U ("GIRO (CLIC PER CAMBIARE L'ACCORDO E IL SUO COLORE)"));
     grp (g, 830, 252, 308, U ("OTTAVA"));
-    grp (g, 44, 682, 474, U ("SUONATA")); grp (g, 540, 682, 312, U ("MANI")); grp (g, 876, 682, 154, U ("ARMONIA"));
+    grp (g, 44, 682, 474, U ("SUONATA")); grp (g, 540, 682, 312, U ("MANI")); grp (g, 876, 682, 234, U ("ARMONIA"));
     grp (g, 44, 798, 762, U ("PIANOFORTE")); grp (g, 830, 798, 234, U ("CARATTERE")); grp (g, 1070, 798, 74, U ("USCITA"));
 }
 void Editor::drawKeys (juce::Graphics& g, const Part& P, int slot)

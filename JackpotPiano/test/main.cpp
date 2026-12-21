@@ -85,6 +85,41 @@ int main (int argc, char** argv)
             std::printf ("\n");
         }
     }
+    if (mode == "music")
+    {   // musicalita': la battuta-tipo si ripete (giro che resta), ampiezza della velocity, rivolti, nota alta che canta
+        double repSum = 0, vrSum = 0; int nP = 0, inv = 0, slots = 0, repOk = 0; float vmin = 1, vmax = 0;
+        for (int md = 0; md < kPModes; ++md) for (int st = 0; st < (int) pstyles (md).size(); ++st) for (int g : { (int) TRAP, (int) RNB, (int) POP, (int) GOSPEL, (int) LOFI })
+        {
+            const auto& sty = pstyles (md)[(size_t) st];
+            PSettings S; S.mode = md; S.voicing = sty.voicing; S.rit = sty.rit; S.fig = sty.fig; S.lh = sty.lh; S.roll = sty.roll; S.pedal = sty.pedal; S.emb = sty.emb; S.dbl = sty.dbl; S.inv = sty.inv;
+            S.genre = g; S.bars = 8; S.prog = progressions (g).front(); S.seed = 3 + (juce::uint32) st; S.human = 0.3f;
+            auto P = generatePiano (S, false);
+            // ritmo di ogni battuta (sedicesimi con attacco), confronto battuta b con b+4
+            std::vector<std::set<int>> on (8);
+            for (auto& e : P.ev) { if (e.len < 0.1) continue; const int b = (int) (e.beat / 4); if (b < 8) on[(size_t) b].insert ((int) std::round ((e.beat - b * 4) * 4)); }
+            int same = 0; for (int b = 0; b < 3; ++b) { std::set<int> a = on[(size_t) b], c = on[(size_t) b + 4]; a.erase (16); c.erase (16); a.erase (0); c.erase (0); int in = 0; for (int x : a) in += c.count (x); const size_t un = a.size() + c.size() - (size_t) in; same += un == 0 || in >= 0.8 * (double) un; }
+            repSum += same / 3.0; repOk += same >= 2;
+            if (same < 2 && juce::SystemStats::getEnvironmentVariable ("JV", "0") == "1") { std::printf ("  diversa: modo %d stile %s genere %d (%d/3)\n", md, sty.name, g, same);
+              if (juce::SystemStats::getEnvironmentVariable ("JD", "0") == "1") for (int b = 0; b < 8; ++b) { std::printf ("    b%d:", b); for (int x : on[(size_t) b]) std::printf (" %d", x); std::printf ("\n"); } }
+            float lo = 1, hi = 0; for (auto& e : P.ev) { lo = std::min (lo, e.vel); hi = std::max (hi, e.vel); }
+            vrSum += hi - lo; vmin = std::min (vmin, lo); vmax = std::max (vmax, hi);
+            for (auto& c : P.chords) { ++slots; inv += c.name.contains ("/"); }
+            ++nP;
+        }
+        std::printf ("MUSIC: %d parti, battute 1-3 uguali a 5-7: %.0f%% (parti con giro che torna %d%%), escursione velocity media %.2f (min %.2f max %.2f), accordi rivoltati %.0f%%\n",
+                     nP, repSum / nP * 100, repOk * 100 / nP, vrSum / nP, vmin, vmax, inv * 100.0 / slots);
+    }
+    if (mode == "show")
+    {   // stampa una parte: JMODE, JSTYLE, JGEN
+        PSettings S; S.mode = juce::SystemStats::getEnvironmentVariable ("JMODE", "0").getIntValue(); const int st = juce::SystemStats::getEnvironmentVariable ("JSTYLE", "0").getIntValue();
+        const auto& sty = pstyles (S.mode)[(size_t) st];
+        S.voicing = sty.voicing; S.rit = sty.rit; S.fig = sty.fig; S.lh = sty.lh; S.roll = sty.roll; S.pedal = sty.pedal; S.emb = sty.emb; S.dbl = sty.dbl; S.inv = sty.inv;
+        S.genre = juce::SystemStats::getEnvironmentVariable ("JGEN", "0").getIntValue(); S.bars = juce::SystemStats::getEnvironmentVariable ("JBARS", "4").getIntValue(); S.key = 0; S.scale = MAGGIORE; S.prog = { 0, 4, 5, 3 }; S.seed = (juce::uint32) juce::SystemStats::getEnvironmentVariable ("JSEED", "3").getIntValue(); S.human = 0;
+        auto P = generatePiano (S, false);
+        for (auto& c : P.chords) std::printf ("%s  ", c.name.toRawUTF8()); std::printf ("\n");
+        static const char* nn[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        for (auto& e : P.ev) std::printf ("%6.3f %5.2f %-3s%d v%.2f L%d\n", e.beat, e.len, nn[e.note % 12], e.note / 12 - 1, e.vel, e.layer);
+    }
     if (mode == "voicing" || mode == "all")
     {   // i voicing di ogni stile su i - VI - III - VII in La minore (con le none dove servono) e ii - V - I in Do
         for (int vc = 0; vc < kPVoices; ++vc)

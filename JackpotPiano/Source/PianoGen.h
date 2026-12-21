@@ -1,15 +1,17 @@
 #pragma once
-// JACKPOT PIANO: generatore di parti di pianoforte sullo stesso giro di Guitar e Bass.
-// Tutto parte dal VOICING: per ogni accordo si cercano le note delle due mani come le metterebbe un pianista
-// (mano sinistra in basso: fondamentale, ottava, quinta o decima; mano destra in mezzo: rivolto piu' vicino all'accordo prima,
-// nota alta che canta, niente intervalli stretti in basso). Otto stili di voicing (stretti, pop, aperti, neo soul, gospel,
-// lo-fi, quarte, cluster). Da li' quattro modi:
-//   ACCORDI   la destra sul ritmo (comping), la sinistra sulla fondamentale
-//   ARPEGGIO  figura + ritmo sulle note del voicing (B basso, 1 nota alta, U ottava sopra)
-//   DUE MANI  sinistra con il suo pattern (ottave, ballata, stride, alberti, walking...) e destra sul ritmo
-//   MELODIA   una melodia cantabile in destra (motivo e risposta) con la sinistra sotto
-// Sopra: pedale, roll (accordo arpeggiato veloce), abbellimenti (acciaccature, corse gospel), doppie (terze, seste, ottave
-// sotto la melodia). La scala dichiarata si rispetta sempre; gli accordi presi in prestito solo con INTERSCAMBIO.
+// JACKPOT PIANO: parti di pianoforte sullo stesso giro di Guitar e Bass, suonate come le suona un pianista.
+//
+// 1. LINEA DI BASSO: con RIVOLTI la fondamentale lascia il posto alla terza o alla quinta quando cosi' il basso va per grado
+//    (Do - Sol/Si - Lam invece di Do - Sol - Lam).
+// 2. LINEA ALTA: una nota per accordo che canta (passi piccoli, note comuni tenute, curva del mood); i voicing della destra
+//    si costruiscono sotto quella nota, cosi' il giro ha una melodia in cima che si riconosce.
+// 3. VOICING: otto stili, sempre dentro la scala.
+// 4. IDIOMI: ogni ritmo e' una battuta-tipo a due mani: X colpo pieno, x colpo, o ghost (note alte, piano e corte),
+//    m la nota alta si muove di un grado (il gancio che ritorna), P l'accordo dopo arriva in anticipo, r accordo di passaggio gospel.
+//    Sinistra: R basso, O ottava, 5 quinta, 8 ottava sopra, T decima, 3 terza, C accordo di mezzo (stride), a nota di passaggio
+//    verso il basso dopo. La battuta-tipo si ripete uguale; cambiano la risposta (seconda battuta) e la chiusura (quarta).
+// 5. FEEL: velocity da pianista, articolazione dello stile, pedale cambiato a ogni accordo, groove del genere.
+// MELODIA usa il motore LEAD di Guitar (celle ritmiche, motivo che torna, note d'arrivo, appoggiature) nel registro della destra.
 #include "GtrGen.h"
 #include <map>
 #include <set>
@@ -26,12 +28,12 @@ inline const char* pvoiceName (int v) { static const char* n[kPVoices] = { "STRE
 inline const char* pvoiceNote (int v)
 {
     static const char* n[kPVoices] = {
-        "accordo stretto in destra, fondamentale in sinistra",
-        "triade in destra, fondamentale e ottava in sinistra",
-        "accordo largo: sinistra fondamentale e quinta (o decima), destra rivolto aperto",
-        "destra senza fondamentale (terza, settima, nona), sinistra la fondamentale",
+        "accordo stretto in destra, basso in sinistra",
+        "triade in destra, basso e ottava in sinistra",
+        "accordo largo: sinistra basso e decima (o quinta), destra rivolto aperto",
+        "destra senza fondamentale (terza, settima, nona), sinistra basso e settima",
         "ottava in sinistra, destra piena con settima e nona e nota alta raddoppiata",
-        "sinistra fondamentale e settima, destra nona, terza e quinta vicine, morbide",
+        "sinistra basso e settima, destra nona, terza e quinta vicine, morbide",
         "accordi per quarte sovrapposte (sound moderno, aperto)",
         "grappolo con la nona, sinistra quinta vuota (cinematico)" };
     return n[juce::jlimit (0, kPVoices - 1, v)];
@@ -41,57 +43,56 @@ enum PLeft { LH_RADICE, LH_OTTAVE, LH_QUINTA, LH_BALLATA, LH_PULSANTE, LH_STRIDE
 inline const char* pleftName (int l) { static const char* n[kPLeft] = { "RADICE LUNGA", "OTTAVE", "RADICE E QUINTA", "BALLATA", "PULSANTE", "STRIDE", "SINCOPATO", "ALBERTI", "WALKING", "NIENTE" }; return n[juce::jlimit (0, kPLeft - 1, l)]; }
 inline const char* pleftNote (int l)
 {
-    static const char* n[kPLeft] = { "la fondamentale tenuta per tutto l'accordo", "fondamentale e ottava insieme, ribattute sulle note lunghe",
-        "fondamentale sull'uno, quinta sul tre", "ottavi che salgono e scendono: radice, quinta, ottava, decima",
-        "ottavi ribattuti sulla fondamentale (pop, rock, house)", "basso sull'uno e sul tre, accordo sul due e sul quattro",
-        "fondamentale sull'uno, sul due e mezzo e sul quattro", "basso, quinta, terza, quinta (classico)",
+    static const char* n[kPLeft] = { "il basso tenuto per tutto l'accordo", "basso e ottava, ripresi a meta' e con la nota di passaggio verso l'accordo dopo",
+        "basso sull'uno, quinta sul tre, passaggio verso l'accordo dopo", "ottavi che salgono e scendono: basso, quinta, ottava, decima",
+        "ottavi ribattuti sul basso, l'ottava sul quattro (pop, rock, house)", "basso sull'uno e sul tre, accordo sul due e sul quattro",
+        "basso sull'uno e sul due e mezzo, ottava sul quattro, passaggio", "basso, quinta, terza, quinta (classico)",
         "semiminime che camminano e arrivano per grado all'accordo dopo", "solo mano destra" };
     return n[juce::jlimit (0, kPLeft - 1, l)];
 }
+inline const char* lhPattern (int l)
+{
+    static const char* p[kPLeft] = { "R---------------", "O-------O-----a-", "R-------5-----a-", "R-5-8-T-8-5-8-a-", "R-R-R-R-R-R-8-R-",
+                                     "R---C---5---C---", "R-----R-----8-a-", "R-5-3-5-R-5-3-5-", "", "" };
+    return p[juce::jlimit (0, kPLeft - 1, l)];
+}
+inline bool lhBusy (int l) { return l == LH_BALLATA || l == LH_PULSANTE || l == LH_STRIDE || l == LH_ALBERTI || l == LH_WALKING; }
 
-// ritmo degli accordi (comping): destra e sinistra separate. X accento, x colpo, - niente. 16 passi o 12 (terzine)
-struct CRit { const char* name; const char* rh; const char* lh; float len; };
+// battute-tipo degli accordi (destra e sinistra). art = quanto restano tenuti i colpi (1 legato, 0.25 staccato)
+struct CRit { const char* name; const char* rh; const char* lh; float art; };
 constexpr int kCRits = 19;
 inline const CRit& critOf (int i)
 {
     static const CRit R[kCRits] = {
-        { "TENUTI",       "X---------------", "X---------------", 1.0f },
-        { "MINIME",       "X-------X-------", "X-------X-------", 0.95f },
-        { "BALLATA",      "X---x---X---x---", "X-------X-------", 0.9f },
-        { "POP 3+3+2",    "X--x--x-X--x--x-", "X-------X-------", 0.7f },
-        { "OTTAVI",       "X-x-x-x-X-x-x-x-", "X---x---X---x---", 0.55f },
-        { "STAB R&B",     "X-----x--x----x-", "X---------x-----", 0.45f },
-        { "NEO SOUL",     "X--x---x-x----x-", "X-------x-------", 0.6f },
-        { "GOSPEL",       "X-xx-x-xX-x-xx-x", "X--x----X--x----", 0.5f },
-        { "SPINTE",       "X-----x-------x-", "X-------------x-", 0.85f },
-        { "HOUSE",        "X--x--x---x--x--", "X-------X-------", 0.35f },
-        { "AMAPIANO",     "X---x--x-x--x---", "X-------x---x---", 0.4f },
-        { "REGGAETON",    "---x--x----x--x-", "X-------X-------", 0.35f },
-        { "TRAP SPARSO",  "X-------x--x----", "X---------------", 0.8f },
-        { "LO-FI PIGRO",  "X-----x---x-----", "X-------------x-", 0.9f },
-        { "SEDICESIMI",   "XxxxXxxxXxxxXxxx", "X-------X-------", 0.3f },
-        { "TERZINE 6/8",  "XxxXxxXxxXxx",     "X-----X-----",     0.6f },
-        { "CHARLESTON",   "X-----x---------", "X-------X-------", 0.5f },
-        { "AFRO",         "X--x--x---x-x---", "X-------X-------", 0.4f },
-        { "BOOM BAP",     "X------x--x-----", "X-------x-------", 0.55f } };
+        { "TENUTI",       "X---------------", "R---------------", 1.0f },
+        { "BALLATA",      "X-------m-------", "R-------5-------", 0.95f },
+        { "POP 3+3+2",    "X--x--x-X--x--x-", "R-------R-----a-", 0.6f },
+        { "OTTAVI ROCK",  "x-o-X-o-x-o-X-o-", "O---O---O---O---", 0.45f },
+        { "STAB R&B",     "X-----o--x----m-", "R---------R-----", 0.3f },
+        { "NEO SOUL",     "X-------m-o---x-", "R---------------", 0.85f },
+        { "GOSPEL",       "X-ox-o-xX-ox-or-", "O--5----O--5--a-", 0.5f },
+        { "HOUSE",        "--X---x---X---x-", "R---R---R---R---", 0.25f },
+        { "AMAPIANO",     "X--x--x---x-x---", "R-------R---a---", 0.35f },
+        { "AFRO",         "x--X--x---x-X---", "R-------5-----a-", 0.35f },
+        { "REGGAETON",    "---X--x----X--x-", "R-------R-------", 0.3f },
+        { "TRAP SPARSO",  "X---------m--o-P", "R---------------", 0.9f },
+        { "LO-FI PIGRO",  "X-----m---o-----", "R-------------a-", 0.85f },
+        { "SPINTE",       "X-----x-------P-", "R-------------R-", 0.8f },
+        { "CHARLESTON",   "X-----x---------", "R-------5-------", 0.4f },
+        { "BOOM BAP",     "X------x--m-----", "R-------R-------", 0.5f },
+        { "SEDICESIMI",   "XoxoXoxoXoxoXoxo", "R-------R-------", 0.3f },
+        { "TERZINE 6/8",  "X--x-mX--x-m",     "R-----5-----",     0.6f },
+        { "SWELL",        "X-------m---m---", "O---------------", 1.0f } };
     return R[juce::jlimit (0, kCRits - 1, i)];
 }
-// ritmo della melodia
-struct MRit { const char* name; const char* steps; };
-constexpr int kMRits = 8;
-inline const MRit& mritOf (int i)
-{
-    static const MRit R[kMRits] = {
-        { "CANTABILE", "X---x-x-X---x---" }, { "SINCOPATA", "X--x--x---x-x---" }, { "RIBATTUTA", "X-x-x-x-X--x-x--" }, { "SPARSA", "X-------x--x----" },
-        { "CORSA", "XxxxX-x-XxxxX---" }, { "LUNGA", "X-------X-------" }, { "R&B", "X--xx-x-X-x--x--" }, { "TERZINE", "X-xX-xX-xX--" } };
-    return R[juce::jlimit (0, kMRits - 1, i)];
-}
-// i ritmi dipendono dal modo: accordi e due mani il comping, arpeggio i ritmi di Guitar, melodia i suoi
+// melodia: gli stili del LEAD di Guitar
+constexpr int kMRits = 11;
+inline juce::String mritName (int i) { return patternNames (LEAD)[juce::jlimit (0, kMRits - 1, i)]; }
 inline int ritCount (int mode) { return mode == P_ARPEGGIO ? kRits : mode == P_MELODIA ? kMRits : kCRits; }
 inline juce::String ritName (int mode, int r)
 {
     if (mode == P_ARPEGGIO) return ritOf (juce::jlimit (0, kRits - 1, r)).name;
-    if (mode == P_MELODIA) return mritOf (juce::jlimit (0, kMRits - 1, r)).name;
+    if (mode == P_MELODIA) return mritName (r);
     return critOf (juce::jlimit (0, kCRits - 1, r)).name;
 }
 
@@ -123,70 +124,73 @@ inline juce::String randomPianoFigure (juce::Random& r)
     return t.joinIntoString (" ");
 }
 
-// stili pronti per modo: voicing, ritmo, figura, sinistra, roll, pedale, abbellimenti, doppie
-struct PStyle { const char* name; int voicing, rit, fig, lh; float roll, pedal, emb, dbl; };
+// stili pronti per modo: voicing, ritmo, figura, sinistra, roll, pedale, abbellimenti, doppie, rivolti
+struct PStyle { const char* name; int voicing, rit, fig, lh; float roll, pedal, emb, dbl, inv; };
 inline const std::vector<PStyle>& pstyles (int mode)
 {
     static const std::vector<PStyle> S[kPModes] = {
-        {   { "TRAP MALINCONICO", PV_POP, 12, 0, LH_RADICE, 0.15f, 0.85f, 0.1f, 0 }, { "BALLATA POP", PV_POP, 2, 0, LH_RADICE, 0.1f, 0.75f, 0.15f, 0 },
-            { "R&B STAB", PV_NEOSOUL, 5, 0, LH_RADICE, 0.05f, 0.25f, 0.3f, 0 }, { "NEO SOUL", PV_NEOSOUL, 6, 0, LH_RADICE, 0.2f, 0.5f, 0.4f, 0 },
-            { "GOSPEL", PV_GOSPEL, 7, 0, LH_RADICE, 0.05f, 0.45f, 0.6f, 0 }, { "LO-FI", PV_LOFI, 13, 0, LH_RADICE, 0.45f, 0.75f, 0.2f, 0 },
-            { "HOUSE", PV_STRETTI, 9, 0, LH_RADICE, 0.0f, 0.0f, 0.0f, 0 }, { "AMAPIANO", PV_NEOSOUL, 10, 0, LH_RADICE, 0.05f, 0.15f, 0.1f, 0 },
-            { "REGGAETON", PV_POP, 11, 0, LH_RADICE, 0.0f, 0.1f, 0.0f, 0 }, { "CINEMATICO", PV_CLUSTER, 0, 0, LH_RADICE, 0.3f, 1.0f, 0.1f, 0 },
-            { "BOOM BAP", PV_NEOSOUL, 18, 0, LH_RADICE, 0.15f, 0.4f, 0.25f, 0 }, { "AFRO", PV_POP, 17, 0, LH_RADICE, 0.05f, 0.2f, 0.1f, 0 },
-            { "POP SPINTA", PV_POP, 3, 0, LH_RADICE, 0.05f, 0.5f, 0.1f, 0 }, { "TENUTI APERTI", PV_APERTI, 0, 0, LH_RADICE, 0.25f, 1.0f, 0.1f, 0 },
-            { "QUARTE", PV_QUARTE, 16, 0, LH_RADICE, 0.1f, 0.4f, 0.2f, 0 }, { "SPINTE", PV_APERTI, 8, 0, LH_RADICE, 0.15f, 0.7f, 0.2f, 0 } },
-        {   { "TRAP TRISTE", PV_POP, 8, 12, LH_RADICE, 0, 0.9f, 0.1f, 0 }, { "EMO", PV_APERTI, 1, 2, LH_RADICE, 0, 0.8f, 0.1f, 0 },
-            { "BALLATA", PV_APERTI, 0, 4, LH_RADICE, 0, 1.0f, 0.1f, 0 }, { "ALBERTI", PV_STRETTI, 1, 3, LH_RADICE, 0, 0.5f, 0, 0 },
-            { "R&B ROLL", PV_NEOSOUL, 5, 8, LH_RADICE, 0, 0.6f, 0.3f, 0 }, { "CASCATA", PV_CLUSTER, 1, 7, LH_RADICE, 0, 1.0f, 0.1f, 0 },
-            { "6/8 CLASSICO", PV_APERTI, 4, 11, LH_RADICE, 0, 0.9f, 0.1f, 0 }, { "PEDALE ALTO", PV_POP, 1, 6, LH_RADICE, 0, 0.7f, 0, 0 },
-            { "DRILL", PV_POP, 4, 13, LH_RADICE, 0, 0.6f, 0, 0 }, { "LO-FI", PV_LOFI, 9, 9, LH_RADICE, 0, 0.7f, 0.2f, 0 },
-            { "OTTAVE ALTE", PV_POP, 8, 10, LH_RADICE, 0, 0.85f, 0.1f, 0 }, { "SU E GIU'", PV_STRETTI, 0, 2, LH_RADICE, 0, 0.7f, 0, 0 } },
-        {   { "POP BALLATA", PV_POP, 2, 0, LH_BALLATA, 0.05f, 0.8f, 0.15f, 0 }, { "PIANO ROCK", PV_POP, 4, 0, LH_PULSANTE, 0, 0.3f, 0.05f, 0 },
-            { "GOSPEL", PV_GOSPEL, 7, 0, LH_OTTAVE, 0.05f, 0.45f, 0.6f, 0 }, { "STRIDE", PV_STRETTI, 16, 0, LH_STRIDE, 0, 0.2f, 0.3f, 0 },
-            { "R&B", PV_NEOSOUL, 5, 0, LH_RADICE, 0.1f, 0.4f, 0.35f, 0 }, { "LO-FI", PV_LOFI, 13, 0, LH_SINCOPATO, 0.4f, 0.7f, 0.2f, 0 },
-            { "CINEMA", PV_CLUSTER, 0, 0, LH_OTTAVE, 0.3f, 1.0f, 0.1f, 0 }, { "TRAP", PV_POP, 12, 0, LH_RADICE, 0.15f, 0.85f, 0.1f, 0 },
-            { "ALBERTI", PV_STRETTI, 1, 0, LH_ALBERTI, 0.05f, 0.5f, 0.05f, 0 }, { "WALKING JAZZ", PV_NEOSOUL, 16, 0, LH_WALKING, 0.05f, 0.2f, 0.3f, 0 },
-            { "HOUSE", PV_STRETTI, 9, 0, LH_PULSANTE, 0, 0.0f, 0, 0 }, { "RADICE E QUINTA", PV_POP, 3, 0, LH_QUINTA, 0.05f, 0.6f, 0.1f, 0 } },
-        {   { "CANTABILE", PV_POP, 0, 0, LH_RADICE, 0, 0.6f, 0.15f, 0.0f }, { "TRAP MELODIA", PV_POP, 2, 0, LH_RADICE, 0, 0.5f, 0.1f, 0.0f },
-            { "R&B", PV_NEOSOUL, 6, 0, LH_RADICE, 0, 0.5f, 0.35f, 0.3f }, { "GOSPEL", PV_GOSPEL, 0, 0, LH_OTTAVE, 0, 0.5f, 0.45f, 0.6f },
-            { "SPARSA", PV_POP, 3, 0, LH_NIENTE, 0, 0.7f, 0.1f, 0.0f }, { "CORSA", PV_POP, 4, 0, LH_BALLATA, 0, 0.6f, 0.15f, 0.0f },
-            { "BALLATA", PV_APERTI, 5, 0, LH_BALLATA, 0, 0.9f, 0.1f, 0.5f }, { "TERZINE DRILL", PV_POP, 7, 0, LH_NIENTE, 0, 0.4f, 0.05f, 0.0f },
-            { "SOLO MELODIA", PV_POP, 1, 0, LH_NIENTE, 0, 0.5f, 0.15f, 0.0f } } };
+        {   { "TRAP MALINCONICO", PV_POP, 11, 0, LH_RADICE, 0.15f, 0.85f, 0.1f, 0, 0.2f }, { "BALLATA POP", PV_POP, 1, 0, LH_RADICE, 0.1f, 0.8f, 0.2f, 0, 0.6f },
+            { "R&B STAB", PV_NEOSOUL, 4, 0, LH_RADICE, 0.05f, 0.1f, 0.3f, 0, 0.2f }, { "NEO SOUL", PV_NEOSOUL, 5, 0, LH_RADICE, 0.25f, 0.6f, 0.45f, 0, 0.3f },
+            { "GOSPEL", PV_GOSPEL, 6, 0, LH_RADICE, 0.05f, 0.35f, 0.6f, 0, 0.5f }, { "LO-FI", PV_LOFI, 12, 0, LH_RADICE, 0.45f, 0.75f, 0.25f, 0, 0.3f },
+            { "HOUSE", PV_STRETTI, 7, 0, LH_RADICE, 0.0f, 0.0f, 0.0f, 0, 0.0f }, { "AMAPIANO", PV_NEOSOUL, 8, 0, LH_RADICE, 0.05f, 0.1f, 0.1f, 0, 0.1f },
+            { "REGGAETON", PV_POP, 10, 0, LH_RADICE, 0.0f, 0.0f, 0.0f, 0, 0.1f }, { "CINEMATICO", PV_CLUSTER, 18, 0, LH_RADICE, 0.3f, 1.0f, 0.1f, 0, 0.4f },
+            { "BOOM BAP", PV_NEOSOUL, 15, 0, LH_RADICE, 0.15f, 0.4f, 0.25f, 0, 0.2f }, { "AFRO", PV_POP, 9, 0, LH_RADICE, 0.05f, 0.15f, 0.1f, 0, 0.1f },
+            { "POP SPINTA", PV_POP, 2, 0, LH_RADICE, 0.05f, 0.5f, 0.15f, 0, 0.5f }, { "TENUTI APERTI", PV_APERTI, 0, 0, LH_RADICE, 0.25f, 1.0f, 0.1f, 0, 0.5f },
+            { "QUARTE", PV_QUARTE, 14, 0, LH_RADICE, 0.1f, 0.4f, 0.2f, 0, 0.0f }, { "SPINTE", PV_APERTI, 13, 0, LH_RADICE, 0.15f, 0.7f, 0.2f, 0, 0.4f } },
+        {   { "TRAP TRISTE", PV_POP, 1, 12, LH_RADICE, 0, 0.9f, 0.15f, 0, 0.2f }, { "EMO", PV_APERTI, 0, 2, LH_RADICE, 0, 0.8f, 0.15f, 0, 0.5f },
+            { "BALLATA", PV_APERTI, 0, 4, LH_RADICE, 0, 1.0f, 0.1f, 0, 0.6f }, { "ALBERTI", PV_STRETTI, 0, 3, LH_RADICE, 0, 0.5f, 0, 0, 0.3f },
+            { "R&B ROLL", PV_NEOSOUL, 6, 8, LH_RADICE, 0, 0.6f, 0.3f, 0, 0.2f }, { "CASCATA", PV_CLUSTER, 9, 7, LH_RADICE, 0, 1.0f, 0.1f, 0, 0.3f },
+            { "6/8 CLASSICO", PV_APERTI, 4, 11, LH_RADICE, 0, 0.9f, 0.1f, 0, 0.5f }, { "PEDALE ALTO", PV_POP, 10, 6, LH_RADICE, 0, 0.7f, 0, 0, 0.3f },
+            { "DRILL", PV_POP, 5, 13, LH_RADICE, 0, 0.6f, 0, 0, 0.0f }, { "LO-FI", PV_LOFI, 3, 9, LH_RADICE, 0, 0.7f, 0.2f, 0, 0.3f },
+            { "OTTAVE ALTE", PV_POP, 1, 10, LH_RADICE, 0, 0.85f, 0.1f, 0, 0.2f }, { "SU E GIU'", PV_STRETTI, 2, 2, LH_RADICE, 0, 0.7f, 0, 0, 0.4f } },
+        {   { "POP BALLATA", PV_POP, 1, 0, LH_BALLATA, 0.05f, 0.85f, 0.15f, 0, 0.6f }, { "PIANO ROCK", PV_POP, 3, 0, LH_PULSANTE, 0, 0.2f, 0.05f, 0, 0.2f },
+            { "GOSPEL", PV_GOSPEL, 6, 0, LH_OTTAVE, 0.05f, 0.4f, 0.6f, 0, 0.5f }, { "STRIDE", PV_STRETTI, 14, 0, LH_STRIDE, 0, 0.15f, 0.3f, 0, 0.0f },
+            { "R&B", PV_NEOSOUL, 4, 0, LH_RADICE, 0.1f, 0.4f, 0.35f, 0, 0.3f }, { "LO-FI", PV_LOFI, 12, 0, LH_SINCOPATO, 0.4f, 0.7f, 0.2f, 0, 0.3f },
+            { "CINEMA", PV_CLUSTER, 18, 0, LH_OTTAVE, 0.3f, 1.0f, 0.1f, 0, 0.4f }, { "TRAP", PV_POP, 11, 0, LH_RADICE, 0.15f, 0.85f, 0.1f, 0, 0.2f },
+            { "ALBERTI", PV_STRETTI, 0, 0, LH_ALBERTI, 0.05f, 0.5f, 0.05f, 0, 0.3f }, { "WALKING JAZZ", PV_NEOSOUL, 14, 0, LH_WALKING, 0.05f, 0.2f, 0.3f, 0, 0.0f },
+            { "HOUSE", PV_STRETTI, 7, 0, LH_PULSANTE, 0, 0.0f, 0, 0, 0.0f }, { "RADICE E QUINTA", PV_POP, 2, 0, LH_QUINTA, 0.05f, 0.6f, 0.1f, 0, 0.5f } },
+        {   { "CANTABILE", PV_POP, 0, 0, LH_RADICE, 0, 0.6f, 0.3f, 0.0f, 0.4f }, { "TRAP MELODIA", PV_POP, 1, 0, LH_RADICE, 0, 0.6f, 0.2f, 0.0f, 0.2f },
+            { "R&B", PV_NEOSOUL, 3, 0, LH_RADICE, 0, 0.5f, 0.5f, 0.3f, 0.3f }, { "GOSPEL", PV_GOSPEL, 0, 0, LH_OTTAVE, 0, 0.5f, 0.5f, 0.6f, 0.5f },
+            { "SPAZIO", PV_POP, 6, 0, LH_NIENTE, 0, 0.7f, 0.1f, 0.0f, 0.2f }, { "RIFF", PV_POP, 7, 0, LH_PULSANTE, 0, 0.3f, 0.15f, 0.0f, 0.0f },
+            { "BALLATA", PV_APERTI, 10, 0, LH_BALLATA, 0, 0.9f, 0.2f, 0.5f, 0.6f }, { "DRILL", PV_POP, 2, 0, LH_NIENTE, 0, 0.4f, 0.1f, 0.0f, 0.0f },
+            { "PLUGG", PV_POP, 9, 0, LH_NIENTE, 0, 0.5f, 0.2f, 0.0f, 0.0f }, { "BLUES", PV_STRETTI, 4, 0, LH_WALKING, 0, 0.3f, 0.4f, 0.0f, 0.0f } } };
     return S[juce::jlimit (0, kPModes - 1, mode)];
 }
 
 struct PSettings
 {
     int key = 9, scale = MINORE, genre = TRAP, mood = 0, mode = P_ACCORDI;
-    int voicing = PV_POP, lh = LH_RADICE, rit = 12, fig = 0, rot = 0; juce::String figSeq { "B 3 2 1" };
+    int voicing = PV_POP, lh = LH_RADICE, rit = 11, fig = 0, rot = 0; juce::String figSeq { "B 3 2 1" };
     std::array<juce::uint16, 5> grid { 0x0000, 0x4444, 0x2222, 0x1010, 0x0101 };   // righe: U, 1, 2, 3, B; un bit per sedicesimo
     int bars = 4, perBar = 1; float color = -1; int octave = 0;
     float density = 0.5f, dyn = 0.6f, human = 0.3f, swing = 0.0f, space = 0.2f;
-    float roll = 0.15f, pedal = 0.7f, emb = 0.2f, dbl = 0.0f, borrow = 0.0f, vary = 0.4f;
+    float roll = 0.15f, pedal = 0.7f, emb = 0.2f, dbl = 0.0f, borrow = 0.0f, vary = 0.4f, inv = 0.3f;
     std::vector<int> prog; juce::uint32 seed = 1; double bpm = 120;
     bool half = false;
     std::map<int, int> slotOv, slotOff;
 };
-// colore effettivo degli accordi: i voicing ricchi (neo soul, gospel, lo-fi) prendono le none quando il colore e' AUTO
+// colore effettivo: i voicing ricchi prendono le none in AUTO; altrimenti quello del mood, poi quello del genere
 inline float effColor (const PSettings& S)
 {
     if (S.color >= 0) return S.color;
-    switch (S.voicing) { case PV_NEOSOUL: case PV_GOSPEL: case PV_LOFI: return 2.0f; case PV_CLUSTER: return 6.0f; default: return -1.0f; }
+    switch (S.voicing) { case PV_NEOSOUL: case PV_GOSPEL: case PV_LOFI: return 2.0f; case PV_CLUSTER: return 6.0f; default: break; }
+    const auto mk = moodK (S.mood == M_AUTO ? moodOfGenre (S.genre) : S.mood);
+    return mk.color >= 0 ? (float) mk.color : -1.0f;
 }
 
 struct PV { std::vector<int> lh, rh; int top() const { return rh.empty() ? (lh.empty() ? 60 : lh.back()) : rh.back(); } std::vector<int> all() const { auto a = lh; a.insert (a.end(), rh.begin(), rh.end()); std::sort (a.begin(), a.end()); return a; } };
 
 struct PGen
 {
-    const PSettings& S; Part& P; Rng hr, mr; MoodK mk; float dens, space;
+    const PSettings& S; Part& P; Rng hr; MoodK mk; LeadFeel lf; float dens, space;
     double slotLen = 4; int nSlots = 4; int grpN = 0;
     std::vector<double> bnd; std::vector<std::array<bool, 12>> allow; std::array<bool, 12> inScale {};
-    std::vector<PV> vo;
+    std::vector<PV> vo; std::vector<int> bass, topLine; std::vector<double> push;
     int oct = 0, lhLo = 36, rhLo = 52, rhHi = 86, topT = 74;
-    PGen (const PSettings& s, Part& p) : S (s), P (p), hr (s.seed ^ 0x51ed27u), mr (s.seed)
+    int hookDir = 1;
+    PGen (const PSettings& s, Part& p) : S (s), P (p), hr (s.seed ^ 0x51ed27u)
     {
-        mk = moodK (S.mood == M_AUTO ? moodOfGenre (S.genre) : S.mood);
+        mk = moodK (S.mood == M_AUTO ? moodOfGenre (S.genre) : S.mood); lf = leadFeel (S.genre);
         dens = juce::jlimit (0.0f, 1.0f, S.density + mk.dens * 0.6f); space = juce::jlimit (0.0f, 1.0f, S.space + mk.space * 0.5f);
         oct = 12 * juce::jlimit (-1, 1, S.octave);
         lhLo = 36 + oct; rhLo = 52 + oct; rhHi = 86 + oct;
@@ -194,9 +198,12 @@ struct PGen
         if (S.voicing == PV_LOFI) topT -= 3;
         if (S.voicing == PV_GOSPEL) { rhLo += 6; topT += 2; }
         if (S.mode == P_DUEMANI) { rhLo += 3; topT += 2; }
+        hookDir = (S.seed % 3u) == 0 ? -1 : 1;
     }
     int role (int b) const { if (P.bars == 1) return 0; if (P.bars == 2) return b == 0 ? 0 : 3; return b % 4; }
     bool lifted (int b) const { return P.bars >= 8 && (b / 4) % 2 == 1; }
+    // stesso caso per le battute uguali della frase: la seconda frase ripete la prima (il giro resta in testa)
+    juce::uint32 barSeed (int b, juce::uint32 salt) const { return S.seed * 7919u + (juce::uint32) (b % 4) * 104729u + (b == P.bars - 1 ? 777u : 0u) + salt; }
     void setBounds (const std::map<int, int>& off)
     {
         bnd.assign ((size_t) nSlots + 1, 0.0);
@@ -212,60 +219,93 @@ struct PGen
         return std::abs (fr - grid) < 1e-6 ? t + S.swing * grid / 3.0 : t;
     }
     double hum() { return (double) hr.g() * S.human * 0.008; }
+    float vs (float base) const { return juce::jlimit (0.08f, 1.0f, 0.64f + (base - 0.64f) * (0.35f + 1.15f * S.dyn)); }   // dinamica: quanto si allargano gli accenti
     bool ok (int slot, int m) const { return allow[(size_t) slot][(size_t) (((m % 12) + 12) % 12)]; }
     int scaleNeighbor (int slot, int m, int dir) const { int n = m; for (int k = 0; k < 12; ++k) { n += dir; if (ok (slot, n)) return n; } return m; }
     bool chordTone (int slot, int m) const { for (int t : P.chords[(size_t) slot].tones) if (t == ((m % 12) + 12) % 12) return true; return false; }
+    bool tensionOk (int slot, int m) const { for (int t : P.chords[(size_t) slot].tones) if (((m - t) % 12 + 12) % 12 == 1) return false; return true; }
     static int importance (int k, int steps) { if (steps == 12) return k % 6 == 0 ? 4 : k % 3 == 0 ? 3 : 1; return k % 8 == 0 ? 4 : k % 4 == 0 ? 3 : k % 2 == 0 ? 2 : 1; }
-    std::vector<int> rhythmMask (const char* pat, int steps, float d, juce::uint32 salt) const
-    {
-        std::vector<int> m ((size_t) steps, 0); int n0 = 0;
-        for (int k = 0; k < steps; ++k) { m[(size_t) k] = pat[k] == 'X' ? 2 : pat[k] == 'x' ? 1 : 0; n0 += m[(size_t) k] > 0; }
-        if (n0 == 0) return m;
-        const float f = d < 0.5f ? 0.3f + 1.4f * d : 1.0f + 2.0f * (d - 0.5f);
-        const int target = juce::jlimit (1, steps, (int) std::round ((float) n0 * f));
-        Rng r (S.seed * 131u + salt); std::vector<std::pair<float, int>> rank;
-        if (target < n0)
-        {
-            for (int k = 1; k < steps; ++k) if (m[(size_t) k] > 0) rank.push_back ({ (float) importance (k, steps) + (m[(size_t) k] == 2 ? 2.0f : 0.0f) + r.f() * 0.9f, k });
-            std::sort (rank.begin(), rank.end());
-            for (int q = 0; q < n0 - target && q < (int) rank.size(); ++q) m[(size_t) rank[(size_t) q].second] = 0;
-        }
-        else if (target > n0)
-        {
-            for (int k = 0; k < steps; ++k) if (m[(size_t) k] == 0) rank.push_back ({ -((float) importance (k, steps) + r.f() * 0.9f), k });
-            std::sort (rank.begin(), rank.end());
-            for (int q = 0; q < target - n0 && q < (int) rank.size(); ++q) m[(size_t) rank[(size_t) q].second] = 3;
-        }
-        return m;
-    }
     void add (double t, double len, int note, float vel, int slot, int layer, int grp)
     {
         while (note < 21) note += 12; while (note > 108) note -= 12;
         Ev e; e.beat = juce::jmax (0.0, t); e.len = juce::jmax (0.02, len); e.note = note; e.vel = juce::jlimit (0.06f, 1.0f, vel); e.slot = slot; e.layer = layer; e.grp = grp;
         P.ev.push_back (e);
     }
-    // accordo suonato: roll dal basso all'alto (la sinistra prima), nota alta un filo piu' forte (canta)
+    // pedale: la nota suona fino al cambio d'accordo (dove il pianista cambia pedale)
+    double pedLen (double tb, double len, float amt) const { const double end = slotEnd (slotAt (tb + 1e-6)) - 0.03; return len + (double) amt * juce::jmax (0.0, end - (tb + len)); }
+    // accordo suonato: roll dal basso all'alto, nota alta che canta, quelle in mezzo un po' piu' piano
     void chordHit (double t, double len, const std::vector<int>& notes, float vel, int slot, int layer, float rollAmt)
     {
         if (notes.empty()) return;
         const int g = ++grpN; const double step = (double) rollAmt * 0.035;
         for (size_t k = 0; k < notes.size(); ++k)
         {
-            const bool top = k + 1 == notes.size() && notes.size() > 1;
+            const bool top = k + 1 == notes.size() && notes.size() > 1, low = k == 0;
             const double dt = step * (double) k;
-            add (t + dt, juce::jmax (0.04, len - dt), notes[k], vel * (top ? 1.06f : 0.97f) - (float) k * 0.004f + hr.g() * S.human * 0.02f, slot, layer, g);
+            const float bal = top ? 1.07f : low ? 0.98f : 0.9f;
+            add (t + dt, juce::jmax (0.04, len - dt), notes[k], vel * bal + hr.g() * S.human * 0.02f, slot, layer, g);
         }
     }
 
-    // ------------------------------------------------------------------------------------------- VOICING
-    int rootNear (int pc, int lo, int target) const
+    // ------------------------------------------------------------------------------------------- BASSO, NOTA ALTA, VOICING
+    int nearPc (int pc, int lo, int target) const
     {
-        // la fondamentale della sinistra resta fra lo-2 e lo+12 (sotto diventa fango), il piu' vicino possibile a quella prima
         int best = lo + ((pc - lo) % 12 + 12) % 12;
-        for (int m = best - 12; m <= best + 12; m += 12) if (m >= lo - 2 && m <= lo + 12 && std::abs (m - target) < std::abs (best - target)) best = m;
+        for (int m = best - 12; m <= best + 12; m += 12) if (m >= lo - 3 && m <= lo + 11 && std::abs (m - target) < std::abs (best - target)) best = m;
         return best;
     }
-    // le note della destra per lo stile: classi di altezza in ordine di importanza
+    void bassLine()
+    {
+        bass.assign ((size_t) nSlots, 0);
+        int prev = -1;
+        for (int i = 0; i < nSlots; ++i)
+        {
+            const auto& c = P.chords[(size_t) i];
+            const int R = nearPc (c.root, lhLo, prev < 0 ? lhLo + 5 : prev);
+            int best = R;
+            if (prev >= 0 && S.inv > 0.01f && i > 0)
+            {
+                const int nextRoot = nearPc (P.chords[(size_t) ((i + 1) % nSlots)].root, lhLo, R);
+                float bc = (float) std::abs (R - prev) + 0.3f * (float) std::abs (nextRoot - R);
+                auto tryPc = [&] (int pc, float pen)
+                {
+                    if (pc < 0) return;
+                    const int m = nearPc (pc, lhLo, prev); const int step = std::abs (m - prev);
+                    if (step == 0 || step > 2) return;   // solo se il basso va per grado
+                    const float cst = (float) step + pen + 0.3f * (float) std::abs (nextRoot - m);
+                    if (cst < bc) { bc = cst; best = m; }
+                };
+                tryPc (c.third, 2.6f * (1.0f - S.inv) + 0.2f);
+                tryPc (c.fifth, 4.5f * (1.0f - S.inv) + 0.9f);
+            }
+            bass[(size_t) i] = best; prev = best;
+            if (((best - c.root) % 12 + 12) % 12 != 0) { const bool fl = prefersFlats (S.key, S.scale); P.chords[(size_t) i].name << "/" << spell (((best % 12) + 12) % 12, fl); }
+        }
+    }
+    // la nota alta di ogni accordo: una linea che canta (passi piccoli, note comuni tenute, curva del mood)
+    void topLineCalc()
+    {
+        topLine.assign ((size_t) nSlots, topT);
+        static const float K[4][3] = { { 0.4f, 0.75f, 0.45f }, { 0.75f, 0.55f, 0.3f }, { 0.3f, 0.5f, 0.75f }, { 0.5f, 0.5f, 0.5f } };
+        const auto& k = K[juce::jlimit (0, 3, mk.contour)];
+        const int tLo = topT - 5, tHi = topT + 5; int prev = -1; Rng tr (S.seed * 5u + 99u);
+        for (int i = 0; i < nSlots; ++i)
+        {
+            const double x = (double) i / juce::jmax (1, nSlots - 1);
+            const double cv = x < 0.5 ? k[0] + (k[1] - k[0]) * x * 2 : k[1] + (k[2] - k[1]) * (x - 0.5) * 2;
+            const int want = tLo + (int) std::round (cv * (tHi - tLo));
+            float bc = 1e9f; int best = topT;
+            for (int m = tLo - 2; m <= tHi + 2; ++m)
+            {
+                if (! chordTone (i, m)) continue;
+                float cost = (float) std::abs (m - want) * 0.35f + tr.f() * 0.6f;
+                if (prev >= 0) { const int d = std::abs (m - prev); cost += d > 4 ? (float) (d - 4) * 1.0f : 0.0f; if (d == 0) cost -= 0.8f * mk.pedal + 0.3f; }
+                if (((m % 12) + 12) % 12 == P.chords[(size_t) i].root && S.voicing != PV_POP && S.voicing != PV_STRETTI) cost += 0.5f;
+                if (cost < bc) { bc = cost; best = m; }
+            }
+            topLine[(size_t) i] = best; prev = best;
+        }
+    }
     std::vector<int> rhPcs (const Chord& c) const
     {
         auto iv = [&c] (int t) { return ((t - c.root) % 12 + 12) % 12; };
@@ -291,15 +331,15 @@ struct PGen
             default:          push (c.root); push (th); push (fifth); push (sev >= 0 ? sev : six); push (nine); break;
         }
         v.erase (std::remove (v.begin(), v.end(), -1), v.end());
-        const size_t maxN = S.voicing == PV_POP ? 4 : S.voicing == PV_LOFI ? 3 : 4;
+        const size_t maxN = S.voicing == PV_LOFI ? 3 : 4;
         if (v.size() > maxN) v.resize (maxN);
         if (v.size() < 2) { v.clear(); for (int t : c.tones) push (t); }
         return v;
     }
-    float voicingCost (const std::vector<int>& n, const std::vector<int>* prev, int rootPc) const
+    float voicingCost (const std::vector<int>& n, const std::vector<int>* prev, int topWant) const
     {
         if (n.empty()) return 1e9f;
-        float c = std::abs ((float) (n.back() - topT)) * 0.35f;
+        float c = std::abs ((float) (n.back() - topWant)) * (n.back() == topWant ? 0.0f : 2.0f);
         if (prev != nullptr && ! prev->empty()) for (int x : n) { int d = 99; for (int y : *prev) d = juce::jmin (d, std::abs (x - y)); c += (float) juce::jmin (d, 7) * 0.3f; }
         for (size_t k = 1; k < n.size(); ++k)
         {
@@ -309,11 +349,10 @@ struct PGen
             if (iv == 1) c += S.voicing == PV_CLUSTER ? 0.3f : S.voicing == PV_NEOSOUL || S.voicing == PV_GOSPEL || S.voicing == PV_LOFI ? 1.2f : 3.0f;
             if (iv > 9 && S.voicing != PV_APERTI) c += 1.0f;
         }
-        if (n.back() % 12 == rootPc && S.voicing != PV_POP && S.voicing != PV_STRETTI) c += 0.8f;
         if (n.front() < rhLo - 4 || n.back() > rhHi) c += 6.0f;
         return c;
     }
-    std::vector<int> bestRH (const std::vector<int>& pcs, const std::vector<int>* prev, int rootPc, bool spread)
+    std::vector<int> bestRH (const std::vector<int>& pcs, const std::vector<int>* prev, bool spread, int topWant)
     {
         std::vector<std::vector<int>> cand;
         const int m = (int) pcs.size();
@@ -327,11 +366,11 @@ struct PGen
                 cand.push_back (v);
                 if (spread && v.size() >= 3) { auto d = v; d[d.size() - 2] -= 12; std::sort (d.begin(), d.end()); if (d.front() >= rhLo - 8) cand.push_back (d); }
             }
-        std::vector<int> best; float bc = 1e9f;
-        for (auto& v : cand) { const float c = voicingCost (v, prev, rootPc) + mr.f() * 0.7f; if (c < bc) { bc = c; best = v; } }
+        std::vector<int> best; float bc = 1e9f; Rng jr (S.seed * 13u + (juce::uint32) topWant);
+        for (auto& v : cand) { const float c = voicingCost (v, prev, topWant) + jr.f() * 0.4f; if (c < bc) { bc = c; best = v; } }
         return best;
     }
-    std::vector<int> quartal (int slot, const std::vector<int>* prev)
+    std::vector<int> quartal (int slot, const std::vector<int>* prev, int topWant)
     {
         const auto& c = P.chords[(size_t) slot];
         std::vector<int> starts { c.third >= 0 ? c.third : c.root, c.fifth >= 0 ? c.fifth : c.root, c.root };
@@ -343,122 +382,299 @@ struct PGen
                 std::vector<int> v { base }; int cur = base;
                 for (int k = 0; k < 3; ++k) { int nx = cur + 5; if (! ok (slot, nx)) nx = cur + 6; if (! ok (slot, nx)) nx = cur + 4; if (! ok (slot, nx)) break; v.push_back (nx); cur = nx; }
                 if (v.size() < 3) continue;
-                const float cc = voicingCost (v, prev, c.root) + mr.f() * 0.7f;
+                const float cc = voicingCost (v, prev, topWant) * 0.5f + std::abs ((float) (v.back() - topWant)) * 0.3f;
                 if (cc < bc) { bc = cc; best = v; }
             }
-        if (best.empty()) best = bestRH (rhPcs (c), prev, c.root, false);
+        if (best.empty()) best = bestRH (rhPcs (c), prev, false, topWant);
         return best;
     }
     PV voicingFor (int slot, const PV* prev)
     {
         const auto& c = P.chords[(size_t) slot]; PV v;
-        const int prevRoot = prev != nullptr && ! prev->lh.empty() ? prev->lh.front() : lhLo + 5;
-        const int R = rootNear (c.root, lhLo, prevRoot);
+        const int B = bass[(size_t) slot]; const bool inverted = ((B - c.root) % 12 + 12) % 12 != 0;
         auto iv = [&c] (int t) { return ((t - c.root) % 12 + 12) % 12; };
         int third = -1, sev = -1, sevPc = -1; for (int t : c.tones) { const int i = iv (t); if (i == 3 || i == 4) third = i; if (i == 10 || i == 11) { sev = i; sevPc = t; } }
-        const int fifthIv = c.fifth >= 0 ? iv (c.fifth) : 7;   // quinta vera dell'accordo (diminuita o aumentata se serve)
-        const bool sevLeft = sev >= 0 && (S.voicing == PV_LOFI || (S.voicing == PV_NEOSOUL && dens > 0.4f));
+        const int fifthIv = c.fifth >= 0 ? iv (c.fifth) : 7;
+        const bool sevLeft = ! inverted && sev >= 0 && (S.voicing == PV_LOFI || (S.voicing == PV_NEOSOUL && dens > 0.4f));
         auto pcs = rhPcs (c);
         if (sevLeft && pcs.size() > 2) { pcs.erase (std::remove (pcs.begin(), pcs.end(), sevPc), pcs.end()); if (pcs.size() < 3 && c.fifth >= 0 && std::find (pcs.begin(), pcs.end(), c.fifth) == pcs.end()) pcs.push_back (c.fifth); }
-        v.rh = S.voicing == PV_QUARTE ? quartal (slot, prev != nullptr ? &prev->rh : nullptr) : bestRH (pcs, prev != nullptr ? &prev->rh : nullptr, c.root, S.voicing == PV_APERTI);
-        v.lh = { R };
+        // rivolto: la nota del basso non si raddoppia in destra
+        if (inverted && pcs.size() > 2) pcs.erase (std::remove (pcs.begin(), pcs.end(), ((B % 12) + 12) % 12), pcs.end());
+        if (pcs.size() < 2) pcs = rhPcs (c);
+        const int tw = topLine[(size_t) slot];
+        v.rh = S.voicing == PV_QUARTE ? quartal (slot, prev != nullptr ? &prev->rh : nullptr, tw) : bestRH (pcs, prev != nullptr ? &prev->rh : nullptr, S.voicing == PV_APERTI, tw);
+        v.lh = { B };
         const int rb = v.rh.empty() ? 127 : v.rh.front();
         auto addLh = [&v, rb] (int n) { if (n < rb - 1 && std::find (v.lh.begin(), v.lh.end(), n) == v.lh.end()) v.lh.push_back (n); };
-        switch (S.voicing)
-        {
-            case PV_POP: if (dens > 0.45f) addLh (R + 12); break;
-            case PV_GOSPEL: addLh (R + 12); break;
-            case PV_APERTI: if (third >= 0 && R + 12 + third < rb - 1) addLh (R + 12 + third); else if (c.fifth >= 0) addLh (R + fifthIv); break;
-            case PV_LOFI: if (sev >= 0) addLh (R + sev); else if (third >= 0) addLh (R + 12 + third); break;
-            case PV_NEOSOUL: if (sev >= 0 && dens > 0.4f) addLh (R + sev); break;
-            case PV_CLUSTER: if (c.fifth >= 0) addLh (R + fifthIv); addLh (R + 12); break;
-            default: break;
-        }
+        if (! inverted)
+            switch (S.voicing)
+            {
+                case PV_POP: if (dens > 0.45f) addLh (B + 12); break;
+                case PV_GOSPEL: addLh (B + 12); break;
+                case PV_APERTI: if (third >= 0 && B + 12 + third < rb - 1) addLh (B + 12 + third); else if (c.fifth >= 0) addLh (B + fifthIv); break;
+                case PV_LOFI: if (sev >= 0) addLh (B + sev); else if (third >= 0) addLh (B + 12 + third); break;
+                case PV_NEOSOUL: if (sev >= 0 && dens > 0.4f) addLh (B + sev); break;
+                case PV_CLUSTER: if (c.fifth >= 0) addLh (B + fifthIv); addLh (B + 12); break;
+                default: break;
+            }
+        else if (S.voicing == PV_GOSPEL || S.voicing == PV_CLUSTER) addLh (B + 12);
         std::sort (v.lh.begin(), v.lh.end());
         if (S.voicing == PV_GOSPEL && v.rh.size() >= 3)
-        {   // nota alta raddoppiata un'ottava sotto, dentro la destra
+        {
             const int d = v.rh.back() - 12;
             if (d > v.rh.front() && std::find (v.rh.begin(), v.rh.end(), d) == v.rh.end()) { v.rh.push_back (d); std::sort (v.rh.begin(), v.rh.end()); }
         }
         return v;
     }
+    // l'accordo nuovo arriva prima della stanghetta: dal genere
+    void planPushes (float pushable)
+    {
+        push.assign ((size_t) nSlots, 0.0);
+        if (pushable <= 0.0f) return;
+        const int per4 = juce::jmax (1, (int) std::round (16.0 / slotLen));   // la seconda frase spinge negli stessi punti della prima
+        for (int i = 1; i < nSlots; ++i)
+        {
+            if (S.slotOff.find (i) != S.slotOff.end()) continue;
+            Rng pr (S.seed * 131u + (juce::uint32) (i % per4) * 7u);
+            if (pr.p (lf.push * 0.55f * pushable)) push[(size_t) i] = pr.p (0.5f) ? 0.5 : 0.25;
+        }
+    }
 
-    // ------------------------------------------------------------------------------------------- ACCORDI / DUE MANI (destra)
-    void comping (bool withLh)
+    // ------------------------------------------------------------------------------------------- DESTRA: BATTUTA-TIPO
+    struct Hit { double pos; char c; int slot; };
+    void rightComp (bool withLh, bool busyLeft)
     {
         const auto& R = critOf (S.rit);
         const int steps = (int) std::strlen (R.rh); const double st = 4.0 / steps; const bool tripl = steps == 12;
-        const auto base = rhythmMask (R.rh, steps, dens, 1), lift = rhythmMask (R.rh, steps, juce::jmin (1.0f, dens + 0.12f * mk.lift), 2);
-        const int lsteps = (int) std::strlen (R.lh); const double lst = 4.0 / lsteps;
-        const auto lmask = rhythmMask (R.lh, lsteps, 0.5f + (dens - 0.5f) * 0.4f, 3);
-        const bool runStyle = S.voicing == PV_GOSPEL || S.voicing == PV_NEOSOUL || S.voicing == PV_POP || S.voicing == PV_APERTI;
+        const bool hasP = std::strchr (R.rh, 'P') != nullptr;
+        planPushes (R.art >= 0.5f && ! hasP ? 1.0f : 0.0f);
+        const bool runStyle = S.voicing == PV_GOSPEL || S.voicing == PV_NEOSOUL || S.voicing == PV_POP || S.voicing == PV_APERTI || S.voicing == PV_LOFI;
+        const float pedAmt = S.pedal * juce::jlimit (0.0f, 1.0f, (R.art - 0.25f) / 0.6f);
+        std::set<int> covered;   // accordi gia' suonati in anticipo
         int lastSlot = -1;
         for (int b = 0; b < P.bars; ++b)
         {
-            const int rl = role (b); Rng br (S.seed * 7919u + (juce::uint32) b * 104729u);
-            const auto& m = lifted (b) && rl != 3 ? lift : base;
-            double breath = 1e9; if (rl == 3 && space > 0.45f && br.p (space - 0.15f)) breath = space > 0.75f ? 2.0 : 3.0;
-            const bool fill = rl == 3 && P.bars > 1 && runStyle && S.emb > 0.35f && space <= 0.45f && breath > 1e8 && br.p (S.emb * 0.8f);
-            std::vector<std::pair<double, int>> on;
-            for (int k = 0; k < steps; ++k) { const double pos = k * st; if (pos >= breath - 1e-6 || (fill && pos >= 3.0 - 1e-6)) break; if (m[(size_t) k]) on.push_back ({ pos, m[(size_t) k] }); }
-            // l'accordo nuovo si suona sempre quando arriva (anche a meta' battuta)
+            const int rl = role (b); Rng br (barSeed (b, 1));
+            const float d = juce::jlimit (0.0f, 1.0f, dens - (busyLeft ? 0.15f : 0.0f));
+            // la battuta-tipo, sfoltita o arricchita dalla densita' sempre negli stessi punti
+            std::vector<Hit> hs;
+            for (int k = 0; k < steps; ++k)
+            {
+                char c = R.rh[k];
+                if (c == 'o' && (d < 0.4f || busyLeft)) continue;
+                if (c == 'm' && d < 0.25f) continue;
+                if (c == 'r' && d < 0.3f) continue;
+                if (c == 'x' && d < 0.2f && importance (k, steps) < 3) continue;
+                if (c == '-' && d > 0.72f && ! busyLeft && (steps == 16 ? k % 4 == 2 : k % 3 == 2) && (k == 0 || R.rh[k - 1] == '-') && (k + 1 >= steps || R.rh[k + 1] == '-')) c = 'o';
+                if (c == '-') continue;
+                hs.push_back ({ k * st, c, -1 });
+            }
+            // chiusura della frase: corsa, respiro o risposta, dalla VARIAZIONE e dalle PAUSE
+            bool fill = false; double breath = 1e9;
+            if (rl == 3 && P.bars > 1)
+            {
+                if (runStyle && S.emb > 0.3f && space <= 0.5f && br.p (0.3f + S.vary * 0.6f)) fill = true;
+                else if (space > 0.35f && br.p (space)) breath = space > 0.7f ? 2.0 : 3.0;
+            }
+            if (rl == 1 && S.vary > 0.2f && hs.size() > 2 && br.p (S.vary * 0.5f)) hs.pop_back();   // la risposta respira prima
+            hs.erase (std::remove_if (hs.begin(), hs.end(), [&] (const Hit& h) { return h.pos >= breath - 1e-6 || (fill && h.pos >= 3.0 - 1e-6); }), hs.end());
+            // ogni accordo nuovo si suona quando arriva (o e' gia' arrivato in anticipo)
             for (int i = 0; i < nSlots; ++i)
             {
-                const double t0 = bnd[(size_t) i] - b * 4.0; if (t0 < -1e-6 || t0 >= 4.0 - 1e-6 || t0 >= breath - 1e-6 || (fill && t0 >= 3.0 - 1e-6)) continue;
-                bool have = false; for (auto& o : on) if (std::abs (o.first - t0) < st * 0.6) have = true;
-                if (! have) on.push_back ({ t0, 2 });
+                const double t0 = bnd[(size_t) i] - b * 4.0; if (t0 < -1e-6 || t0 >= 4.0 - 1e-6) continue;
+                if (covered.count (i)) { hs.erase (std::remove_if (hs.begin(), hs.end(), [&] (const Hit& h) { return std::abs (h.pos - t0) < 1e-6; }), hs.end()); continue; }
+                if (t0 >= breath - 1e-6 || (fill && t0 >= 3.0 - 1e-6)) continue;
+                bool have = false; for (auto& h : hs) if (std::abs (h.pos - t0) < 1e-6) have = true;
+                if (! have) hs.push_back ({ t0, 'X', -1 });
             }
-            std::sort (on.begin(), on.end());
-            for (size_t q = 0; q < on.size(); ++q)
+            // spinte del genere verso l'accordo che arriva
+            for (int i = 1; i < nSlots; ++i)
             {
-                const double pos = on[q].first; const int type = on[q].second;
-                const double tb = b * 4.0 + pos, t = sw (tb, tripl ? 1.0 / 3.0 : 0.25) + hum();
-                const int i = slotAt (tb + 1e-6);
-                const double nextOn = q + 1 < on.size() ? b * 4.0 + on[q + 1].first : juce::jmin (b * 4.0 + 4.0, juce::jmin (b * 4.0 + breath, slotEnd (i)));
-                const double gap = juce::jmax (0.1, juce::jmin (nextOn, slotEnd (i) + (fill ? 0.0 : 0.0)) - tb);
-                const double len = juce::jmax (0.08, gap * (0.2 + 0.8 * R.len));
-                const int imp = importance ((int) std::round (pos / st), steps);
-                float v = 0.6f + (imp >= 4 ? 0.12f : imp == 3 ? 0.07f : imp == 2 ? 0.03f : 0.0f) * (0.4f + S.dyn);
-                if (type == 2) v += 0.05f * S.dyn; if (type == 3) v *= 0.86f;
-                const bool change = i != lastSlot; lastSlot = i;
-                if (change) v += 0.03f;
-                const auto& rh = vo[(size_t) i].rh;
-                // acciaccatura sulla nota alta (dalla nota della scala sotto) quando arriva l'accordo
-                if (change && S.emb > 0.01f && rh.size() >= 2 && br.p (S.emb * 0.45f))
-                {
-                    const int top = rh.back(); const int gnote = scaleNeighbor (i, top, -1);
-                    if (gnote != top && top - gnote <= 2) add (t - 0.09, 0.08, gnote, v * 0.62f, i, 1, 0);
+                if (push[(size_t) i] <= 0) continue;
+                const double tb = bnd[(size_t) i] - push[(size_t) i] - b * 4.0;
+                if (tb < -1e-6 || tb >= 4.0 - 1e-6 || tb >= breath - 1e-6 || (fill && tb >= 3.0)) continue;
+                hs.erase (std::remove_if (hs.begin(), hs.end(), [&] (const Hit& h) { return h.pos > tb - 1e-6 && h.pos < tb + push[(size_t) i] - 1e-6; }), hs.end());
+                hs.push_back ({ tb, 'P', i });
+            }
+            std::sort (hs.begin(), hs.end(), [] (const Hit& a, const Hit& b2) { return a.pos < b2.pos; });
+            for (size_t q = 0; q < hs.size(); ++q)
+            {
+                auto h = hs[q];
+                const double tb = b * 4.0 + h.pos; double t = sw (tb, tripl ? 1.0 / 3.0 : 0.25) + hum();
+                int i = slotAt (tb + 1e-6);
+                if (h.c == 'P' || h.c == 'r')
+                {   // P e r guardano l'accordo che sta per arrivare (entro due passi)
+                    const int ns = h.slot >= 0 ? h.slot : slotAt (tb + 2.0 * st + 1e-6);
+                    if (h.slot < 0 && (ns == i || bnd[(size_t) ns] < 1e-6)) h.c = h.c == 'P' ? 'm' : 'o';
+                    else if (h.c == 'P') { i = ns; covered.insert (ns); }
                 }
-                chordHit (t, len, rh, v, i, 1, S.roll);
+                const double nextT = q + 1 < hs.size() ? b * 4.0 + hs[q + 1].pos : b * 4.0 + juce::jmin (4.0, breath);
+                double len = juce::jmax (0.1, juce::jmin (nextT, slotEnd (i)) - tb) * R.art;
+                if (h.c == 'P') len = juce::jmax (0.1, juce::jmin (nextT, slotEnd (i)) - tb) * juce::jmax (0.6f, R.art);
+                if (breath < 1e8 && q + 1 == hs.size()) len = juce::jmax (len, b * 4.0 + 4.0 - tb - 0.05);
+                const auto& rh = vo[(size_t) i].rh; if (rh.empty()) continue;
+                std::vector<int> notes; float v; float rollA = S.roll;
+                switch (h.c)
+                {
+                    case 'X': notes = rh; v = 0.82f; break;
+                    case 'x': notes = rh; v = 0.66f; break;
+                    case 'o': notes.assign (rh.end() - juce::jmin ((int) rh.size(), d > 0.6f ? 3 : 2), rh.end()); v = 0.42f; len = juce::jmin (len, 0.3); rollA *= 0.3f; break;
+                    case 'm':
+                    {   // la nota alta si muove di un grado: il gancio della battuta (la risposta va dall'altra parte)
+                        const int dir = hookDir * (rl == 1 ? -1 : 1); const int top = rh.back();
+                        int nb = scaleNeighbor (i, top, dir);
+                        if (! tensionOk (i, nb) || (rh.size() > 1 && nb <= rh[rh.size() - 2])) nb = scaleNeighbor (i, top, -dir);
+                        if (! tensionOk (i, nb) || (rh.size() > 1 && nb <= rh[rh.size() - 2])) nb = top;
+                        notes.assign (rh.begin() + (rh.size() > 3 ? 1 : 0), rh.end() - 1); notes.push_back (nb);
+                        if (nb != top) for (auto& e : P.ev) if (e.layer == 1 && e.note == top && e.beat < t && e.beat + e.len > t) e.len = juce::jmax (0.05, t - e.beat - 0.01);
+                        v = 0.6f; break;
+                    }
+                    case 'P': notes = rh; v = 0.8f; break;
+                    case 'r':
+                    {   // accordo di passaggio: l'accordo dopo spostato di un grado sopra, un attimo prima che arrivi
+                        const int ns = slotAt (tb + 2.0 * st + 1e-6); for (int n : vo[(size_t) ns].rh) notes.push_back (scaleNeighbor (ns, n, 1));
+                        std::sort (notes.begin(), notes.end()); notes.erase (std::unique (notes.begin(), notes.end()), notes.end());
+                        v = 0.58f; len = juce::jmin (len, 0.25); i = ns; break;
+                    }
+                    default: notes = rh; v = 0.62f; break;
+                }
+                const bool change = i != lastSlot && h.c != 'o'; if (h.c != 'o' && h.c != 'r') lastSlot = i;
+                static const float arc[4] = { 0.0f, -0.02f, 0.04f, -0.03f };
+                v += arc[rl] + (lifted (b) ? 0.03f : 0.0f) + (change ? 0.02f : 0.0f);
+                v = vs (v) + hr.g() * S.human * 0.025f;
+                if (h.c != 'o' && h.c != 'r') len = pedLen (tb, len, pedAmt);
+                if (change && S.emb > 0.01f && notes.size() >= 2 && (h.c == 'X' || h.c == 'P') && br.p (S.emb * 0.45f))
+                {   // acciaccatura sulla nota alta, dalla nota della scala sotto
+                    const int top = notes.back(); const int gnote = scaleNeighbor (i, top, -1);
+                    if (gnote != top && top - gnote <= 2) add (t - 0.08, 0.08, gnote, v * 0.6f, i, 1, 0);
+                }
+                chordHit (t, len, notes, v, i, 1, rollA);
             }
             if (fill)
-            {   // corsa gospel sull'ultimo tempo: note della scala che scendono dalla nota alta e arrivano sull'accordo dopo
-                const int i = slotAt (b * 4.0 + 3.0 + 1e-6); const int n = dens > 0.6f ? 6 : 4;
-                int note = vo[(size_t) i].top() + (br.p (0.5f) ? 2 : 0); if (! ok (i, note)) note = scaleNeighbor (i, note, -1);
-                const int g = ++grpN; juce::ignoreUnused (g);
+            {   // corsa sull'ultimo tempo: note della scala che scendono dalla nota alta verso l'accordo dopo
+                const int i = slotAt (b * 4.0 + 3.0 + 1e-6); const int n = d > 0.6f ? 6 : 4;
+                int note = vo[(size_t) i].top() + 2; if (! ok (i, note)) note = scaleNeighbor (i, note, -1);
                 for (int q = 0; q < n; ++q)
                 {
                     const double tb = b * 4.0 + 3.0 + q * (1.0 / n);
-                    add (sw (tb, 0.25) + hum(), 1.0 / n * 0.9, note, 0.55f + 0.03f * (float) q + hr.g() * 0.02f, i, 1, 0);
+                    add (sw (tb, 0.25) + hum(), 1.0 / n * 0.9, note, vs (0.56f + 0.035f * (float) q), i, 1, 0);
                     note = scaleNeighbor (i, note, -1);
                 }
             }
-            if (! withLh) continue;
-            // sinistra del modo ACCORDI: il voicing della sinistra sui colpi del suo ritmo e sui cambi d'accordo
-            std::vector<double> lon;
-            for (int k = 0; k < lsteps; ++k) if (lmask[(size_t) k] && k * lst < breath - 1e-6) lon.push_back (k * lst);
-            for (int i = 0; i < nSlots; ++i) { const double t0 = bnd[(size_t) i] - b * 4.0; if (t0 >= -1e-6 && t0 < 4.0 - 1e-6 && t0 < breath) { bool h = false; for (double x : lon) if (std::abs (x - t0) < 0.2) h = true; if (! h) lon.push_back (t0); } }
-            std::sort (lon.begin(), lon.end());
-            if (breath < 1e8 && lon.empty()) lon.push_back (0);
-            for (size_t q = 0; q < lon.size(); ++q)
-            {
-                const double tb = b * 4.0 + lon[q], t = sw (tb, 0.25) + hum() - 0.012;
-                const int i = slotAt (tb + 1e-6);
-                const double nx = q + 1 < lon.size() ? b * 4.0 + lon[q + 1] : b * 4.0 + 4.0;
-                const double len = juce::jmax (0.15, juce::jmin (nx, slotEnd (i)) - tb) * (breath < 1e8 && q + 1 == lon.size() ? 1.0 : 0.96);
-                const float v = 0.56f + (std::abs (lon[q]) < 1e-6 ? 0.06f : 0.0f) * (0.4f + S.dyn);
-                chordHit (t, len, vo[(size_t) i].lh, v, i, 0, S.roll * 0.5f);
+            if (withLh) leftBar (b, R.lh, R.art, breath);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------- SINISTRA
+    int toneAbove (int slot, int from, int minIv, int maxIv) const
+    {
+        for (int m = from + minIv; m <= from + maxIv; ++m) if (chordTone (slot, m)) return m;
+        return from + 12;
+    }
+    // nota di passaggio verso il basso dell'accordo dopo: un grado della scala accanto, dal lato da cui si arriva
+    int approach (int slot, int from, int target) const
+    {
+        while (target - from > 7) target -= 12; while (from - target > 7) target += 12;
+        int n = target > from ? scaleNeighbor (slot, target, -1) : scaleNeighbor (slot, target, 1);
+        if (n == from || n == target) n = target > from ? scaleNeighbor (slot, target, 1) : scaleNeighbor (slot, target, -1);
+        return n == target ? from : n;
+    }
+    void leftBar (int b, const char* pat, float art, double breath)
+    {
+        if (pat == nullptr || *pat == 0) return;
+        const int steps = (int) std::strlen (pat); const double st = 4.0 / steps;
+        struct LH { double pos; char c; };
+        std::vector<LH> hs;
+        for (int k = 0; k < steps; ++k)
+        {
+            const char c = pat[k]; if (c == '-') continue;
+            if (dens < 0.35f && importance (k, steps) < 3 && k != 0) continue;
+            if (c == 'a' && dens < 0.4f) continue;
+            if (k * st >= breath - 1e-6) continue;
+            hs.push_back ({ k * st, c });
+        }
+        for (int i = 0; i < nSlots; ++i)
+        {
+            const double t0 = bnd[(size_t) i] - b * 4.0; if (t0 < -1e-6 || t0 >= 4.0 - 1e-6 || t0 >= breath) continue;
+            bool h = false; for (auto& x : hs) if (std::abs (x.pos - t0) < st * 0.6) { h = true; if (x.c != 'R' && x.c != 'O') x.c = 'R'; }
+            if (! h) hs.push_back ({ t0, 'R' });
+        }
+        std::sort (hs.begin(), hs.end(), [] (const LH& a, const LH& c) { return a.pos < c.pos; });
+        const bool shortLh = (S.lh == LH_PULSANTE || S.lh == LH_STRIDE) && S.mode != P_ACCORDI;
+        const float pedAmt = shortLh ? S.pedal * 0.2f : S.pedal;
+        for (size_t q = 0; q < hs.size(); ++q)
+        {
+            char c = hs[q].c; const double tb = b * 4.0 + hs[q].pos; const double t = sw (tb, 0.25) + hum() - 0.008;
+            const int i = slotAt (tb + 1e-6); const int B = bass[(size_t) i];
+            const double nx = q + 1 < hs.size() ? b * 4.0 + hs[q + 1].pos : b * 4.0 + 4.0;
+            if (c == 'a')
+            {   // nota di passaggio: se l'accordo cambia entro un battito, un grado sopra o sotto il basso che arriva
+                const int ns = slotAt (tb + 1.0 + 1e-6);
+                if (ns == i || bnd[(size_t) ns] <= tb) c = '5';
+                else
+                {
+                    const int n = approach (i, B, bass[(size_t) ns]);
+                    const double len = juce::jmax (0.1, juce::jmin (nx, slotEnd (i)) - tb) * 0.9;
+                    add (t, len, n, vs (0.56f) + hr.g() * S.human * 0.02f, i, 0, 0);
+                    continue;
+                }
             }
+            std::vector<int> notes;
+            switch (c)
+            {
+                case 'R': notes = vo[(size_t) i].lh; break;
+                case 'O': notes = { B, B + 12 }; break;
+                case '5': notes = { toneAbove (i, B, 5, 8) }; break;
+                case '8': notes = { B + 12 }; break;
+                case 'T': { const int n = toneAbove (i, B + 12, 3, 4); notes = { n == B + 24 ? B + 12 : n }; break; }
+                case '3': notes = { toneAbove (i, B, 3, 9) }; break;
+                case 'C': { for (int m = B + 8; m <= B + 20 && notes.size() < 3; ++m) if (chordTone (i, m) && ((m - B) % 12 != 0)) notes.push_back (m); break; }
+                default: notes = { B }; break;
+            }
+            if (notes.empty()) continue;
+            // la sinistra non deve salire dentro la destra
+            const int rb = vo[(size_t) i].rh.empty() ? 127 : vo[(size_t) i].rh.front();
+            for (auto& n : notes) while (n >= rb && n - 12 > B) n -= 12;
+            std::sort (notes.begin(), notes.end()); notes.erase (std::unique (notes.begin(), notes.end()), notes.end());
+            const bool down = std::abs (std::fmod (hs[q].pos, 2.0)) < 1e-6;
+            const double inB = std::fmod (hs[q].pos, 1.0);
+            float v = c == 'R' || c == 'O' ? (down ? 0.76f : 0.66f) : c == 'C' ? 0.5f : 0.58f + (inB < 1e-6 ? 0.03f : -0.02f) + 0.02f * (float) (hs[q].pos / 4.0);
+            if (std::abs (tb - bnd[(size_t) i]) < 1e-6) v += 0.03f;
+            double len = juce::jmax (0.1, juce::jmin (nx, slotEnd (i)) - tb) * juce::jmax (0.85f, art);
+            if (c == 'C' || shortLh) len = juce::jmin (len, 0.4);
+            if (breath < 1e8 && q + 1 == hs.size()) len = juce::jmax (len, b * 4.0 + 4.0 - tb - 0.05);
+            len = pedLen (tb, len, pedAmt);
+            chordHit (t, len, notes, vs (v), i, 0, S.roll * 0.4f);
+        }
+    }
+    void walking()
+    {
+        for (int b = 0; b < P.bars; ++b)
+        {
+            Rng br (barSeed (b, 3));
+            for (int k = 0; k < 4; ++k)
+            {
+                const double tb = b * 4.0 + k; const int i = slotAt (tb + 1e-6); const int B = bass[(size_t) i];
+                const bool chordStart = std::abs (tb - bnd[(size_t) i]) < 1e-6;
+                const int ns = slotAt (tb + 1.0 + 1e-6); const bool before = ns != i;
+                int x;
+                if (chordStart) x = B;
+                else if (before) x = approach (i, B, bass[(size_t) ns]);
+                else x = br.p (0.5f) ? toneAbove (i, B, 3, 8) : scaleNeighbor (i, B + (k % 2 ? 2 : 0), 1);
+                while (x > lhLo + 16) x -= 12; while (x < lhLo - 6) x += 12;
+                add (sw (tb, 0.25) + hum() - 0.008, 0.88, x, vs (chordStart ? 0.74f : k % 2 ? 0.6f : 0.66f), i, 0, 0);
+            }
+        }
+    }
+    void leftHand()
+    {
+        if (S.lh == LH_NIENTE) return;
+        if (S.lh == LH_WALKING) { walking(); return; }
+        for (int b = 0; b < P.bars; ++b)
+        {
+            const int rl = role (b); Rng br (barSeed (b, 4));
+            double breath = 1e9; if (rl == 3 && space > 0.5f && br.p (space - 0.2f)) breath = space > 0.8f ? 2.0 : 3.0;
+            leftBar (b, lhPattern (S.lh), 0.95f, breath);
         }
     }
 
@@ -470,7 +686,7 @@ struct PGen
         for (auto ch : tk)
         {
             if (ch == 'B') out.push_back (lh.empty() ? all.front() : lh.front());
-            else if (ch == 'A') { if (lh.size() > 1) out.push_back (lh[1]); else { const int b = lh.empty() ? all.front() : lh.front(); out.push_back (ok (slot, b + 7) ? b + 7 : b + 12); } }
+            else if (ch == 'A') { if (lh.size() > 1) out.push_back (lh[1]); else { const int b = lh.empty() ? all.front() : lh.front(); out.push_back (toneAbove (slot, b, 5, 8)); } }
             else if (ch == 'U') out.push_back (all.back() + 12 <= 100 ? all.back() + 12 : all.back());
             else if (ch >= '1' && ch <= '6') { const auto& rh = vo[(size_t) slot].rh; const auto& src = rh.size() >= 2 ? rh : all; const int k = (int) (ch - '1'); out.push_back (src[(size_t) juce::jmax (0, (int) src.size() - 1 - juce::jmin (k, (int) src.size() - 1))]); }
         }
@@ -485,225 +701,153 @@ struct PGen
         auto fig = juce::StringArray::fromTokens (S.fig == kPFigLibera ? S.figSeq.toUpperCase() : juce::String (pfigOf (S.fig).seq), " ", "");
         for (auto& t : fig) t = t.retainCharacters ("BAU123456");
         fig.removeEmptyStrings(); if (fig.isEmpty()) fig.add ("1");
-        std::vector<int> base, lift;
-        if (useGrid) { base.assign (16, 0); for (int k = 0; k < 16; ++k) for (int rr = 0; rr < 5; ++rr) if (S.grid[(size_t) rr] & (1 << k)) base[(size_t) k] = k % 4 == 0 ? 2 : 1; lift = base; }
-        else { base = rhythmMask (R.steps, steps, dens, 1); lift = rhythmMask (R.steps, steps, juce::jmin (1.0f, dens + 0.12f * mk.lift), 2); }
+        // battuta-tipo dal ritmo: densita' sempre negli stessi punti
+        std::vector<int> base ((size_t) steps, 0);
+        if (useGrid) { for (int k = 0; k < 16; ++k) for (int rr = 0; rr < 5; ++rr) if (S.grid[(size_t) rr] & (1 << k)) base[(size_t) k] = k % 4 == 0 ? 2 : 1; }
+        else
+        {
+            for (int k = 0; k < steps; ++k) base[(size_t) k] = R.steps[k] == 'X' ? 2 : R.steps[k] == 'x' ? 1 : 0;
+            for (int k = 0; k < steps; ++k)
+            {
+                const int imp = importance (k, steps);
+                if (base[(size_t) k] == 1 && dens < 0.3f && imp < 3) base[(size_t) k] = 0;
+                if (base[(size_t) k] == 0 && dens > 0.75f && imp == 2) base[(size_t) k] = 3;
+            }
+        }
+        int nBase = 0; for (auto x : base) nBase += x > 0;
+        const float npb = useGrid ? 0.0f : (float) nBase / 4.0f;
         auto gridTok = [&] (int k) { static const char* rc[5] = { "U", "1", "2", "3", "B" }; juce::String s; for (int rr = 0; rr < 5; ++rr) if (S.grid[(size_t) rr] & (1 << k)) s += rc[rr]; return s.isEmpty() ? juce::String ("1") : s; };
+        const bool walker = S.genre == FOLK || S.genre == POP || S.genre == GOSPEL || S.genre == RNB || S.genre == BOOMBAP || S.genre == LOFI || S.genre == NEOSOUL || S.genre == MIDWEST || S.genre == EMO;
+        const float pWalk = walker ? 0.55f : 0.2f;
+        planPushes (useGrid ? 0.0f : 0.8f);
         int lastSlot = -1, fi = 0;
         for (int b = 0; b < P.bars; ++b)
         {
-            const int rl = role (b); Rng br (S.seed * 7919u + (juce::uint32) b * 104729u);
-            const auto& m = lifted (b) && rl != 3 ? lift : base;
-            double breath = 1e9; if (rl == 3 && space > 0.45f && br.p (space - 0.15f)) breath = space > 0.75f ? 2.0 : 3.0;
-            const bool reverseHalf = ! useGrid && rl == 1 && ! br.p (mk.repeat) && fig.size() > 2;
-            std::vector<double> on;
-            for (int k = 0; k < steps; ++k) { const double pos = k * st; if (pos >= breath - 1e-6) break; if (m[(size_t) k]) on.push_back (pos); }
-            for (int i = 0; i < nSlots; ++i) { const double t0 = bnd[(size_t) i] - b * 4.0; if (t0 > 1e-6 && t0 < 4.0 - 1e-6 && t0 < breath) { bool h = false; for (double x : on) if (std::abs (x - t0) < st * 0.6) h = true; if (! h) on.push_back (t0); } }
-            std::sort (on.begin(), on.end());
-            for (size_t q = 0; q < on.size(); ++q)
+            const int rl = role (b); Rng br (barSeed (b, 5));
+            std::vector<int> m = base;
+                        if (! useGrid)
+            {   // fraseggio (come Guitar): A suona, S una nota sola che resta, R vuoto, P ripresa verso il battito dopo
+                enum { A, Sx, Rx, Px };
+                static const int fast[4][3][4] = {
+                    { { A, A, Sx, A }, { A, A, A, Sx }, { A, Sx, A, A } }, { { A, Sx, A, Sx }, { Sx, A, A, Sx }, { A, A, Sx, Px } },
+                    { { A, A, Sx, A }, { A, A, A, Px }, { A, Sx, A, Px } }, { { A, Sx, Rx, Px }, { A, A, Sx, Rx }, { Sx, Rx, A, Px } } };
+                static const int mid[4][3][4] = {
+                    { { A, A, A, A }, { A, A, A, A }, { A, A, Sx, A } }, { { A, A, A, Sx }, { A, Sx, A, A }, { A, A, A, A } },
+                    { { A, A, A, A }, { A, A, Sx, A }, { A, A, A, Px } }, { { A, A, Sx, Rx }, { A, Sx, Rx, Px }, { A, A, A, Sx } } };
+                const bool isFast = npb > 2.2f, isMid = npb > 1.4f && ! isFast;
+                const float pPlan = isFast ? 1.0f : juce::jlimit (0.0f, 1.0f, 0.3f + space * 0.75f + (rl == 3 ? 0.35f : 0.0f));
+                if ((isFast || isMid) && br.p (pPlan))
+                {
+                    const int pick = br.i (3);
+                    const int* plan = isFast ? fast[rl][pick] : mid[rl][pick];
+                    for (int k = 0; k < steps; ++k)
+                    {
+                        const double pos = k * st; const int bt = juce::jlimit (0, 3, (int) std::floor (pos + 1e-6)); const double inB = pos - bt;
+                        switch (plan[bt]) { case Sx: m[(size_t) k] = inB < 1e-6 ? 2 : 0; break; case Rx: m[(size_t) k] = 0; break; case Px: m[(size_t) k] = inB >= 0.5 - 1e-6 ? juce::jmax (1, m[(size_t) k]) : 0; break; default: break; }
+                    }
+                }
+            }
+            const bool same = br.p (mk.repeat);
+            const bool pedalTop = ! useGrid && rl == 2 && br.p (0.35f);
+            const int rotB = S.rot + ((! useGrid && rl == 2 && ! same && fig.size() > 2 && br.p (0.5f)) ? 1 : 0);
+            const bool reverseHalf = ! useGrid && rl == 1 && ! same && fig.size() > 2;
+            const float pMove = (0.3f + lf.tension * 0.5f) * (rl == 1 || rl == 3 ? 1.0f : 0.45f) * (same ? 0.4f : 1.0f);
+            const bool fill = ! useGrid && rl == 3 && P.bars > 1 && space <= 0.45f && dens > 0.3f && ! br.p (mk.repeat - 0.3f);
+            double breath = 1e9; if (rl == 3 && space > 0.45f && br.p ((space - 0.2f) * (1.0f - mk.repeat * 0.6f))) breath = space > 0.75f ? 2.0 : 3.0;
+            int lastK = -1; for (int k = 0; k < steps; ++k) if (m[(size_t) k] && k * st < breath - 1e-6) lastK = k;
+            int topBar = -1, fillIdx = 0, bassSlot = -1, bassN = 0;
+            for (int k = 0; k < steps; ++k)
             {
-                const double pos = on[q], tb = b * 4.0 + pos, t = sw (tb, tripl ? 1.0 / 3.0 : 0.25) + hum();
-                const int i = slotAt (tb + 1e-6);
+                const double pos = k * st; const bool inFill = fill && pos >= 3.0 - 1e-6 && (steps == 12 ? k % 1 == 0 : k % 2 == 0 || dens > 0.6f);
+                if (! inFill && m[(size_t) k] == 0) continue;
+                if (fill && pos >= 3.0 - 1e-6 && ! inFill) continue;
+                if (pos >= breath - 1e-6) continue;
+                double tb = b * 4.0 + pos;
+                int i = slotAt (tb + 1e-6);
+                // spinta: il colpo appena prima del cambio prende gia' l'accordo dopo
+                { const int ns = slotAt (tb + 0.5 + 1e-6); if (ns != i && push[(size_t) ns] > 0 && bnd[(size_t) ns] - tb <= push[(size_t) ns] + 1e-6 && bnd[(size_t) ns] - tb > 1e-6) i = ns; }
+                const double t = sw (tb, tripl ? 1.0 / 3.0 : 0.25) + hum();
                 if (i != lastSlot) { fi = 0; lastSlot = i; }
                 juce::String tk;
-                if (useGrid) tk = gridTok ((int) std::round (pos / st));
-                else { const int n = fig.size(); int idx = (fi + S.rot) % n; if (reverseHalf && pos >= 2.0) idx = n - 1 - idx; tk = fig[idx]; ++fi; }
-                const auto notes = tokNotes (i, tk);
-                const double nextOn = q + 1 < on.size() ? b * 4.0 + on[q + 1] : b * 4.0 + juce::jmin (4.0, breath);
-                double len = juce::jmax (0.08, (nextOn - tb) * 0.95);
-                if (breath < 1e8 && q + 1 == on.size()) len = juce::jmax (len, b * 4.0 + 4.0 - tb);
-                const int imp = importance ((int) std::round (pos / st), steps);
-                float v = 0.58f + (imp >= 4 ? 0.12f : imp == 3 ? 0.07f : imp == 2 ? 0.03f : 0.0f) * (0.4f + S.dyn);
-                if (tk.contains ("B")) v += 0.03f; if (tk.contains ("1") || tk.contains ("U")) v += 0.03f;
+                if (useGrid) tk = gridTok (k);
+                else if (inFill) { static const char* run[4] = { "B", "3", "2", "1" }; tk = run[juce::jmin (3, fillIdx++)]; }
+                else { const int n = fig.size(); int idx = (fi + rotB) % n; if (reverseHalf && pos >= 2.0) idx = n - 1 - idx; tk = pedalTop && (fi % 2 == 1) ? juce::String ("1") : fig[idx]; ++fi; }
+                auto notes = tokNotes (i, tk);
+                int nk = k + 1; while (nk < steps && m[(size_t) nk] == 0 && ! (fill && nk * st >= 3.0)) ++nk;
+                const double gap = (nk - k) * st;
+                double len = gap * 0.95;
+                if (k == lastK && breath < 1e8) len = juce::jmax (len, 4.0 - pos);
+                const int imp = importance (k, steps);
+                float v = 0.56f + (imp >= 4 ? 0.15f : imp == 3 ? 0.10f : imp == 2 ? 0.05f : 0.0f) + 0.05f * (float) (pos / 4.0);
+                if (m[(size_t) k] == 2) v += 0.04f;
+                { int pk = k - 1; while (pk >= 0 && m[(size_t) pk] == 0) --pk; if (k - pk >= (steps == 16 ? 4 : 2)) v += 0.06f; }
+                if (m[(size_t) k] == 3 || inFill) v *= 0.85f;
+                static const float arc[4] = { 0.0f, -0.02f, 0.04f, -0.03f }; v += arc[rl];
+                Rng er (barSeed (b, 50u + (juce::uint32) k));
+                const int nextSlot = slotAt (b * 4.0 + nk * st + 1e-6);
                 const int g = notes.size() > 1 ? ++grpN : 0;
-                for (int n : notes) add (t, len, n, v + hr.g() * S.human * 0.03f, i, n < (vo[(size_t) i].rh.empty() ? 60 : vo[(size_t) i].rh.front()) ? 0 : 1, g);
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------------------------------- SINISTRA (due mani, melodia)
-    void leftHand()
-    {
-        if (S.lh == LH_NIENTE) return;
-        for (int b = 0; b < P.bars; ++b)
-        {
-            const int rl = role (b); Rng br (S.seed * 6151u + (juce::uint32) b * 7883u);
-            double breath = 1e9; if (rl == 3 && space > 0.5f && br.p (space - 0.2f)) breath = space > 0.8f ? 2.0 : 3.0;
-            // segmenti della battuta con lo stesso accordo
-            std::vector<std::pair<double, double>> seg; double a = b * 4.0;
-            while (a < b * 4.0 + 4.0 - 1e-6) { const int i = slotAt (a + 1e-6); const double e = juce::jmin (b * 4.0 + 4.0, slotEnd (i)); seg.push_back ({ a, e }); a = e; }
-            for (auto& sg : seg)
-            {
-                const double s0 = sg.first, s1 = juce::jmin (sg.second, b * 4.0 + breath); if (s1 - s0 < 0.2) continue;
-                const int i = slotAt (s0 + 1e-6); const auto& c = P.chords[(size_t) i];
-                const int R = vo[(size_t) i].lh.empty() ? rootNear (c.root, lhLo, lhLo + 5) : vo[(size_t) i].lh.front();
-                auto ivUp = [&] (int pc) { return R + ((pc - R) % 12 + 12) % 12; };
-                const int F = c.fifth >= 0 ? ivUp (c.fifth) : R + 7, T = c.third >= 0 ? ivUp (c.third) : (c.tones.size() > 1 ? ivUp (c.tones[1]) : R + 4);
-                const double segLen = s1 - s0; const float v0 = 0.56f + 0.05f * S.dyn;
-                auto note = [&] (double t, double len, int n, float v, bool grp = false) { add (sw (t, 0.25) + hum() - 0.01, len, n, v, i, 0, grp ? grpN : 0); };
-                switch (S.lh)
+                const int rb = vo[(size_t) i].rh.empty() ? 60 : vo[(size_t) i].rh.front();
+                for (int n : notes)
                 {
-                    case LH_RADICE: note (s0, segLen * 0.98, R, v0 + 0.05f); break;
-                    case LH_OTTAVE:
+                    const bool isBass = n < rb && (tk.contains ("B") || tk.contains ("A"));
+                    int note = n; double ln = len;
+                    if (isBass)
                     {
-                        const double h = segLen >= 3.99 && dens > 0.55f ? 2.0 : segLen;
-                        for (double t = s0; t < s1 - 0.1; t += h) { ++grpN; note (t, juce::jmin (h, s1 - t) * 0.97, R, v0 + (t == s0 ? 0.06f : 0.0f), true); note (t, juce::jmin (h, s1 - t) * 0.97, R + 12, v0 - 0.04f, true); }
-                        break;
-                    }
-                    case LH_QUINTA: note (s0, juce::jmin (2.0, segLen) * 0.97, R, v0 + 0.05f); if (segLen >= 3.0) note (s0 + 2.0, (segLen - 2.0) * 0.97, F, v0 - 0.03f); break;
-                    case LH_BALLATA:
-                    {
-                        const std::array<int, 6> seq { R, F, R + 12, T + 12, R + 12, F };
-                        const int n = (int) std::round (segLen * 2.0);
-                        for (int k = 0; k < n; ++k)
-                        {
-                            if (dens < 0.35f && k % 2 == 1) continue;
-                            const int x = dens > 0.6f ? seq[(size_t) (k % 6)] : (k % 4 == 0 ? R : k % 4 == 2 ? R + 12 : F);
-                            note (s0 + k * 0.5, 0.5 * 0.95, x, v0 + (k == 0 ? 0.07f : k % 2 == 0 ? 0.02f : -0.03f));
+                        if (bassSlot != i) { bassSlot = i; bassN = 0; }
+                        ++bassN;
+                        ln = juce::jmax (len, slotEnd (i) - tb - 0.03);   // il basso resta sotto l'arpeggio
+                        if (nextSlot != i && gap >= 0.5 - 1e-6 && bassN > 1 && er.p (pWalk))
+                        {   // l'ultimo basso prima del cambio va per grado verso il basso dell'accordo dopo
+                            int target = bass[(size_t) nextSlot]; while (target - n > 7) target -= 12; while (n - target > 7) target += 12;
+                            const int w = target > n ? scaleNeighbor (i, target, -1) : scaleNeighbor (i, target, 1);
+                            if (w != n) { note = w; ln = len; }
                         }
-                        break;
                     }
-                    case LH_PULSANTE:
-                    {
-                        const double stp = dens < 0.4f ? 1.0 : 0.5; const int n = (int) std::round (segLen / stp);
-                        for (int k = 0; k < n; ++k) note (s0 + k * stp, stp * 0.55, R + (dens > 0.75f && k % 2 == 1 ? 12 : 0), v0 + (std::fmod (s0 + k * stp, 1.0) < 1e-6 ? 0.05f : -0.03f));
-                        break;
+                    else if (n == vo[(size_t) i].top() && topBar != i * 100 + b && er.p (pMove))
+                    {   // nota alta: la prima volta nella battuta arriva come sospensione (grado vicino), poi risolve
+                        topBar = i * 100 + b;
+                        for (int dd : { 1, -1 }) { const int m2 = scaleNeighbor (i, n, dd); if (! chordTone (i, m2) && tensionOk (i, m2)) { note = m2; break; } }
                     }
-                    case LH_STRIDE:
-                    {
-                        // chord in mezzo: le note dell'accordo tra Do3 e Sol3 (shell)
-                        std::vector<int> mid; for (int t : c.tones) { int m = 50 + oct + ((t - (50 + oct)) % 12 + 12) % 12; if (t != c.root || c.tones.size() < 3) mid.push_back (m); }
-                        std::sort (mid.begin(), mid.end()); if (mid.size() > 3) mid.resize (3);
-                        for (double t = s0; t < s1 - 0.1; t += 1.0)
-                        {
-                            const int beat = (int) std::round (std::fmod (t, 4.0));
-                            if (beat % 2 == 0) note (t, 0.5, beat == 0 ? (R - 12 >= 28 ? R - 12 : R) : F - 12 >= 28 ? F - 12 : R, v0 + 0.06f);
-                            else { ++grpN; for (int x : mid) note (t, 0.45, x, v0 - 0.05f, true); }
-                        }
-                        break;
+                    float vv = vs (v + (isBass ? 0.05f : n == notes.back() && imp >= 3 ? 0.04f : 0.0f)) + hr.g() * S.human * 0.025f;
+                    if (! isBass && S.emb > 0.01f && er.p (S.emb * 0.18f) && imp >= 3)
+                    {   // abbellimento: nota della scala sotto un attimo prima
+                        const int gn = scaleNeighbor (i, note, -1); if (gn != note && note - gn <= 2) add (t - 0.07, 0.07, gn, vv * 0.65f, i, 1, 0);
                     }
-                    case LH_SINCOPATO:
-                    {
-                        static const double pos[3] = { 0.0, 1.5, 3.0 };
-                        for (double p : pos) { const double t = b * 4.0 + p; if (t < s0 - 1e-6 || t >= s1 - 0.05) continue; note (t, juce::jmin (1.5, s1 - t) * 0.95, p == 3.0 && dens > 0.5f ? R + 12 : R, v0 + (p == 0 ? 0.06f : 0.0f)); }
-                        if (s0 > b * 4.0 + 1e-6) note (s0, juce::jmin (1.5, segLen) * 0.95, R, v0 + 0.04f);
-                        break;
-                    }
-                    case LH_ALBERTI:
-                    {
-                        const std::array<int, 4> seq { R, F, T, F }; const int n = (int) std::round (segLen * 2.0);
-                        for (int k = 0; k < n; ++k) note (s0 + k * 0.5, 0.48, seq[(size_t) (k % 4)], v0 + (k == 0 ? 0.06f : k % 2 == 0 ? 0.0f : -0.05f));
-                        break;
-                    }
-                    case LH_WALKING:
-                    {
-                        const int n = (int) std::round (segLen); const int ni = (i + 1) % nSlots;
-                        const int nextR = vo[(size_t) ni].lh.empty() ? R : vo[(size_t) ni].lh.front();
-                        int cur = R;
-                        for (int k = 0; k < n; ++k)
-                        {
-                            int x;
-                            if (k == 0) x = R;
-                            else if (k == n - 1) x = scaleNeighbor (i, nextR, nextR >= cur ? -1 : 1);
-                            else if (k % 2 == 1) x = br.p (0.5f) ? T : F;
-                            else x = scaleNeighbor (i, cur, br.p (0.5f) ? 1 : -1);
-                            while (x > lhLo + 16) x -= 12; while (x < lhLo - 6) x += 12;
-                            note (s0 + k, 0.9, x, v0 + (k == 0 ? 0.06f : 0.0f)); cur = x;
-                        }
-                        break;
-                    }
-                    default: break;
+                    add (t, pedLen (tb, ln, S.pedal), note, vv, i, isBass ? 0 : 1, g);
                 }
             }
         }
     }
 
-    // ------------------------------------------------------------------------------------------- MELODIA
+    // ------------------------------------------------------------------------------------------- MELODIA (motore LEAD di Guitar)
     void melody()
     {
-        const auto& R = mritOf (juce::jlimit (0, kMRits - 1, S.rit));
-        const int steps = (int) std::strlen (R.steps); const double st = 4.0 / steps; const bool tripl = steps == 12;
-        const auto base = rhythmMask (R.steps, steps, dens, 1), lift = rhythmMask (R.steps, steps, juce::jmin (1.0f, dens + 0.12f * mk.lift), 2);
-        const auto lf = leadFeel (S.genre);
-        const int lo = 62 + oct + juce::jlimit (-3, 3, mk.reg), hi = lo + 19, centre = (lo + hi) / 2;
-        auto pool = [&] (int slot, bool ct) { std::vector<int> v; for (int m = lo - 2; m <= hi + 2; ++m) if (ok (slot, m) && (! ct || chordTone (slot, m))) v.push_back (m); return v; };
-        auto nearest = [] (const std::vector<int>& v, int m) { int b = v.empty() ? m : v.front(); for (int x : v) if (std::abs (x - m) < std::abs (b - m)) b = x; return b; };
-        // motivo: posizioni e passi della scala rispetto alla prima nota, preso dalla prima battuta di ogni frase
-        struct MN { double pos; int steps; };
-        std::vector<MN> motif; int prev = -1; int dir = mk.contour == 1 ? -1 : 1;
-        auto stepsFrom = [&] (int slot, int a, int b) { int k = 0; const int d = b > a ? 1 : -1; for (int n = a; n != b; n += d) if (ok (slot, n + d)) k += d; return k; };
-        auto shift = [&] (int slot, int a, int k) { int n = a; for (int q = 0; q < std::abs (k); ++q) n = scaleNeighbor (slot, n, k > 0 ? 1 : -1); return n; };
-        for (int b = 0; b < P.bars; ++b)
+        Settings g; g.key = S.key; g.scale = S.scale; g.genre = S.genre; g.mood = S.mood; g.mode = LEAD; g.pattern = juce::jlimit (0, kMRits - 1, S.rit);
+        g.bars = P.bars; g.perBar = S.perBar; g.density = S.density; g.color = effColor (S); g.pos = 3; g.human = 0; g.swing = S.swing; g.dyn = S.dyn;
+        g.borrow = S.borrow; g.emb = S.emb; g.tech = 0.0f; g.space = S.space; g.prog = S.prog; g.seed = S.seed; g.vary = S.vary;
+        g.slotOv = S.slotOv; g.slotOff = S.slotOff;
+        Part L = generate (g);
+        if (! L.error.isEmpty() || L.ev.empty()) return;
+        int lo = 127, hi = 0; for (auto& e : L.ev) { lo = juce::jmin (lo, e.note); hi = juce::jmax (hi, e.note); }
+        const int shift = 12 * (int) std::round ((76.0 + oct + mk.reg - 0.5 * (lo + hi)) / 12.0);
+        Rng dr (S.seed * 433u + 7u);
+        for (auto& e : L.ev)
         {
-            const int rl = role (b); Rng br (S.seed * 7919u + (juce::uint32) b * 104729u);
-            const auto& m = lifted (b) && rl != 3 ? lift : base;
-            const bool last = b == P.bars - 1;
-            double breath = 1e9; if (rl == 3 && space > 0.35f && br.p (space)) breath = space > 0.7f ? 2.0 : 3.0;
-            std::vector<double> on;
-            for (int k = 0; k < steps; ++k) { const double pos = k * st; if (pos >= breath - 1e-6) break; if (m[(size_t) k]) on.push_back (pos); }
-            if (on.empty()) continue;
-            const bool useMotif = (rl == 2 || (rl == 1 && br.p (mk.repeat * 0.6f))) && ! motif.empty();
-            if (rl == 0) motif.clear();
-            int first = -1;
-            for (size_t q = 0; q < on.size(); ++q)
+            if (e.mute) continue;
+            const int n = e.note + shift; const int i = slotAt (e.beat + 1e-6);
+            if (! ok (i, n)) continue;
+            const float v = vs (e.vel + 0.04f);
+            const int gg = ++grpN;
+            add (e.beat, pedLen (e.beat, e.len, S.pedal * 0.3f), n, v, i, 2, gg);
+            // doppie: terza o sesta sotto (nella scala, meglio se nota dell'accordo), o ottava sotto
+            const double on = std::fmod (e.beat, 1.0);
+            if (S.dbl > 0.01f && (on < 0.05 || e.len >= 0.75) && dr.p (S.dbl))
             {
-                const double pos = on[q], tb = b * 4.0 + pos, t = sw (tb, tripl ? 1.0 / 3.0 : 0.25) + hum();
-                const int i = slotAt (tb + 1e-6);
-                const auto ct = pool (i, true), sc = pool (i, false);
-                const int imp = importance ((int) std::round (pos / st), steps);
-                int n;
-                if (useMotif)
-                {
-                    // motivo che torna: stessi passi della scala dalla nota d'inizio (che si appoggia sull'accordo)
-                    const MN* mm = nullptr; for (auto& x : motif) if (std::abs (x.pos - pos) < 1e-6) mm = &x;
-                    if (q == 0 || first < 0) { const int startRef = prev >= 0 ? prev : centre; n = nearest (ct, startRef + (rl == 2 ? 0 : -2)); first = n; }
-                    else if (mm != nullptr) n = shift (i, first, mm->steps);
-                    else n = scaleNeighbor (i, prev, dir);
-                    if (imp >= 3 && ! chordTone (i, n) && ! br.p (lf.tension)) n = nearest (ct, n);
-                }
-                else if (prev < 0)
-                {
-                    const int start = mk.contour == 1 ? hi - 4 : mk.contour == 2 ? lo + 2 : centre;
-                    n = nearest (ct, start); first = n;
-                }
-                else
-                {
-                    const float x = br.f();
-                    if (x < lf.rep * 0.45f) n = prev;
-                    else if (x < lf.rep * 0.45f + lf.leap * 0.45f) { std::vector<int> c2; for (int y : ct) if (std::abs (y - prev) >= 3 && std::abs (y - prev) <= 7) c2.push_back (y); n = c2.empty() ? nearest (ct, prev + dir * 4) : c2[(size_t) br.i ((int) c2.size())]; }
-                    else n = scaleNeighbor (i, prev, dir);
-                    if (imp >= 3 && ! chordTone (i, n) && ! br.p (lf.tension * 0.7f)) n = nearest (ct, n);
-                    if (q == 0) first = n;
-                }
-                // contorno: rimbalza sui bordi, l'arco sale nella prima meta' della frase e scende nella seconda
-                if (n >= hi - 1) dir = -1; else if (n <= lo + 1) dir = 1;
-                if (mk.contour == 0) dir = (rl <= 1) == (q < on.size() / 2) ? 1 : -1;
-                if (mk.contour == 3 && std::abs (n - centre) > 5) dir = n > centre ? -1 : 1;
-                while (n > hi) n -= 12; while (n < lo - 2) n += 12;
-                if (! ok (i, n)) n = nearest (sc, n);
-                // fine frase: nota lunga sull'accordo (radice alla fine del giro, terza o quinta altrimenti)
-                const bool cadence = rl == 3 && q + 1 == on.size();
-                if (cadence) { const auto& c = P.chords[(size_t) i]; const int tgt = last ? c.root : (c.third >= 0 ? c.third : c.fifth); std::vector<int> c2; for (int y : ct) if (((y % 12) + 12) % 12 == tgt) c2.push_back (y); if (! c2.empty()) n = nearest (c2, n); }
-                if (rl == 0 && first >= 0) motif.push_back ({ pos, stepsFrom (i, first, n) });
-                const double nextOn = q + 1 < on.size() ? b * 4.0 + on[q + 1] : b * 4.0 + juce::jmin (4.0, breath);
-                double len = juce::jmax (0.1, (nextOn - tb) * (0.55 + 0.4 * mk.longN));
-                if (cadence) len = juce::jmax (len, b * 4.0 + 4.0 - tb - 0.05);
-                const float arc = 0.06f * std::sin (juce::MathConstants<float>::pi * (float) ((b % 4) * 4.0 + pos) / 16.0f);
-                float v = 0.62f + arc + (imp >= 4 ? 0.08f : imp == 3 ? 0.05f : 0.0f) * (0.4f + S.dyn) + hr.g() * S.human * 0.03f;
-                // abbellimento: nota della scala sopra (o sotto) un attimo prima delle note importanti
-                if (S.emb > 0.01f && imp >= 3 && len >= 0.4 && br.p (S.emb * 0.35f))
-                { const int gn = scaleNeighbor (i, n, br.p (0.6f) ? 1 : -1); if (gn != n && std::abs (gn - n) <= 2) add (t - 0.07, 0.07, gn, v * 0.65f, i, 2, 0); }
-                const int g = ++grpN;
-                add (t, len, n, v, i, 2, g);
-                // doppie: terza o sesta sotto (della scala, meglio se nota dell'accordo), o ottava sotto
-                if (S.dbl > 0.01f && (imp >= 3 || len >= 0.75) && br.p (S.dbl))
-                {
-                    int d;
-                    if (S.dbl > 0.7f && br.p (0.35f)) d = n - 12;
-                    else { d = shift (i, n, -2); if (! chordTone (i, d)) { const int d6 = shift (i, n, -5); if (chordTone (i, d6)) d = d6; } }
-                    if (d >= 50 + oct && ok (i, d)) add (t, len, d, v * 0.82f, i, 2, g);
-                }
-                prev = n;
+                auto shiftSc = [&] (int a, int k) { int x = a; for (int q = 0; q < std::abs (k); ++q) x = scaleNeighbor (i, x, k > 0 ? 1 : -1); return x; };
+                int d;
+                if (S.dbl > 0.7f && dr.p (0.35f)) d = n - 12;
+                else { d = shiftSc (n, -2); if (! chordTone (i, d)) { const int d6 = shiftSc (n, -5); if (chordTone (i, d6)) d = d6; } }
+                if (d >= 50 + oct && ok (i, d)) add (e.beat, pedLen (e.beat, e.len, S.pedal * 0.3f), d, v * 0.8f, i, 2, gg);
             }
         }
     }
@@ -711,19 +855,12 @@ struct PGen
     void finish()
     {
         const double L = P.len();
-        // pedale: le note suonano fino al cambio d'accordo (la melodia meno)
-        for (auto& e : P.ev)
-        {
-            const int i = slotAt (e.beat + 1e-6); const double end = slotEnd (i) - 0.02;
-            const double ped = e.layer == 2 ? S.pedal * 0.4 : S.pedal;
-            if (e.beat + e.len < end && e.len > 0.06) e.len += ped * (end - (e.beat + e.len));
-        }
         for (auto& e : P.ev) { e.len = juce::jmin (e.len, L - 0.005 - e.beat); e.len = juce::jmax (0.02, e.len); while (e.note < 21) e.note += 12; while (e.note > 108) e.note -= 12; }
         P.ev.erase (std::remove_if (P.ev.begin(), P.ev.end(), [L] (const Ev& e) { return e.beat >= L - 0.01 || e.beat < 0; }), P.ev.end());
     }
 };
 
-// stessa altezza: una nota finisce prima che la stessa ricominci (il MIDI non sovrappone la stessa nota); doppioni via
+// stessa altezza: una nota finisce prima che la stessa ricominci; doppioni via
 inline void fixSamePitch (Part& P)
 {
     std::stable_sort (P.ev.begin(), P.ev.end(), [] (const Ev& a, const Ev& b) { return a.beat < b.beat; });
@@ -781,15 +918,15 @@ inline Part generatePiano (const PSettings& S, bool feel = true)
         for (int t : c.tones) a[(size_t) t] = true;
         G.allow.push_back (a);
     }
+    G.bassLine(); G.topLineCalc();
     for (int i = 0; i < G.nSlots; ++i) G.vo.push_back (G.voicingFor (i, i > 0 ? &G.vo[(size_t) i - 1] : nullptr));
     switch (S.mode)
     {
         case P_ARPEGGIO: G.arpeggio(); break;
-        case P_DUEMANI:  G.leftHand(); G.comping (false); break;
+        case P_DUEMANI:  G.leftHand(); G.rightComp (false, lhBusy (S.lh)); break;
         case P_MELODIA:  G.leftHand(); G.melody(); break;
-        default:         G.comping (true); break;
+        default:         G.rightComp (true, false); break;
     }
-    varyPart (P, S.vary, S.seed, G.inScale, false, 21 + G.oct, 108, {}, 0.0f);
     G.finish();
     fixSamePitch (P);
     if (feel) { humanFeel (P, S.genre, S.human, S.bpm, S.seed, false); fixSamePitch (P); }
