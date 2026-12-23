@@ -7,7 +7,7 @@
 
 namespace bss
 {
-struct BPreset { const char* name; const char* note; std::vector<std::pair<const char*, float>> p; std::vector<int> prog; };
+struct BPreset { const char* name; const char* note; std::vector<std::pair<const char*, float>> p; std::vector<int> prog; const char* tl = ""; };
 const std::vector<BPreset>& presets();
 juce::File presetFolder();
 inline int barsOf (int idx) { static const int b[5] = { 1, 2, 4, 8, 16 }; return b[juce::jlimit (0, 4, idx)]; }
@@ -62,7 +62,7 @@ public:
 
     void loadPreset (int i);
     bool savePresetFile (const juce::File&); bool loadPresetFile (const juce::File&);
-    juce::String presetName { "Init" }; int curPreset = 0;
+    juce::String presetName { "Init" }; int curPreset = 0; std::atomic<float> trimDb { 0.0f };   // pezzi per mood: 808 e synth alla misura di Guitar e Piano
     std::atomic<double> uiBeat { -1 }, uiBpm { 120 }; std::atomic<bool> uiPlaying { false }; std::atomic<int> uiSlot { -1 };
     BassVoice syn; std::atomic<bool> allOffReq { false };
     // SEGUI GUITAR

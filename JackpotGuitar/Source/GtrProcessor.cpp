@@ -1,4 +1,5 @@
 #include <juce_audio_formats/juce_audio_formats.h>
+#include "MoodSongs.h"
 #include "GtrProcessor.h"
 #include "GtrEditor.h"
 
@@ -12,10 +13,25 @@ juce::File presetFolder()
 static const char* kGenIds[] = { "key", "scale", "genre", "mode", "pat", "vstyle", "tuning", "bars", "perBar", "color", "pos", "density", "dyn", "strum", "human", "swing", "ring", "emb", "tech", "borrow", "mood", "rest", "lyBase", "lyArp", "lyLead", "arpFig", "arpRit", "arpRot", "vary", "octave", "half", "rel", "relAmt" };
 
 // preset: gruppo | nome. Ogni preset e' una parte completa (giro, modo, suonata, suono); il giro parte dal grado indicato
+// i pezzi per mood (MoodSongs.h): stesso nome e stesso giro in Guitar, Bass e Piano
+static void addSongs (std::vector<GPreset>& v)
+{
+    for (auto& s : moodSongs())
+    {
+        auto p = songBase (s); const auto t = songTok (s.g); const char m = (char) t[0][0]; const int n = t[0].substring (1).getIntValue(); int body = NYLON, vs = V_OPEN;
+        for (int i = 1; i < t.size(); ++i) switch (t[i][0]) { case 'n': body = NYLON; break; case 'a': body = ACUSTICA; break; case 'p': body = PULITA; break; case 'c': body = CRUNCH; break; case 'b': vs = V_BARRE; break; case 't': vs = V_TRIAD; break; case 'w': vs = V_POWER; break; case 'j': vs = V_JAZZ; break; default: break; }
+        const bool air = s.mood == SOGNANTE || s.mood == NOTTURNO || s.genre == CINEMA || s.genre == SHOEGAZE, lead = m == 'L';
+        auto add = [&p] (const char* k, float x) { p.push_back ({ k, x }); };
+        add ("mode", (float) (m == 'A' ? ACCORDI : m == 'R' ? RITMICA : m == 'F' ? ARPEGGIO : LEAD)); if (m == 'F') { add ("arpFig", (float) (kFigs0 + n)); add ("pat", 1); } else add ("pat", (float) n);
+        add ("body", (float) body); add ("vstyle", (float) vs); add ("pos", lead ? 5.0f : vs == V_JAZZ || vs == V_TRIAD ? 5.0f : 2.0f); add ("ring", m == 'F' ? 0.8f : air ? 0.85f : 0.65f); add ("space", air ? 0.45f : body == CRUNCH ? 0.2f : 0.3f); add ("dyn", 0.65f); if (body == CRUNCH) add ("drive", 0.55f); if (lead) add ("tech", 0.4f);
+        v.push_back ({ s.name, s.note, p, {}, s.giro });
+    }
+}
+
 const std::vector<GPreset>& presets()
 {
     using V = std::vector<std::pair<const char*, float>>;
-    static const std::vector<GPreset> P = {
+    static const std::vector<GPreset> P = [] { std::vector<GPreset> v {
         { "INIT | Giro base", "Arpeggio trap su La minore, i - VI - III - VII, nylon. Il punto di partenza neutro.", V {}, { 0, 5, 2, 6 } },
         { "COMPOSIZIONE | Trap a tre chitarre", "Accordi pizzicati a sinistra, arpeggio triste in alto a destra, melodia cantabile al centro. 8 battute.",
           V { { "key", 9 }, { "scale", MINORE }, { "genre", TRAP }, { "mood", MALINCONICO }, { "mode", COMPOSIZIONE }, { "lyBase", 7 }, { "lyArp", 2 }, { "lyLead", 1 }, { "bars", 3 }, { "vstyle", V_OPEN }, { "pos", 2 }, { "ring", 0.75f }, { "body", NYLON }, { "space", 0.3f } }, { 0, 5, 2, 6 } },
@@ -119,7 +135,7 @@ const std::vector<GPreset>& presets()
         { "FRASI | Pedale che canta", "Sedicesimi continui, si muove solo la corda acuta.", V { { "key", 11 }, { "genre", CINEMA }, { "mode", ARPEGGIO }, { "arpFig", kFigs0 + 7 }, { "bars", 3 }, { "ring", 0.75f }, { "human", 0.4f }, { "space", 0.45f }, { "body", PULITA } }, { 0, 5, 2, 6 } },
         { "FRASI | R&B hammer-on", "Bicordi in levare e risposta con hammer-on.", V { { "key", 3 }, { "scale", MAGGIORE }, { "genre", RNB }, { "mode", ARPEGGIO }, { "arpFig", kFigs0 + 8 }, { "bars", 3 }, { "ring", 0.6f }, { "swing", 0.2f }, { "human", 0.5f }, { "body", PULITA } }, { 3, 2, 1, 0 } },
         { "MELODIA | Hook", "Un motivo di due battute che ritorna sugli accordi. VARIA cambia hook.", V { { "key", 9 }, { "genre", TRAP }, { "mode", LEAD }, { "pat", 11 }, { "bars", 3 }, { "pos", 5 }, { "tech", 0.4f }, { "human", 0.45f }, { "space", 0.35f }, { "body", NYLON } }, { 0, 5, 2, 6 } },
-    };
+    }; addSongs (v); return v; }();
     return P;
 }
 
@@ -644,7 +660,7 @@ void Processor::loadPreset (int i)
         for (auto& kv : P[(size_t) i].p) { const juce::String k (kv.first); if (k == "arpFig") hasFig = true; if (k == "mode") md = kv.second; if (k == "pat") pt = kv.second; if (k == "lyArp") la = kv.second; }
         if (! hasFig) applyArpStyle ((int) md == COMPOSIZIONE ? juce::jmax (0, (int) la - 1) : (int) md == ARPEGGIO ? (int) pt : 1);
     }
-    setProg (P[(size_t) i].prog); setSeed (1);
+    if (! P[(size_t) i].prog.empty()) setProg (P[(size_t) i].prog); if (*P[(size_t) i].tl) setGiro (P[(size_t) i].prog.empty() ? songCells (P[(size_t) i].tl) : parseTl (P[(size_t) i].tl)); setSeed (P[(size_t) i].prog.empty() ? i * 37 + 11 : 1);
     if (lk) putProg (keepP);
     curPreset = i; presetName = juce::String (P[(size_t) i].name).fromFirstOccurrenceOf (" | ", false, false);
     regenerate();

@@ -7,6 +7,7 @@
 #include <chrono>
 #include "../../JackpotBass/Source/BassGen.h"
 #include "GtrListen.h"   // listenTo
+#include "../../JackpotGuitar/Source/SongCheck.h"
 using namespace pno;
 
 struct Head : juce::AudioPlayHead
@@ -276,6 +277,7 @@ int main (int argc, char** argv)
         float d = 0; for (size_t i = 0; i < ra.L.size(); ++i) d = juce::jmax (d, std::abs (ra.L[i] - rb.L[i]));
         std::printf ("BLOCCHI IRREGOLARI: differenza massima %.6f   CPU peggiore %.2f%%\n", d, worst);
     }
+    if (mode == "songs" || mode == "all") bad += gtr::songCheck (mk, presets(), mode == "songs");
     if (mode == "duo")
     {   // duo <preset> <bpm> <uscita.wav> <midi da ascoltare o -> <relazione> [parametro valore]...
         auto p = mk (std::atoi (argv[2])); const double bpm = std::atof (argv[3]); p->uiBpm = bpm; for (int i = 7; i + 1 < argc; i += 2) p->setV (argv[i], (float) std::atof (argv[i + 1]));

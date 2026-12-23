@@ -572,13 +572,15 @@ void Editor::setupBrowser()
     addChildComponent (browser);
     browser.accent = C::red; browser.title = "Preset";
     auto userFiles = [] { auto f = presetFolder().findChildFiles (juce::File::findFiles, false, "*.jbas"); f.sort(); return f; };
+    browser.hint = U ("MOOD: lo stesso pezzo c'e' in Guitar, Bass e Piano, caricalo nei tre e suonano insieme");
     browser.entries = [userFiles]
     {
         std::vector<jbrowse::Entry> v;
-        for (int i = 0; i < (int) presets().size(); ++i)
+        for (int pass = 0; pass < 2; ++pass) for (int i = 0; i < (int) presets().size(); ++i)   // prima i mood, poi generi e stili
         {
+            if (presets()[(size_t) i].prog.empty() != (pass == 0)) continue;
             const juce::String nm (presets()[(size_t) i].name); jbrowse::Entry e; e.id = i;
-            e.group = nm.upToFirstOccurrenceOf (" | ", false, false); e.name = nm.fromFirstOccurrenceOf (" | ", false, false); e.note = U (presets()[(size_t) i].note); v.push_back (e);
+            e.group = nm.upToFirstOccurrenceOf (" | ", false, false); e.name = nm.fromFirstOccurrenceOf (" | ", false, false); e.note = U (presets()[(size_t) i].note); e.tab = presets()[(size_t) i].prog.empty() ? "MOOD" : "GENERE E STILE"; v.push_back (e);
         }
         const auto fs = userFiles();
         for (int i = 0; i < fs.size(); ++i) { jbrowse::Entry e; e.id = 100000 + i; e.user = true; e.group = "I MIEI"; e.name = fs[i].getFileNameWithoutExtension(); e.note = "Preset tuo, in Musica / Jackpot / Bass Preset."; v.push_back (e); }

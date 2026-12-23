@@ -5,7 +5,7 @@
 
 namespace jbrowse
 {
-struct Entry { juce::String group, name, note; int id = 0; bool user = false; };
+struct Entry { juce::String group, name, note; int id = 0; bool user = false; juce::String tab; };   // tab: scheda sopra i gruppi (vuota = una scheda sola)
 
 class Browser : public juce::Component
 {
@@ -25,6 +25,7 @@ public:
     void open()
     {
         list = entries ? entries() : std::vector<Entry>();
+        tab = {}; const auto ts = tabs(); if (ts.size() > 1) { tab = ts[0]; if (current) for (auto& e : list) if (! e.user && e.id == current()) tab = e.tab; }
         const auto gs = groups(); group = 0;
         if (current) for (auto& e : list) if (e.id == current()) group = juce::jmax (0, gs.indexOf (e.group));
         scroll = 0; hov = hovG = hovB = -1;
@@ -45,6 +46,7 @@ public:
         g.setFont (f (10.5f)); g.setColour (K::sub); g.drawText (hint.isNotEmpty() ? hint : juce::String::fromUTF8 ("clic per caricare  \xc2\xb7  clic fuori per chiudere"), juce::Rectangle<float> (bx.getX() + 22 + juce::jmax (108.0f, title.length() * 11.5f), bx.getY() + 14, 520, 32), juce::Justification::centredLeft);
         const char* bl[3] = { "SALVA NUOVO", "SOVRASCRIVI", "CARTELLA" };
         if (buttons) for (int i = 0; i < 3; ++i) { if (i == 1 && ! (canOverwrite && canOverwrite())) continue; chip (g, btn (i), bl[i], false, accent, 9.5f, hovB == i); }
+        { const auto ts = tabs(); if (ts.size() > 1) for (int i = 0; i < ts.size(); ++i) chip (g, tabCell (bx, i, ts.size()), ts[i], ts[i] == tab, accent, 9.5f, false); }
         const auto gs = groups();
         for (int i = 0; i < gs.size(); ++i) chip (g, grpCell (bx, i), gs[i].toUpperCase(), i == group, accent, 9.5f, hovG == i);
         auto lr = listRect();
@@ -88,6 +90,7 @@ public:
             if (i == 2 && folder) folder();
             return;
         }
+        { const auto ts = tabs(); if (ts.size() > 1) for (int i = 0; i < ts.size(); ++i) if (tabCell (bx, i, ts.size()).contains (e.position)) { tab = ts[i]; group = 0; scroll = 0; repaint(); return; } }
         const auto gs = groups(); for (int i = 0; i < gs.size(); ++i) if (grpCell (bx, i).contains (e.position)) { group = i; scroll = 0; repaint(); return; }
         if (hov >= 0)
         {
@@ -109,12 +112,15 @@ public:
     }
 private:
     static constexpr float kRowH = 70, kGrpH = 31;
-    std::vector<Entry> list; int group = 0, hov = -1, hovG = -1, hovB = -1; float scroll = 0;
+    juce::String tab; std::vector<Entry> list; int group = 0, hov = -1, hovG = -1, hovB = -1; float scroll = 0;
     void close() { setVisible (false); if (onClose) onClose(); }
+    juce::StringArray tabs() const { juce::StringArray t; for (auto& e : list) if (! e.user && ! t.contains (e.tab)) t.add (e.tab); return t; }
+    bool inTab (const Entry& e) const { return e.user || tab.isEmpty() || e.tab == tab; }
+    juce::Rectangle<float> tabCell (juce::Rectangle<float> bx, int i, int n) const { const float w = 190.0f / (float) n; return { bx.getX() + 16 + i * w, bx.getY() + 56, w - 4, 26 }; }
     juce::StringArray groups() const
     {
         juce::StringArray g; g.add ("TUTTI");
-        for (auto& e : list) if (! e.user && ! g.contains (e.group)) g.add (e.group);
+        for (auto& e : list) if (! e.user && inTab (e) && ! g.contains (e.group)) g.add (e.group);
         if (userGroup) g.add ("I MIEI");
         return g;
     }
@@ -123,12 +129,15 @@ private:
         const auto gs = groups(); std::vector<int> v;
         for (int i = 0; i < (int) list.size(); ++i)
         {
-            const auto& e = list[(size_t) i];
+            const auto& e = list[(size_t) i]; if (! inTab (e)) continue;
             if (gs[gi] == "I MIEI" ? e.user : (gi == 0 ? ! e.user : (! e.user && e.group == gs[gi]))) v.push_back (i);
         }
         return v;
     }
-    juce::Rectangle<float> grpCell (juce::Rectangle<float> bx, int i) const { return { bx.getX() + 16, bx.getY() + 58 + i * kGrpH, 190, kGrpH - 5 }; }
+    juce::Rectangle<float> grpCell (juce::Rectangle<float> bx, int i) const
+    {   // con tanti gruppi le righe si stringono: ci stanno sempre tutte
+        const float top = tabs().size() > 1 ? 94.0f : 58.0f, h = juce::jmin (kGrpH, (bx.getHeight() - top - 12.0f) / (float) juce::jmax (1, groups().size())); return { bx.getX() + 16, bx.getY() + top + i * h, 190, h - juce::jmin (5.0f, h * 0.16f) };
+    }
     juce::Rectangle<float> listRect() const { auto bx = box(); return { bx.getX() + 222, bx.getY() + 58, bx.getWidth() - 238, bx.getHeight() - 72 }; }
     juce::Rectangle<float> btn (int i) const { auto bx = box(); return { bx.getRight() - 16 - (3 - i) * 122.0f, bx.getY() + 16, 114, 28 }; }
     static juce::Rectangle<float> delCell (juce::Rectangle<float> r) { return { r.getRight() - 96, r.getY() + 8, 84, 22 }; }

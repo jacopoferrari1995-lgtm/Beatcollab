@@ -1,3 +1,4 @@
+#include "MoodSongs.h"
 #include "PianoProcessor.h"
 #include "PianoEditor.h"
 
@@ -12,10 +13,23 @@ static const char* kGenIds[] = { "key", "scale", "genre", "mood", "mode", "voici
                                  "density", "dyn", "human", "swing", "rest", "roll", "pedal", "emb", "dbl", "borrow", "vary", "inv", "half", "rel", "relAmt" };
 
 // preset: gruppo | nome. Lo stile imposta voicing, ritmo, figura, sinistra, roll, pedale, abbellimenti e doppie; il resto lo dice il preset
+// i pezzi per mood (MoodSongs.h): stesso nome e stesso giro in Guitar, Bass e Piano
+static void addSongs (std::vector<PPreset>& v)
+{
+    for (auto& s : moodSongs())
+    {
+        auto p = songBase (s); const auto t = songTok (s.p); auto add = [&p] (const char* k, float x) { p.push_back ({ k, x }); }; static const juce::String modes ("AFDMC"), sounds ("gvfrwlcp");
+        add ("mode", (float) juce::jmax (0, modes.indexOfChar (t[0][0]))); add ("style", (float) t[0].substring (1).getIntValue()); add ("sound", (float) juce::jmax (0, sounds.indexOfChar (t[1][0]))); add ("dyn", 0.7f); add ("inv", 0.0f);   // fondamentale al basso: con Bass caricato non litigano
+        add ("room", s.mood == SOGNANTE || s.mood == NOTTURNO || s.genre == CINEMA || s.genre == SHOEGAZE ? 0.45f : 0.28f);
+        for (int i = 2; i < t.size(); ++i) for (auto* k : { "rit", "lh", "voicing" }) if (t[i].startsWith (juce::String (k) + "=")) add (k, (float) t[i].fromFirstOccurrenceOf ("=", false, false).getIntValue());
+        v.push_back ({ s.name, s.note, p, {}, s.giro });
+    }
+}
+
 const std::vector<PPreset>& presets()
 {
     using V = std::vector<std::pair<const char*, float>>;
-    static const std::vector<PPreset> P = {
+    static const std::vector<PPreset> P = [] { std::vector<PPreset> v {
         { "INIT | Piano base", "Accordi sul giro i - VI - III - VII in La minore, gran coda.", V {}, { 0, 5, 2, 6 } },
         { "TRAP | Piano malinconico", "Triadi che si muovono poco, nota alta che canta, colpi radi e pedale lungo.", V { { "mode", P_ACCORDI }, { "style", 0 }, { "genre", TRAP }, { "key", 1 }, { "room", 0.3f } }, { 0, 5, 2, 6 } },
         { "TRAP | Arpeggio triste", "Frase 3+3+2: la nota alta si appoggia e risolve, tutto nel pedale.", V { { "mode", P_ARPEGGIO }, { "style", 0 }, { "genre", TRAP }, { "key", 9 }, { "room", 0.35f } }, { 5, 6, 0, 0 } },
@@ -62,7 +76,7 @@ const std::vector<PPreset>& presets()
         { "COMPOSIZIONE | Cinema", "Note lunghe che sospirano sopra gli arpeggi della sinistra.", V { { "mode", P_COMPO }, { "style", 6 }, { "genre", CINEMA }, { "key", 2 }, { "bars", 3 }, { "room", 0.55f }, { "human", 0.45f } }, { 0, 5, 2, 6 } },
         { "COMPOSIZIONE | Gospel", "Melodia raddoppiata, ottave in sinistra.", V { { "mode", P_COMPO }, { "style", 5 }, { "genre", GOSPEL }, { "key", 10 }, { "scale", MAGGIORE }, { "bars", 3 }, { "room", 0.3f }, { "human", 0.45f } }, { 3, 4, 2, 5 } },
         { "MELODIA | Sola", "Solo la melodia in destra, per scrivere la tua base sopra.", V { { "mode", P_MELODIA }, { "style", 8 }, { "genre", TRAP }, { "key", 11 } }, { 0, 5, 2, 6 } },
-    };
+    }; addSongs (v); return v; }();
     return P;
 }
 
@@ -442,9 +456,9 @@ void Processor::loadPreset (int i)
     float style = 0;
     for (auto& kv : P[(size_t) i].p) { if (juce::String (kv.first) == "style") style = kv.second; if (auto* rp = apvts.getParameter (kv.first)) rp->setValueNotifyingHost (rp->convertTo0to1 (kv.second)); }
     applyStyle ((int) style);
-    static const juce::StringArray over { "voicing", "rit", "fig", "lh", "roll", "pedal", "emb", "dbl" };   // il preset vince sullo stile
+    static const juce::StringArray over { "voicing", "rit", "fig", "lh", "roll", "pedal", "emb", "dbl", "inv" };   // il preset vince sullo stile
     for (auto& kv : P[(size_t) i].p) if (over.contains (kv.first)) setV (kv.first, kv.second);
-    setProg (P[(size_t) i].prog); if (*P[(size_t) i].tl) setGiro (parseTl (P[(size_t) i].tl)); setSeed (1); setProgLocked (lk);
+    if (! P[(size_t) i].prog.empty()) setProg (P[(size_t) i].prog); if (*P[(size_t) i].tl) setGiro (P[(size_t) i].prog.empty() ? songCells (P[(size_t) i].tl) : parseTl (P[(size_t) i].tl)); setSeed (P[(size_t) i].prog.empty() ? i * 37 + 11 : 1); setProgLocked (lk);
     apvts.state.setProperty ("slotOv", "", &undo); apvts.state.setProperty ("slotOff", "", &undo); hold.reset();
     curPreset = i; presetName = juce::String (P[(size_t) i].name).fromFirstOccurrenceOf (" | ", false, false);
     regenerate();

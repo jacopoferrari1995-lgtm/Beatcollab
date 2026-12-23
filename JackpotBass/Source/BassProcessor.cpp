@@ -1,3 +1,4 @@
+#include "MoodSongs.h"
 #include "BassProcessor.h"
 #include "BassEditor.h"
 
@@ -11,10 +12,22 @@ juce::File presetFolder()
 static const char* kGenIds[] = { "key", "scale", "genre", "mood", "mode", "fig", "rit", "rot", "bars", "perBar", "color", "octave", "density", "dyn", "human", "swing", "rest", "len", "glide", "approach", "ghost", "borrow", "vary", "half", "rel", "relAmt" };
 
 // preset: gruppo | nome. Lo stile imposta figura, ritmo, glide e lunghezza; il resto lo dice il preset
+// i pezzi per mood (MoodSongs.h): stesso nome e stesso giro in Guitar, Bass e Piano
+static void addSongs (std::vector<BPreset>& v)
+{
+    for (auto& s : moodSongs())
+    {
+        auto p = songBase (s); const auto t = songTok (s.b); auto add = [&p] (const char* k, float x) { p.push_back ({ k, x }); };
+        const int mode = t[0][0] == '8' ? B808 : t[0][0] == 'B' ? BASSO : SYNTH; add ("mode", (float) mode); add ("style", (float) t[1].getIntValue()); add ("dyn", 0.65f); add ("rest", 0.2f);
+        if (mode == B808) { add ("decay", 0.75f); add ("drive", s.mood == TESO || s.mood == ENERGICO ? 0.55f : 0.35f); } else if (mode == BASSO) { add ("ghost", 0.15f); add ("tone", s.swing > 0.2f ? 0.35f : 0.5f); } else add ("tone", s.mood == SOGNANTE || s.mood == NOTTURNO ? 0.3f : 0.45f);
+        v.push_back ({ s.name, s.note, p, {}, s.giro });
+    }
+}
+
 const std::vector<BPreset>& presets()
 {
     using V = std::vector<std::pair<const char*, float>>;
-    static const std::vector<BPreset> P = {
+    static const std::vector<BPreset> P = [] { std::vector<BPreset> v {
         { "INIT | 808 base", "808 lungo sul giro i - VI - III - VII in La minore.", V {}, { 0, 5, 2, 6 } },
         { "808 | Trap lungo", "Una nota per accordo che tiene, qualche colpo in levare. Il classico.", V { { "mode", B808 }, { "style", 0 }, { "genre", TRAP }, { "key", 9 }, { "decay", 0.75f }, { "drive", 0.35f } }, { 0, 5, 2, 6 } },
         { "808 | Trap roll", "Colpi e ottave con glide, roll in terzine a fine frase.", V { { "mode", B808 }, { "style", 1 }, { "genre", TRAP }, { "key", 1 }, { "density", 0.6f }, { "bars", 3 }, { "drive", 0.45f } }, { 0, 5, 6, 4 } },
@@ -50,7 +63,7 @@ const std::vector<BPreset>& presets()
         { "SCRITTE | R&B cantata", "Quinta, ottava, settima: una melodia sotto gli accordi.", V { { "mode", BASSO }, { "style", 15 }, { "genre", RNB }, { "key", 3 }, { "scale", MAGGIORE }, { "bars", 3 }, { "color", 2 }, { "swing", 0.2f }, { "human", 0.45f } }, { 3, 2, 1, 0 } },
         { "SCRITTE | Motown", "Sale e scende l'accordo cantando.", V { { "mode", BASSO }, { "style", 18 }, { "genre", POP }, { "key", 0 }, { "scale", MAGGIORE }, { "bars", 3 }, { "human", 0.45f }, { "ghost", 0.2f } }, { 0, 5, 3, 4 } },
         { "SCRITTE | House", "Corta, con l'ottava in levare.", V { { "mode", SYNTH }, { "style", 10 }, { "genre", HOUSE }, { "key", 9 }, { "bars", 3 }, { "tone", 0.5f } }, { 0, 3, 6, 2 } },
-    };
+    }; addSongs (v); return v; }();
     return P;
 }
 
@@ -240,6 +253,7 @@ void Processor::commitEdit (const Part& p)
 void Processor::clearEdit() { undo.beginNewTransaction(); apvts.state.setProperty ("edit", "", &undo); }
 void Processor::regenerate()
 {
+    trimDb = (int) apvts.state.getProperty ("trim", 0) ? (vi ("mode") == B808 ? -7.0f : vi ("mode") == SYNTH ? -9.0f : -4.0f) : 0.0f;
     duo.sync();
     auto S = settings(); S.bpm = uiBpm.load();
     auto p = std::make_shared<Part> (generateBass (S));
@@ -279,7 +293,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     juce::ScopedNoDenormals nd;
     buffer.clear(); const int N = buffer.getNumSamples(); if (N <= 0) return;
     syn.m.mode = vi ("mode"); syn.m.tone = v ("tone"); syn.m.drive = v ("drive"); syn.m.decay = v ("decay"); syn.m.punch = v ("punch");
-    syn.vol = v ("listen") > 0.5f ? juce::Decibels::decibelsToGain (v ("vol"), -36.0f) : 0.0f;
+    syn.vol = v ("listen") > 0.5f ? juce::Decibels::decibelsToGain (v ("vol"), -36.0f) * juce::Decibels::decibelsToGain (trimDb.load()) : 0.0f;
     const bool midiOn = v ("midiOut") > 0.5f, live = v ("live") > 0.5f;
     acts.clear(); out.clear();
     // ingresso MIDI: il basso suona anche le note che arrivano (legato se c'e' gia' una nota tenuta = glide)
@@ -364,7 +378,8 @@ void Processor::loadPreset (int i)
     for (auto& kv : P[(size_t) i].p) { if (juce::String (kv.first) == "style") style = kv.second; if (auto* rp = apvts.getParameter (kv.first)) rp->setValueNotifyingHost (rp->convertTo0to1 (kv.second)); }
     applyStyle ((int) style);
     for (auto& kv : P[(size_t) i].p) { const juce::String k (kv.first); if (k == "glide" || k == "len" || k == "ghost") setV (kv.first, kv.second); }   // il preset vince sullo stile
-    setProg (P[(size_t) i].prog); setSeed (1); apvts.state.setProperty ("slotOv", "", &undo); apvts.state.setProperty ("slotOff", "", &undo); hold.reset();
+    if (! P[(size_t) i].prog.empty()) setProg (P[(size_t) i].prog); if (*P[(size_t) i].tl) setGiro (P[(size_t) i].prog.empty() ? songCells (P[(size_t) i].tl) : parseTl (P[(size_t) i].tl)); setSeed (P[(size_t) i].prog.empty() ? i * 37 + 11 : 1); apvts.state.setProperty ("slotOv", "", &undo); apvts.state.setProperty ("slotOff", "", &undo); hold.reset();
+    apvts.state.setProperty ("trim", P[(size_t) i].prog.empty() ? 1 : 0, &undo);
     curPreset = i; presetName = juce::String (P[(size_t) i].name).fromFirstOccurrenceOf (" | ", false, false);
     regenerate();
 }
@@ -386,7 +401,7 @@ bool Processor::loadPresetFile (const juce::File& f)
             for (auto c : t) if (c.getProperty ("id").toString() == rp->getParameterID()) rp->setValueNotifyingHost (rp->convertTo0to1 ((float) c.getProperty ("value")));
         }
     for (auto* k : { "prog", "seed", "figSeq", "grid", "slotOv", "slotOff", "tl" }) if (t.hasProperty (k) || juce::String (k) == "tl") apvts.state.setProperty (k, t.getProperty (k), &undo);
-    presetName = f.getFileNameWithoutExtension(); curPreset = -1; regenerate();
+    apvts.state.setProperty ("trim", t.getProperty ("trim", 0), &undo); presetName = f.getFileNameWithoutExtension(); curPreset = -1; regenerate();
     return true;
 }
 void Processor::getStateInformation (juce::MemoryBlock& d)

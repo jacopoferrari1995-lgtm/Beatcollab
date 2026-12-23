@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <set>
 #include <chrono>
+#include "../../JackpotGuitar/Source/SongCheck.h"
 using namespace bss;
 
 struct Head : juce::AudioPlayHead
@@ -157,6 +158,7 @@ int main (int argc, char** argv)
         auto f = p->exportMidi(); juce::FileInputStream in (f); juce::MidiFile mf; const bool rd = mf.readFrom (in);
         std::printf ("MIDI: %s letto %s\n", f.getFileName().toRawUTF8(), rd ? "si" : "NO"); if (! rd) ++bad;
     }
+    if (mode == "songs" || mode == "all") bad += gtr::songCheck (mk, presets(), mode == "songs");
     if (mode == "duo")
     {   // duo <preset> <bpm> <uscita.wav> <midi da ascoltare o -> <relazione> [parametro valore]...
         auto p = mk (std::atoi (argv[2])); const double bpm = std::atof (argv[3]); p->uiBpm = bpm; for (int i = 7; i + 1 < argc; i += 2) p->setV (argv[i], (float) std::atof (argv[i + 1]));

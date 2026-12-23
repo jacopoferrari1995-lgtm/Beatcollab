@@ -23,7 +23,7 @@ public:
         if (mode == BASSO)
         {
             if (slide && ks[kc].on) { ks[kc].legato (hz, 2, vel, rnd); return; }
-            ks[kc].fade(); kc ^= 1; ks[kc].pluck (hz, vel, gtr::PULITA, 0.25f + tone * 0.5f, mute, false, rnd);
+            ks[kc].fade(); kc ^= 1; ks[kc].pluckBass (hz, vel, tone, mute, rnd);
             on = true; return;
         }
         if (! slide)

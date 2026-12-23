@@ -45,6 +45,16 @@ public:
         t60base = t60; setT60 (t60);
         env = fresh ? 1.0f : env; envT = 1.0f; on = true; released = false;
     }
+    // basso elettrico: la corda parte dalla forma vera della pizzicata (onda rettangolare corta, armoniche che calano di 1/n), non dal rumore: fondamentale piena e uguale a ogni nota
+    void pluckBass (float hz, float vel, float tone, bool mute, juce::Random& rnd)
+    {
+        pluck (hz, vel, 2, 0.25f + tone * 0.5f, mute, false, rnd);   // decadimento, smorzamento e intonazione della corda pulita
+        const int n = (int) exc.size(), c = juce::jmax (4, (int) (n * 0.24f)); const float a = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * (mute ? 500.0f : 700.0f + 2600.0f * tone * (0.4f + vel)) / (float) sr);
+        float l1 = 0, l2 = 0, nz = 0, mean = 0;
+        for (int k = 0; k < 2; ++k) for (int i = 0; i < n; ++i)   // due giri: il secondo e' gia' a regime, quindi ciclico e senza scalino
+        { l1 += a * ((i < c ? 1.0f : 0.0f) - l1); l2 += a * (l1 - l2); nz += a * (rnd.nextFloat() * 2 - 1 - nz); if (k) { exc[(size_t) i] = l2 + nz * 0.12f; mean += exc[(size_t) i]; } }
+        mean /= (float) n; const float amp = (0.18f + 0.82f * vel * vel) * (mute ? 0.45f : 0.85f); for (auto& x : exc) x = (x - mean) * amp;
+    }
     // legato: la corda continua a vibrare, cambia il tasto (hammer-on con un piccolo colpo, scivolata morbida)
     void legato (float hz, int art, float vel, juce::Random& rnd)
     {
