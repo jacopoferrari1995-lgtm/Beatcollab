@@ -9,7 +9,7 @@ juce::File presetFolder()
     auto d = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot").getChildFile ("Guitar Preset");
     d.createDirectory(); return d;
 }
-static const char* kGenIds[] = { "key", "scale", "genre", "mode", "pat", "vstyle", "tuning", "bars", "perBar", "color", "pos", "density", "dyn", "strum", "human", "swing", "ring", "emb", "tech", "borrow", "mood", "rest", "lyBase", "lyArp", "lyLead", "arpFig", "arpRit", "arpRot", "vary", "octave", "half" };
+static const char* kGenIds[] = { "key", "scale", "genre", "mode", "pat", "vstyle", "tuning", "bars", "perBar", "color", "pos", "density", "dyn", "strum", "human", "swing", "ring", "emb", "tech", "borrow", "mood", "rest", "lyBase", "lyArp", "lyLead", "arpFig", "arpRit", "arpRot", "vary", "octave", "half", "rel", "relAmt" };
 
 // preset: gruppo | nome. Ogni preset e' una parte completa (giro, modo, suonata, suono); il giro parte dal grado indicato
 const std::vector<GPreset>& presets()
@@ -114,6 +114,11 @@ const std::vector<GPreset>& presets()
           V { { "key", 9 }, { "scale", DORICA }, { "genre", SPERIMENTALE }, { "mode", ACCORDI }, { "pat", 10 }, { "bars", 3 }, { "vstyle", V_OPEN }, { "pos", 3 }, { "body", NYLON } }, { 0, 4, 1, 5 } },
         { "SPERIMENTALE | Lead a gruppi dispari", "Melodia a gruppi di 3 e di 5 sedicesimi, salti larghi e tensioni.",
           V { { "key", 2 }, { "scale", FRIGIA }, { "genre", SPERIMENTALE }, { "mode", LEAD }, { "pat", 8 }, { "bars", 3 }, { "pos", 5 }, { "tech", 0.6f }, { "body", PULITA }, { "space", 0.4f } }, { 0, 1, 0, 6 } },
+        { "FRASI | Trap sospesa", "Arpeggio scritto di due battute: la corda acuta si appoggia e risolve.", V { { "key", 1 }, { "genre", TRAP }, { "mode", ARPEGGIO }, { "arpFig", kFigs0 + 1 }, { "bars", 3 }, { "ring", 0.8f }, { "human", 0.45f }, { "space", 0.35f }, { "body", NYLON } }, { 0, 5, 2, 6 } },
+        { "FRASI | Ballata a dita", "Ottavi a dita, la melodia sta sulla corda acuta.", V { { "key", 7 }, { "scale", MAGGIORE }, { "genre", POP }, { "mode", ARPEGGIO }, { "arpFig", kFigs0 }, { "bars", 3 }, { "ring", 0.85f }, { "human", 0.45f }, { "space", 0.3f }, { "body", ACUSTICA } }, { 0, 4, 5, 3 } },
+        { "FRASI | Pedale che canta", "Sedicesimi continui, si muove solo la corda acuta.", V { { "key", 11 }, { "genre", CINEMA }, { "mode", ARPEGGIO }, { "arpFig", kFigs0 + 7 }, { "bars", 3 }, { "ring", 0.75f }, { "human", 0.4f }, { "space", 0.45f }, { "body", PULITA } }, { 0, 5, 2, 6 } },
+        { "FRASI | R&B hammer-on", "Bicordi in levare e risposta con hammer-on.", V { { "key", 3 }, { "scale", MAGGIORE }, { "genre", RNB }, { "mode", ARPEGGIO }, { "arpFig", kFigs0 + 8 }, { "bars", 3 }, { "ring", 0.6f }, { "swing", 0.2f }, { "human", 0.5f }, { "body", PULITA } }, { 3, 2, 1, 0 } },
+        { "MELODIA | Hook", "Un motivo di due battute che ritorna sugli accordi. VARIA cambia hook.", V { { "key", 9 }, { "genre", TRAP }, { "mode", LEAD }, { "pat", 11 }, { "bars", 3 }, { "pos", 5 }, { "tech", 0.4f }, { "human", 0.45f }, { "space", 0.35f }, { "body", NYLON } }, { 0, 5, 2, 6 } },
     };
     return P;
 }
@@ -141,7 +146,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
     { StringArray r; for (int i = 0; i < kRits; ++i) r.add (ritOf (i).name); ch ("arpRit", "Ritmo", r, 0); }
     p.push_back (std::make_unique<AudioParameterInt> (ParameterID { "arpRot", 1 }, "Partenza", 0, 7, 0));
     ch ("vstyle", "Voicing", vs, V_OPEN); ch ("tuning", "Accordatura", tu, STANDARD);
-    ch ("bars", "Battute", { "1", "2", "4", "8", "16" }, 2); ch ("perBar", "Accordi per battuta", { "1", "2", "1/2" }, 0);
+    ch ("rel", "Ascolto: relazione", { "AUTO", "INCASTRO", "RISPONDE", "SOSTIENE" }, 0); fl ("relAmt", "Ascolto: quanto", 0.7f); ch ("bars", "Battute", { "1", "2", "4", "8", "16" }, 2); ch ("perBar", "Accordi per battuta", { "1", "2", "1/2" }, 0);
     { StringArray mo; for (int i = 0; i < kMoods; ++i) mo.add (moodName (i)); ch ("mood", "Mood", mo, 0); }
     fl ("rest", "Pause", 0.3f);
     ch ("color", "Colore", { "AUTO", "TRIADI", "SETTIME", "NONE", "SUS / ADD9" }, 0);
@@ -172,7 +177,7 @@ void Processor::parameterChanged (const juce::String&, float) { triggerAsyncUpda
 
 std::vector<int> Processor::prog() const
 {
-    std::vector<int> r; for (auto& t : juce::StringArray::fromTokens (apvts.state.getProperty ("prog", "0,5,2,6").toString(), ",", "")) if (t.trim().isNotEmpty()) r.push_back (juce::jlimit (0, 899, t.getIntValue()));
+    std::vector<int> r; for (auto& t : juce::StringArray::fromTokens (apvts.state.getProperty ("prog", "0,5,2,6").toString(), ",", "")) if (t.trim().isNotEmpty()) r.push_back (juce::jlimit (0, 1299, t.getIntValue()));
     if (r.empty()) r = { 0, 5, 2, 6 };
     if (r.size() > 8) r.resize (8);
     return r;
@@ -181,17 +186,17 @@ Processor::ProgKeep Processor::keepProg() const
 {
     ProgKeep k; k.key = v ("key"); k.scale = v ("scale"); k.bars = v ("bars"); k.perBar = v ("perBar"); k.borrow = v ("borrow");
     k.color = vi ("color") == 0 ? (float) (genreColor (vi ("genre")) + 1) : v ("color");   // colore AUTO: si fissa quello del genere di adesso
-    k.prog = apvts.state.getProperty ("prog"); k.ov = apvts.state.getProperty ("slotOv"); k.off = apvts.state.getProperty ("slotOff"); return k;
+    k.prog = apvts.state.getProperty ("prog"); k.ov = apvts.state.getProperty ("slotOv"); k.off = apvts.state.getProperty ("slotOff"); k.tl = apvts.state.getProperty ("tl", ""); return k;
 }
 void Processor::putProg (const ProgKeep& k)
 {
     setV ("key", k.key); setV ("scale", k.scale); setV ("bars", k.bars); setV ("perBar", k.perBar); setV ("borrow", k.borrow); setV ("color", k.color);
-    apvts.state.setProperty ("prog", k.prog, &undo); apvts.state.setProperty ("slotOv", k.ov, &undo); apvts.state.setProperty ("slotOff", k.off, &undo);
+    apvts.state.setProperty ("prog", k.prog, &undo); apvts.state.setProperty ("slotOv", k.ov, &undo); apvts.state.setProperty ("slotOff", k.off, &undo); apvts.state.setProperty ("tl", k.tl, &undo);
 }
 void Processor::setProg (const std::vector<int>& p)
 {
     juce::StringArray s; for (int x : p) s.add (juce::String (x));
-    apvts.state.setProperty ("prog", s.joinIntoString (","), &undo);
+    apvts.state.setProperty ("prog", s.joinIntoString (","), &undo); if (hasTimeline()) apvts.state.setProperty ("tl", "", &undo);
 }
 std::map<int, int> Processor::slotMap (const char* id) const
 {
@@ -218,6 +223,12 @@ void Processor::clearSlots()
     if (apvts.state.getProperty ("slotOv").toString().isNotEmpty()) apvts.state.setProperty ("slotOv", "", &undo);
     if (apvts.state.getProperty ("slotOff").toString().isNotEmpty()) apvts.state.setProperty ("slotOff", "", &undo);
 }
+// frasi d'arpeggio adatte a ogni genere (indici in gfraseOf)
+static const std::vector<int>& genreFrasi (int g)
+{
+    static const std::vector<int> F[kGenres] = { { 1, 10, 3 }, { 5, 7 }, { 4, 1, 6 }, { 8, 3 }, { 0, 2, 7 }, { 3, 11 }, { 11, 3 }, { 9, 8 }, { 9, 8 }, { 4, 7 }, { 11, 3 }, { 2, 0, 6 }, { 11, 6 }, { 7, 3 }, { 8, 9 }, { 1, 7 }, { 11, 8 }, { 5, 1 }, { 3, 7 }, { 8, 6 }, { 7, 6, 10 }, { 4, 7 }, { 7, 10 }, { 4, 0 }, { 5, 1 }, { 10, 3, 6 } };
+    return F[juce::jlimit (0, kGenres - 1, g)];
+}
 void Processor::generaGiro()
 {
     undo.beginNewTransaction();
@@ -227,6 +238,7 @@ void Processor::generaGiro()
     const auto np = newProgression (vi ("genre"), vi ("mood"), vi ("scale"), barsOf (vi ("bars")), (juce::uint32) s);
     setProg (np.prog); setSeed ((juce::uint32) s); curPreset = -1; clearSlots();
     setV ("perBar", np.perBar == 2 ? 1.0f : np.perBar == 0 ? 2.0f : 0.0f);
+    { const auto hr = harmonicRhythm (np.prog, np.perBar, vi ("genre"), vi ("key"), vi ("scale"), (juce::uint32) s); if (! hr.empty() && cellsLen (hr) <= clipLen() + 1e-6) setGiro (hr); }
     // anche il modo di suonare: un pattern adatto al genere (e in composizione i tre strati)
     juce::Random R ((juce::int64) s);
     const int g = vi ("genre"), mode = vi ("mode");
@@ -266,13 +278,13 @@ void Processor::generaGiro()
     {   // meta' delle volte uno stile del genere, meta' una combinazione nuova di figura e ritmo
         const int st = pick (G.arp); setV ("pat", (float) st);
         if (R.nextFloat() < 0.5f) applyArpStyle (st);
-        else { const auto ga = genreArp (vi ("genre")); const auto pr = ga[(size_t) R.nextInt ((int) ga.size())]; setV ("arpFig", (float) pr.first); setV ("arpRit", (float) pr.second); setV ("arpRot", 0); }
+        else { const auto ga = genreArp (vi ("genre")); auto pr = ga[(size_t) R.nextInt ((int) ga.size())]; if (R.nextFloat() < 0.65f) { const auto& gf = genreFrasi (vi ("genre")); pr.first = kFigs0 + gf[(size_t) R.nextInt ((int) gf.size())]; } setV ("arpFig", (float) pr.first); setV ("arpRit", (float) pr.second); setV ("arpRot", 0); }
     }
-    else if (mode == LEAD) setV ("pat", (float) pick (G.lead));
+    else if (mode == LEAD) setV ("pat", R.nextFloat() < 0.35f ? 11.0f : (float) pick (G.lead));
     else
     {
         setV ("lyBase", (float) lyBaseChoice (R.nextBool() ? pick (G.acc) : 100 + pick (G.rit)));
-        { const int st = pick (G.arp); setV ("lyArp", (float) (1 + st)); if (R.nextFloat() < 0.5f) applyArpStyle (st); else { const auto ga = genreArp (vi ("genre")); const auto pr = ga[(size_t) R.nextInt ((int) ga.size())]; setV ("arpFig", (float) pr.first); setV ("arpRit", (float) pr.second); } }
+        { const int st = pick (G.arp); setV ("lyArp", (float) (1 + st)); if (R.nextFloat() < 0.5f) applyArpStyle (st); else { const auto ga = genreArp (vi ("genre")); auto pr = ga[(size_t) R.nextInt ((int) ga.size())]; if (R.nextFloat() < 0.65f) { const auto& gf = genreFrasi (vi ("genre")); pr.first = kFigs0 + gf[(size_t) R.nextInt ((int) gf.size())]; } setV ("arpFig", (float) pr.first); setV ("arpRit", (float) pr.second); } }
         setV ("lyLead", (float) (1 + pick (G.lead)));
         for (auto* k : { "seedB", "seedA", "seedL" }) apvts.state.setProperty (k, R.nextInt (0x7ffffff) | 1, &undo);
     }
@@ -310,7 +322,8 @@ Settings Processor::settings() const
     S.vstyle = vi ("vstyle"); S.tuning = vi ("tuning"); S.bars = barsOf (vi ("bars")); { static const int pb[3] = { 1, 2, 0 }; S.perBar = pb[juce::jlimit (0, 2, vi ("perBar"))]; }
     S.mood = vi ("mood"); S.space = v ("rest");
     S.lyBase = lyBaseCode (vi ("lyBase"));
-    S.slotOv = slotMap ("slotOv"); S.slotOff = slotMap ("slotOff");
+    S.slotOv = slotMap ("slotOv"); S.slotOff = slotMap ("slotOff"); if (hasTimeline()) { S.tl = giro(); S.slotOv.clear(); S.slotOff.clear(); }
+    S.ref = duo.ref; S.rel = vi ("rel"); S.relAmt = v ("relAmt");
     S.lyArp = vi ("lyArp") - 1; S.lyLead = vi ("lyLead") - 1;
     S.seedB = seedOf ("seedB"); S.seedA = seedOf ("seedA"); S.seedL = seedOf ("seedL");
     S.arpFig = vi ("arpFig"); S.arpRit = vi ("arpRit"); S.grid = grid(); S.arpRot = vi ("arpRot");
@@ -329,7 +342,7 @@ juce::String Processor::settingsKey() const
       << "|" << f (S.density) << "|" << f (S.dyn) << "|" << f (S.strum) << "|" << f (S.human) << "|" << f (S.swing) << "|" << f (S.ring) << "|" << f (S.emb) << "|" << f (S.tech) << "|" << f (S.borrow) << "|" << f (S.vary) << "|" << S.octave << "|" << S.mood << "|" << f (S.space)
       << "|" << S.lyBase << "|" << S.lyArp << "|" << S.lyLead << "|" << (int) S.seed << "|" << (int) S.seedB << "|" << (int) S.seedA << "|" << (int) S.seedL << "|" << apvts.state.getProperty ("prog").toString()
       << "|" << S.arpFig << "|" << S.arpRit << "|" << apvts.state.getProperty ("grid").toString() << "|" << S.arpRot << "|" << S.figSeq << "|" << (int) S.half
-      << "|" << apvts.state.getProperty ("slotOv").toString() << "|" << apvts.state.getProperty ("slotOff").toString();
+      << "|" << apvts.state.getProperty ("slotOv").toString() << "|" << apvts.state.getProperty ("slotOff").toString() << "|" << apvts.state.getProperty ("tl").toString() << "|" << duo.key();
     return k;
 }
 static juce::String serialize (const Part& P)
@@ -383,6 +396,7 @@ void Processor::rerollLayer (int layer)
 }
 void Processor::regenerate()
 {
+    duo.sync();
     auto p = std::make_shared<Part> (generateAny (settings()));
     if (edited()) deserialize (apvts.state.getProperty ("edit").toString(), *p);
     std::atomic_store (&partPtr, std::shared_ptr<const Part> (p));
@@ -390,11 +404,12 @@ void Processor::regenerate()
     {   // il giro va anche a Bass (SEGUI GUITAR): solo quando cambia
         jplink::Giro g;
         g.key = vi ("key"); g.scale = vi ("scale"); g.genre = vi ("genre"); g.mood = vi ("mood"); g.bars = vi ("bars"); g.perBar = vi ("perBar"); g.color = vi ("color"); g.half = v ("half") > 0.5f ? 1 : 0;
-        g.prog = apvts.state.getProperty ("prog", "0,5,2,6").toString(); g.slotOv = apvts.state.getProperty ("slotOv").toString(); g.slotOff = apvts.state.getProperty ("slotOff").toString();
+        g.prog = apvts.state.getProperty ("prog", "0,5,2,6").toString(); g.slotOv = apvts.state.getProperty ("slotOv").toString(); g.slotOff = apvts.state.getProperty ("slotOff").toString(); g.tl = apvts.state.getProperty ("tl").toString();
         juce::StringArray cn; for (size_t i = 0; i < p->chords.size() && i < 16; ++i) cn.add (p->chords[i].name); g.chords = cn.joinIntoString (" ");
         g.from = presetName;
         if (g.sig() != lastLinkSig) { lastLinkSig = g.sig(); jplink::write (g); }
     }
+    duo.regenerated();
 }
 void Processor::prepareToPlay (double s, int block)
 {
@@ -406,7 +421,7 @@ void Processor::prepareToPlay (double s, int block)
 juce::String Processor::clipName() const
 {
     const auto S = settings();
-    return juce::String ("Guitar ") + noteName (S.key) + (isMinorScale (S.scale) ? "m " : " ") + genreName (S.genre) + " " + modeName (S.mode) + (S.mode == COMPOSIZIONE ? juce::String() : " " + patternNames (S.mode)[S.pattern]);
+    return juce::String ("Guitar ") + juce::String (noteName (S.key)).replace ("#", " diesis") + (isMinorScale (S.scale) ? " min " : " ") + genreName (S.genre) + " " + modeName (S.mode) + (S.mode == COMPOSIZIONE ? juce::String() : " " + (S.mode == ARPEGGIO ? juce::String (figOf (S.arpFig).name) : patternNames (S.mode)[S.pattern]));
 }
 juce::File Processor::exportMidi (int layer)
 {
@@ -414,7 +429,7 @@ juce::File Processor::exportMidi (int layer)
     juce::MidiFile mf; mf.setTicksPerQuarterNote ((int) T);
     juce::MidiMessageSequence meta;
     meta.addEvent (juce::MidiMessage::tempoMetaEvent ((int) (60000000.0 / juce::jmax (40.0, uiBpm.load()))), 0);
-    meta.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0); mf.addTrack (meta);
+    meta.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0); meta.addEvent (duo.midiMeta(), 0); mf.addTrack (meta);
     static const char* ln[3] = { "Base", "Arpeggio", "Lead" };
     // in composizione ogni strato e' una traccia (trascinato in Arrangement diventa tre tracce); un solo strato se richiesto
     // layer -2: tutta la composizione in una traccia sola (un clip, un solo strumento)
@@ -459,7 +474,7 @@ juce::File Processor::exportWav (int layer)
 {
     struct PH : juce::AudioPlayHead { double ppq = 0, bpm = 120; juce::Optional<PositionInfo> getPosition() const override { PositionInfo p; p.setIsPlaying (true); p.setPpqPosition (ppq); p.setBpm (bpm); return p; } };
     juce::MemoryBlock st; getStateInformation (st);
-    Processor q; q.linkOut = false; q.setStateInformation (st.getData(), (int) st.getSize());
+    Processor q; q.linkOut = false; q.duo.linkOut = false; q.setStateInformation (st.getData(), (int) st.getSize());
     std::atomic_store (&q.partPtr, part()); q.genBpm = uiBpm.load();
     const bool comp = vi ("mode") == COMPOSIZIONE; q.soloLayer = comp ? layer : -1;
     for (auto id : { "listen", "live" }) if (auto* p = q.apvts.getParameter (id)) p->setValueNotifyingHost (1.0f);
@@ -618,7 +633,7 @@ void Processor::loadPreset (int i)
     const auto& P = presets(); i = juce::jlimit (0, (int) P.size() - 1, i);
     undo.beginNewTransaction();
     const bool lk = progLocked(); const auto keepP = keepProg();
-    static const juce::StringArray keep { "vol", "listen", "live", "midiOut", "chStr", "play", "tuning" };
+    static const juce::StringArray keep { "vol", "listen", "live", "midiOut", "chStr", "play", "tuning", "rel", "relAmt" };
     for (auto* prm : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
             if (! keep.contains (rp->getParameterID())) rp->setValueNotifyingHost (rp->getDefaultValue());
@@ -651,7 +666,7 @@ bool Processor::loadPresetFile (const juce::File& f)
             if (rp->getParameterID() == "vol" || rp->getParameterID() == "play") continue;
             for (auto c : t) if (c.getProperty ("id").toString() == rp->getParameterID()) rp->setValueNotifyingHost (rp->convertTo0to1 ((float) c.getProperty ("value")));
         }
-    if (t.hasProperty ("prog")) apvts.state.setProperty ("prog", t.getProperty ("prog"), &undo);
+    for (auto* k : { "prog", "tl", "slotOv", "slotOff", "figSeq", "grid" }) if (t.hasProperty (k) || juce::String (k) == "tl") apvts.state.setProperty (k, t.getProperty (k, ""), &undo);
     if (t.hasProperty ("seed")) apvts.state.setProperty ("seed", t.getProperty ("seed"), &undo);
     presetName = f.getFileNameWithoutExtension(); curPreset = -1; regenerate();
     return true;
@@ -671,10 +686,10 @@ void Processor::setStateInformation (const void* data, int size)
     if (! apvts.state.hasProperty ("seed")) apvts.state.setProperty ("seed", 1, nullptr);
     presetName = apvts.state.getProperty ("presetName", "Init").toString(); curPreset = apvts.state.getProperty ("curPreset", -1); fmtWav = apvts.state.getProperty ("fmtWav", false);
     apvts.state.addListener (this);
-    undo.clearUndoHistory();
+    undo.clearUndoHistory(); duo.reloaded();
     regenerate();
 }
-juce::AudioProcessorEditor* Processor::createEditor() { return new Editor (*this); }
+juce::AudioProcessorEditor* Processor::createEditor() { duo.open(); return new Editor (*this); }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new gtr::Processor(); }

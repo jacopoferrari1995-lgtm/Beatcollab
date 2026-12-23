@@ -77,8 +77,8 @@ void Editor::resized()
     for (int i = 0; i < 4; ++i) handR[i] = { 866.0f + i * 69, 404, 65, 22 };
     genR = { 866, 436, 88, 30 }; varR = { 958, 436, 88, 30 }; rndR = { 1050, 436, 88, 30 };
     playR = { 866, 474, 134, 26 }; liveR = { 1004, 474, 134, 26 }; midiR = { 866, 506, 272, 26 };
-    snapR = { 866, 544, 134, 24 }; resetEditR = { 1004, 544, 134, 24 };
-    followR = { 866, 580, 272, 28 };
+    snapR = { 866, 540, 134, 24 }; resetEditR = { 1004, 540, 134, 24 };
+    followR = { 866, 572, 272, 22 }; ear.earR = { 866, 598, 272, 22 }; ear.relR = { 866, 624, 134, 22 }; ear.linkR = { 1004, 624, 134, 22 };
     auto put = [this] (const char* id, int x, int y) { if (auto* k = knobById (knobs, id)) k->setBounds (x, y, 74, 100); };
     int x = 44; for (auto* id : { "density", "dyn", "human", "swing", "rest", "vary" }) { put (id, x, 696); x += 80; }
     x += 16; for (auto* id : { "roll", "pedal", "emb", "dbl" }) { put (id, x, 696); x += 80; }
@@ -159,6 +159,7 @@ void Editor::drawRoll (juce::Graphics& g, const Part& P)
     for (int n = rollLo; n <= rollHi; ++n) if (n % 12 == S.key) g.drawText (juce::String (noteName (n % 12)) + juce::String (n / 12 - 1), juce::Rectangle<float> (r.getX() + 2, ny (n) - 4, 30, nh + 8), juce::Justification::centredLeft);
     const double gd = grid() > 0 ? grid() : 0.25;
     for (double b = 0; b <= L + 1e-6; b += gd) { const bool bar = std::abs (std::fmod (b, 4.0)) < 1e-6, beat = std::abs (b - std::round (b)) < 1e-6; g.setColour (C::dim.withAlpha (bar ? 0.5f : beat ? 0.2f : 0.07f)); g.fillRect (bx (b, L), r.getY(), 1.0f, r.getHeight()); }
+    ear.paintRef (g, r, rollLo, rollHi, L);
     chordLabels.clear();
     {
         const auto cells = cd.moved ? cd.prev : proc.giro(); const int nc = (int) cells.size(); Settings gs; gs.key = S.key; gs.scale = S.scale; gs.genre = S.genre; gs.color = effColor (S);
@@ -240,7 +241,7 @@ void Editor::paint (juce::Graphics& g)
     { static const char* pb[3] = { "1", "2", "1/2" }; const bool tlOn = proc.hasTimeline(); for (int i = 0; i < 3; ++i) chipBtn (g, perBarR[i], pb[i], ! tlOn && proc.vi ("perBar") == i, C::amber, 10.5f, hoverId == 150 + i); }
     const auto cells = cd.moved ? cd.prev : proc.giro(); const int nc = (int) cells.size(); selSlot = juce::jlimit (0, juce::jmax (0, nc - 1), selSlot);
     chipBtn (g, remR, "-", false, nc > 1 ? C::amber : C::dim, 13, hoverId == 160); chipBtn (g, addR, "+", false, nc < 32 ? C::amber : C::dim, 13, hoverId == 161);
-    chipBtn (g, lockR, proc.progLocked() ? U ("GIRO\nBLOCC.") : U ("BLOCCA\nGIRO"), proc.progLocked(), C::red, 8.0f, hoverId == 162);
+    chipBtn (g, lockR, proc.lockOn() ? U ("GIRO\nBLOCC.") : proc.duo.holdsGiro() ? U ("DALL'\nALTRO") : U ("BLOCCA\nGIRO"), proc.progLocked(), C::red, 8.0f, hoverId == 162);
     Settings gs; gs.key = S.key; gs.scale = S.scale; gs.genre = S.genre; gs.color = effColor (S);
     g.setColour (C::bg.withAlpha (0.6f)); g.fillRoundedRectangle (stripR.expanded (3), 6);
     { const double L = cellsLen (cells); for (double b = 0; b <= L + 1e-6; b += 1.0) { const bool bar = std::fmod (b, 4.0) < 0.01; g.setColour (C::dim.withAlpha (bar ? 0.8f : 0.3f)); g.fillRect (stripR.getX() + (float) (b / L) * stripR.getWidth() - 0.5f, stripR.getBottom() - (bar ? 1.0f : 0.0f), 1.0f, bar ? 5.0f : 3.0f); } }
@@ -337,7 +338,7 @@ void Editor::paint (juce::Graphics& g)
         chipBtn (g, midiR, U ("MIDI OUT"), proc.v ("midiOut") > 0.5f, C::green, 10, hoverId == 235);
         { static const char* sn[4] = { "GRIGLIA 1/16", "GRIGLIA 1/8", "GRIGLIA TERZINE", "GRIGLIA LIBERA" }; chipBtn (g, snapR, sn[snapIdx], false, C::violet, 9, hoverId == 270); }
         chipBtn (g, followR, proc.following() ? U ("SEGUI GUITAR: ACCESO") : U ("SEGUI GUITAR"), proc.following(), C::green, 9.5f, hoverId == 295);
-        if (proc.following()) { g.setFont (jkit::mf (8.5f)); g.setColour (C::dim); g.drawFittedText (proc.linkStatus, juce::Rectangle<float> (866, 612, 272, 14).toNearestInt(), juce::Justification::centredLeft, 1); }
+ear.paint (g);
         const bool ed = proc.edited();
         chipBtn (g, resetEditR, ed ? U ("TORNA AL GENERATO") : U ("NON MODIFICATO"), ed, ed ? C::red : C::dim, 9, hoverId == 271);
     }
@@ -345,7 +346,9 @@ void Editor::paint (juce::Graphics& g)
     for (int i = 0; i < kPSounds; ++i) chipBtn (g, soundR[i], psoundName (i), proc.vi ("sound") == i, C::phos, 10.0f, hoverId == 320 + i);
     chipBtn (g, listenR, proc.v ("listen") > 0.5f ? U ("SUONO ACCESO") : U ("SUONO SPENTO (SOLO MIDI)"), proc.v ("listen") > 0.5f, C::phos, 9.0f, hoverId == 310);
     g.setFont (jkit::mf (10)); g.setColour (C::dim);
+    if (const auto dm = proc.duo.message().isNotEmpty() ? proc.duo.message() : proc.following() && info.isEmpty() ? proc.linkStatus : juce::String(); dm.isNotEmpty()) { g.setColour (C::green); g.drawText (dm, juce::Rectangle<float> (30, (float) H - 24, 1030, 14), juce::Justification::centredLeft); } else
     g.drawText (info.isNotEmpty() ? info : U ("Clic su un accordo per cambiarlo. GENERA GIRO = nuovo giro e nuovo stile, VARIA = stessa armonia suonata in un altro modo. Cmd+Z annulla."), juce::Rectangle<float> (30, (float) H - 24, 1030, 14), juce::Justification::centredLeft);
+    ear.paintOver (g, (float) W, (float) H);
 }
 void Editor::repaintAll() { std::function<void (juce::Component*)> all = [&all] (juce::Component* c) { c->repaint(); for (auto* q : c->getChildren()) all (q); }; all (this); }
 
@@ -569,7 +572,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
     for (int i = 0; i < 4; ++i) if (barsR[i].contains (p)) { proc.setV ("bars", (float) (i + 1)); repaint(); return; }
     if (rndR.contains (p)) { proc.aCaso(); repaint(); return; }
     for (int i = 0; i < 3; ++i) if (perBarR[i].contains (p)) { std::vector<int> pr; for (auto& c : proc.giro()) if (pr.size() < 8) pr.push_back (c.code); proc.setV ("perBar", (float) i); proc.apvts.state.setProperty ("slotOv", "", &proc.undo); proc.apvts.state.setProperty ("slotOff", "", &proc.undo); proc.setProg (pr); proc.curPreset = -1; repaint(); return; }
-    if (lockR.contains (p)) { proc.setProgLocked (! proc.progLocked()); repaint(); return; }
+    if (lockR.contains (p)) { proc.setProgLocked (! proc.lockOn()); repaint(); return; }
     if (addR.contains (p) || remR.contains (p))
     {
         auto c = proc.giro(); static const double bl[3] = { 4.0, 2.0, 8.0 };
@@ -621,6 +624,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
     for (int i = 0; i < 4; ++i) if (handR[i].contains (p)) { proc.hand = i - 1; repaint(); return; }
     for (int i = 0; i < kPSounds; ++i) if (soundR[i].contains (p)) { proc.setV ("sound", (float) i); repaint(); return; }
     if (snapR.contains (p)) { snapIdx = (snapIdx + 1) % 4; repaint(); return; }
+    if (ear.down (p)) return;
     if (followR.contains (p)) { proc.setFollow (! proc.following()); repaint(); return; }
     if (resetEditR.contains (p)) { if (proc.edited()) { proc.clearEdit(); sel.clear(); selSig.clear(); } repaint(); return; }
     if (undoR.contains (p)) { doUndo (false); return; }
@@ -762,6 +766,7 @@ void Editor::mouseMove (const juce::MouseEvent& e)
     chk (dragR, 230); chk (fmtR, 238); for (int i = 0; i < 4; ++i) chk (handR[i], 240 + i);
     chk (genR, 231); chk (varR, 232); chk (playR, 233); chk (liveR, 234); chk (midiR, 235); chk (snapR, 270); chk (resetEditR, 271); chk (followR, 295); chk (listenR, 310); chk (themeR, 900);
     for (int i = 0; i < kPSounds; ++i) chk (soundR[i], 320 + i);
+    bool ech = false; const auto etip = ear.move (p, ech); if (ech) repaint();
     hs = stripCell (p); for (int i = 0; i < 6; ++i) chk (durR[i], 180 + i); chk (splitR, 186); chk (mergeR, 187); chk (delR, 188); chk (strumR, 189);
     if (h != hoverId || hs != hoverSlot) { hoverId = h; hoverSlot = hs; repaint(); }
     static const std::map<int, const char*> tips = {
@@ -798,8 +803,9 @@ void Editor::mouseMove (const juce::MouseEvent& e)
     bool edge = false; if (hs >= 0) { const auto c = proc.giro(); const auto r = cellRect (c, hs); edge = p.x > r.getRight() - juce::jlimit (3.0f, 8.0f, r.getWidth() * 0.25f); }
     for (auto& cl : chordLabels) if (cl.first.contains (p)) { ni = U ("Clic: cambia l'accordo. Trascina: anticipa o ritarda. Bordo destro: durata. Vale per ogni ripetizione del giro (nel menu puoi renderle indipendenti)."); edge |= p.x > cl.first.getRight() - juce::jlimit (3.0f, 8.0f, cl.first.getWidth() * 0.25f); }
     if (rollR.contains (p) && ! gridEdit) ni = U ("Clic seleziona (Maiusc aggiunge), trascina sposta, bordo destro allunga, doppio clic aggiunge o toglie, rotella = forza, frecce = grado / griglia, Canc cancella.");
+    if (etip.isNotEmpty()) ni = etip;
     if (ni != info) { info = ni; repaint(); }
-    setMouseCursor (edge ? juce::MouseCursor::LeftRightResizeCursor : h >= 0 || hs >= 0 || presetR.contains (p) || prevR.contains (p) || nextR.contains (p) || undoR.contains (p) || redoR.contains (p) ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+    setMouseCursor (edge ? juce::MouseCursor::LeftRightResizeCursor : ear.hid >= 0 || h >= 0 || hs >= 0 || presetR.contains (p) || prevR.contains (p) || nextR.contains (p) || undoR.contains (p) || redoR.contains (p) ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
 }
 
 // ---------------------------------------------------------------------------------------------- preset, tasti

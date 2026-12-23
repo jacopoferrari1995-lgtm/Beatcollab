@@ -13,7 +13,8 @@
 // 5. FEEL: velocity da pianista, articolazione dello stile, pedale cambiato a ogni accordo, groove del genere.
 // MELODIA usa il motore LEAD di Guitar (celle ritmiche, motivo che torna, note d'arrivo, appoggiature) nel registro della destra.
 #include "GtrGen.h"
-#include "PianoIdioms.h"
+#include "GiroTl.h"
+#include "GtrEar.h"
 #include <map>
 #include <set>
 
@@ -171,13 +172,9 @@ inline const std::vector<PStyle>& pstyles (int mode)
     return S[juce::jlimit (0, kPModes - 1, mode)];
 }
 
-// una cella del giro: accordo, durata in battiti, come si suona. Il giro si ripete fino a riempire le battute
-enum PStrum { ST_AUTO, ST_INSIEME, ST_SU, ST_SU_LENTO, ST_GIU, ST_GIU_LENTO, ST_ARPEGGIATO, kStrums };
-inline const char* strumName (int s) { static const char* n[kStrums] = { "AUTO (ROLL)", "INSIEME", "SU VELOCE", "SU LENTO", "GIU' VELOCE", "GIU' LENTO", "UNA ALLA VOLTA" }; return n[juce::jlimit (0, kStrums - 1, s)]; }
-struct PCell { int code = 0; double beats = 4; int strum = 0; };
-
 struct PSettings
 {
+    std::shared_ptr<const Ref> ref; int rel = 0; float relAmt = 0.7f;   // la parte che si ascolta
     int key = 9, scale = MINORE, genre = TRAP, mood = 0, mode = P_ACCORDI;
     int voicing = PV_POP, lh = LH_RADICE, rit = 11, fig = 0, rot = 0; juce::String figSeq { "B 3 2 1" };
     std::array<juce::uint16, 5> grid { 0x0000, 0x4444, 0x2222, 0x1010, 0x0101 };   // righe: U, 1, 2, 3, B; un bit per sedicesimo
@@ -991,60 +988,8 @@ struct PGen
     }
 
     // ------------------------------------------------------------------------------------------- HOOK E COMPOSIZIONE
-    struct MN { double t, len; int note, slot; float v; };
-    int keyStep (int n, int k) const { const int d = k > 0 ? 1 : -1; for (int q = 0; q < std::abs (k); ++q) { do n += d; while (! inScale[(size_t) (((n % 12) + 12) % 12)]); } return n; }
-    // il motivo di due battute, ripetuto: M, M con la fine cambiata, M, chiusura. Le altezze restano quelle: gli accordi sotto cambiano
-    std::vector<MN> hook (int idx)
-    {
-        const auto H = parseHook (hookOf (idx).seq); std::vector<MN> out; Rng r (S.seed * 61u + 5u);
-        double mean = 0; for (auto& h : H) mean += h.st; mean /= (double) H.size();
-        const int want = topT + 1 + r.i (5) - 2 - (int) std::lround (mean * 1.7);
-        auto triad = [&] (int m) { const auto& c = P.chords[0]; const int pc = ((m % 12) + 12) % 12; return pc == c.root || pc == c.third || pc == c.fifth; };
-        int A = want; for (int d = 0; d < 7; ++d) { if (triad (want + d)) { A = want + d; break; } if (triad (want - d)) { A = want - d; break; } }
-        const int endVar = r.i (3); const int lo = topT - 10, hi = topT + 13;
-        for (int u = 0; u * 2 < P.bars; ++u)
-        {
-            const int um = P.bars <= 2 ? 0 : P.bars <= 4 ? (u % 2 == 0 ? 0 : 3) : u % 4;
-            int prev = -1, carry = 0;   // carry: se una nota forte si e' spostata sull'accordo, le deboli dopo la seguono e il disegno resta
-            for (size_t q = 0; q < H.size(); ++q)
-            {
-                auto h = H[q]; const double tb = u * 8.0 + h.pos; if (tb >= P.len() - 0.05) break;
-                const bool strong = std::fmod (h.pos, 2.0) < 1e-6 || h.len >= 0.75;
-                if (dens < 0.3f && ! strong && h.len < 0.4) continue;
-                const bool second = h.pos >= 4.0; bool last = q + 1 == H.size();
-                if (um == 1 && second && S.vary > 0.1f) h.st = endVar == 0 ? h.st - 1 : endVar == 1 ? -h.st : h.st + 1;
-                if (um == 3 && second)
-                {   // chiusura: una nota lunga che risolve
-                    if (q > 0 && H[q - 1].pos >= 4.0) break;
-                    last = true; h.len = space > 0.5f ? 2.0 : 3.0; h.st = 0;
-                }
-                const int i = slotAt (tb + 1e-6); int n = keyStep (A, h.st);
-                if (h.st == 0) n = A;
-                const int raw = n; if (! strong && ! last && carry != 0) n = keyStep (n, carry);
-                if (strong || last)
-                {   // sui tempi forti e sulle note lunghe: nota dell'accordo piu' vicina (o la tensione, se non stride)
-                    if (! chordTone (i, n) && (! tensionOk (i, n) || ! ok (i, n) || last || h.len >= 1.5))
-                    { int best = n, bc = 99; for (int d = -4; d <= 4; ++d) if (chordTone (i, n + d)) { const int c = std::abs (d) * 2 + (n + d == prev && ! last ? 7 : 0); if (c < bc) { bc = c; best = n + d; } } n = best; }
-                }
-                if (strong || last) { carry = 0; for (int m = raw; m != n && std::abs (carry) < 4; ) { m += n > m ? 1 : -1; if (inScale[(size_t) (((m % 12) + 12) % 12)]) carry += n > raw ? 1 : -1; } }
-                if (um == 3 && last) { const int t3 = P.chords[(size_t) i].root; for (int d = 0; d < 7; ++d) { if (((n - d) % 12 + 12) % 12 == t3 && (i == nSlots - 1 || d < 5)) { n -= d; break; } } }
-                if (! ok (i, n)) n = scaleNeighbor (i, n, n > prev ? 1 : -1);
-                while (n > hi) n -= 12; while (n < lo) n += 12;
-                double len = juce::jmin (h.len * (h.len < 0.6 ? 0.92 : 0.96), P.len() - tb - 0.02);
-                // se l'accordo cambia sotto una nota lunga e stride, la nota si ferma li'
-                const int j = slotAt (tb + len - 0.05); if (j != i && (! ok (j, n) || ! tensionOk (j, n))) len = juce::jmax (0.2, slotEnd (i) - tb - 0.02);
-                float v = 0.7f + (std::fmod (h.pos, 4.0) < 1e-6 ? 0.06f : 0.0f) + (h.len >= 1.0 ? 0.04f : 0.0f) + (prev >= 0 ? juce::jlimit (-0.05f, 0.08f, 0.015f * (float) (n - prev)) : 0.0f) - (last ? 0.06f : 0.0f) + (um == 2 ? 0.03f : 0.0f);
-                if (dens > 0.7f && prev >= 0 && ! out.empty() && strong && h.pos > 0.3 && tb - (out.back().t + out.back().len) > -0.1 && out.back().len >= 0.7 && std::abs (n - prev) >= 3)
-                {   // nota di passaggio prima della nota forte
-                    const int pn = scaleNeighbor (i, n, n > prev ? -1 : 1); out.back().len = juce::jmax (0.2, tb - 0.25 - out.back().t - 0.02);
-                    const int pi = slotAt (tb - 0.25 + 1e-6); if (ok (pi, pn)) out.push_back ({ tb - 0.25, 0.22, pn, pi, v - 0.14f });
-                }
-                out.push_back ({ tb, len, n, i, v }); prev = n;
-                if (um == 3 && last) break;
-            }
-        }
-        return out;
-    }
+    using MN = HookNote;
+    std::vector<MN> hook (int idx) { return makeHook (*this, idx, S.seed, S.vary, topT); }
     void putMelody (const std::vector<MN>& M, bool lift)
     {
         Rng dr (S.seed * 433u + 7u);
@@ -1154,6 +1099,15 @@ inline void fixSamePitch (Part& P)
     for (auto& e : P.ev) e.len = juce::jmax (0.02, juce::jmin (e.len, P.len() - e.beat - 0.002));
 }
 
+inline void pianoFeel (Part& P, const PSettings& S)
+{
+    if (S.ref != nullptr)
+    {
+        RelIn in; in.who = W_PIANO; in.rel = S.rel; in.amt = S.relAmt; in.melodic = S.mode == P_MELODIA || S.mode == P_COMPO; in.seed = S.seed; in.key = S.key; in.scale = S.scale; const int o = 12 * juce::jlimit (-1, 1, S.octave); in.lo = 62 + o; in.hi = 86 + o;
+        relate (P, *S.ref, in, [&S] (Ev& e) { if (e.grp < 100000 && S.mode == P_ACCORDI) e.layer = 1; return true; }); fixSamePitch (P);
+    }
+    humanFeel (P, S.genre, S.human, S.bpm, S.seed, false); fixSamePitch (P);
+}
 inline Part generatePiano (const PSettings& S, bool feel = true)
 {
     if (S.half)
@@ -1163,7 +1117,7 @@ inline Part generatePiano (const PSettings& S, bool feel = true)
         for (auto& kv : S2.slotOff) kv.second /= 2;
         Part P = generatePiano (S2, false);
         stretchPart (P, 2.0, juce::jlimit (1, 16, S.bars));
-        if (feel) humanFeel (P, S.genre, S.human, S.bpm, S.seed, false);
+        if (feel) pianoFeel (P, S);
         fixSamePitch (P);
         return P;
     }
@@ -1212,31 +1166,7 @@ inline Part generatePiano (const PSettings& S, bool feel = true)
     }
     G.finish();
     fixSamePitch (P);
-    if (feel) { humanFeel (P, S.genre, S.human, S.bpm, S.seed, false); fixSamePitch (P); }
+    if (feel) pianoFeel (P, S);
     return P;
-}
-
-// RITMO ARMONICO: non sempre un accordo per battuta. Dal genere: accordi anticipati, lungo-corto, battuta di chiusura divisa con
-// un accordo che porta al prossimo. Restituisce le celle; vuoto = durate uguali
-inline std::vector<PCell> harmonicRhythm (const std::vector<int>& codes, int perBar, int genre, int key, int scale, juce::uint32 seed)
-{
-    Rng r (seed ^ 0x2468u); std::vector<PCell> c; const double u = perBar >= 2 ? 2.0 : perBar == 0 ? 8.0 : 4.0;
-    for (int x : codes) c.push_back ({ x, u, 0 });
-    const int n = (int) c.size(); if (n < 3 || u < 4.0 || r.p (0.35f)) return {};
-    Settings gs; gs.key = key; gs.scale = scale; gs.genre = genre; gs.color = 0;
-    // accordo di collegamento verso next: la sua dominante, il grado sotto o sopra; mai diminuito, mai uguale ai vicini
-    auto conn = [&] (int cur, int next)
-    {
-        const int nd = codeDeg (next) % 10, cd = codeDeg (cur) % 10; const int cand[3] = { (nd + 4) % 7, (nd + 6) % 7, (nd + 1) % 7 }; const int st = r.p (0.55f) ? 0 : r.i (3);
-        for (int k = 0; k < 3; ++k) { const int d = cand[(st + k) % 3]; if (d == nd || d == cd) continue; const auto ch = slotChord (gs, d); if (ch.fifth >= 0 && ((ch.fifth - ch.root) % 12 + 12) % 12 == 7) return withCol (d, codeCol (cur)); }
-        return -1;
-    };
-    const bool synco = genre == RNB || genre == NEOSOUL || genre == GOSPEL || genre == AFRO || genre == AMAPIANO || genre == HOUSE || genre == GARAGE || genre == POP || genre == LATIN || genre == FUNK || genre == LOFI;
-    const float x = r.f();
-    if (synco && x < 0.45f) { for (int i = 0; i + 1 < n; i += 2) { c[(size_t) i].beats -= 0.5; c[(size_t) i + 1].beats += 0.5; } }   // il secondo accordo arriva un ottavo prima
-    else if (x < 0.7f) { const int k = conn (codes.back(), codes.front()); if (k < 0) return {}; const double d = r.p (0.6f) ? 2.0 : 1.0; c.back().beats -= d; c.push_back ({ k, d, 0 }); }
-    else if (x < 0.85f && n % 2 == 0) { for (int i = 0; i + 1 < n; i += 2) { c[(size_t) i].beats = u * 1.5; c[(size_t) i + 1].beats = u * 0.5; } }
-    else { const int m = n / 2 - 1; const int k = conn (codes[(size_t) m], codes[(size_t) m + 1]); if (k < 0) return {}; c[(size_t) m].beats -= 1.0; c.insert (c.begin() + m + 1, PCell { k, 1.0, 0 }); }
-    return c;
 }
 }

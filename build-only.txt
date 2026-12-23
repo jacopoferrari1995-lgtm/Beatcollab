@@ -1,1 +1,3 @@
+JackpotGuitar
+JackpotBass
 JackpotPiano

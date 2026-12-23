@@ -4,13 +4,14 @@
 #include "Skin.h"
 #include "JackpotKit.h"
 #include "PresetBrowser.h"
+#include "GtrDuoUi.h"
 
 namespace gtr
 {
 using namespace jkit;
 inline juce::String U (const char* s) { return juce::String::fromUTF8 (s); }
 
-class Editor : public juce::AudioProcessorEditor, public juce::DragAndDropContainer, private juce::Timer
+class Editor : public juce::AudioProcessorEditor, public juce::DragAndDropContainer, public juce::FileDragAndDropTarget, private juce::Timer
 {
     skin::Keep skinKeep;
 public:
@@ -35,14 +36,14 @@ public:
     juce::OwnedArray<jkit::Knob> knobs;
     jbrowse::Browser browser;
     // zone cliccabili
-    juce::Rectangle<float> keyR[12], scaleR[kScales], genreR, moodR, halfR, barsR[4], perBarR[3], slotR[8], addR, remR, lockR;
+    juce::Rectangle<float> keyR[12], scaleR[kScales], genreR, moodR, halfR, barsR[4], perBarR[3], addR, remR, lockR;
     juce::Rectangle<float> fretR, vstyleR[kVStyles], tuningR, octR[5], rndR;
     juce::Rectangle<float> modeR[kModes], patR[12], rollR, dragR, fmtR, genR, varR, playR, liveR, midiR, csR, layR[3], diceR[3], layDragR[4], tipsR, editLayR[3], snapR, resetEditR, styleR, figR, figDiceR, ritR, ritDiceR, gridBtnR, rotR, writeR;
     juce::Rectangle<float> bodyR[kBodies], listenR;
     juce::Rectangle<float> presetR, prevR, nextR, undoR, redoR, themeR;
     int hoverSlot = -1, selSlot = 0, hoverId = -1, bgTheme = -1; bool dragging = false; juce::String info;
     juce::Image bg; float bgScale = 0; void paintStatic (juce::Graphics&);
-    void setupBrowser(); void askPresetName(); void doUndo (bool redo); void slotMenu (int i, juce::Rectangle<float> at = {}); void layerMenu (int ly); void styleMenu(); void figMenu(); void ritMenu(); void askFigure(); void randomFig();
+    void setupBrowser(); void askPresetName(); void doUndo (bool redo); void layerMenu (int ly); void styleMenu(); void figMenu(); void ritMenu(); void askFigure(); void randomFig();
     bool gridEdit = false; int gridPaint = -1; juce::Rectangle<float> gridCell (int row, int k) const;
     void drawGrid (juce::Graphics&); void genreMenu(); void moodMenu(); void repaintAll();
     void drawFretboard (juce::Graphics&, const Part&, int slot);
@@ -51,9 +52,13 @@ public:
     Part edPart; bool editing = false; int editMode = 0; std::vector<int> sel; std::vector<Ev> orig; int hitIdx = -1;
     struct Sig { double beat; int note, layer; }; std::vector<Sig> selSig;
     juce::Point<float> downPos; juce::Rectangle<float> marquee; int rollLo = 40, rollHi = 76; int snapIdx = 0, editLayer = 2;
-    std::vector<std::pair<juce::Rectangle<float>, int>> chordLabels;
-    int chordDrag = -1, chordDragOff = 0, chordOrigOff = 0; juce::Rectangle<float> chordDragR;   // accordo trascinato nel piano roll
-    void chordMenu (int slot, juce::Rectangle<float> at); void tipsMenu();
+    // striscia degli accordi e pannello ASCOLTA (GtrDuoUi.h)
+    static const char* const* strumNames() { static const char* n[kStrums] = { "AUTO", "INSIEME", "GIU' VELOCE", "GIU' LENTA", "SU VELOCE", "SU LENTA", "UNA ALLA VOLTA" }; return n; }
+    ChordBar<Editor> bar { *this, true, strumNames() }; EarBar<Editor> ear { *this }; int who() const { return W_GUITAR; }
+    bool isInterestedInFileDrag (const juce::StringArray& f) override { return EarBar<Editor>::isMidi (f); }
+    void fileDragEnter (const juce::StringArray&, int, int) override { ear.over = ! dragging; repaint(); } void fileDragExit (const juce::StringArray&) override { ear.over = false; repaint(); }
+    void filesDropped (const juce::StringArray& f, int, int) override { ear.over = false; for (auto& x : f) if (x.endsWithIgnoreCase (".mid") || x.endsWithIgnoreCase (".midi")) { proc.duo.hearFile (juce::File (x)); break; } repaint(); }
+    void tipsMenu();
     double grid() const { static const double g[4] = { 0.25, 0.5, 1.0 / 3.0, 0.0 }; return g[snapIdx]; }
     double snapB (double b) const { const double g = grid(); return g > 0 ? std::round (b / g) * g : b; }
     float bx (double b, double L) const { return rollR.getX() + (float) (b / L) * rollR.getWidth(); }

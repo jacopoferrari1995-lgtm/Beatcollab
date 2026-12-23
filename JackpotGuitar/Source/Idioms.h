@@ -1,10 +1,10 @@
 #pragma once
-// FRASI scritte per Jackpot Piano: arpeggi di due battute e hook di melodia. Sono materiale musicale, non regole: il generatore le mette
+// FRASI scritte per Guitar, Bass e Piano: arpeggi e linee di due battute, hook di melodia. Sono materiale musicale, non regole: il generatore le mette
 // sugli accordi del giro, le ripete, e cambia solo la risposta e la chiusura.
 #include <vector>
 #include <cstdlib>
 
-namespace pno
+namespace gtr
 {
 // Frase d'arpeggio: due battute (a | b), 16 o 12 passi l'una, note separate da spazi, "." = silenzio.
 // Sinistra: B basso, A quinta, O ottava, T decima. Destra: 1 nota alta, 2 3 4 scendendo, U ottava sopra,
@@ -61,5 +61,46 @@ inline std::vector<HNote> parseHook (const char* s)
     std::vector<HNote> v; char* e = nullptr;
     while (*s) { HNote h; h.pos = std::strtod (s, &e); s = e + 1; h.len = std::strtod (s, &e); s = e + 1; h.st = (int) std::strtol (s, &e, 10); s = e; while (*s == ' ') ++s; v.push_back (h); }
     return v;
+}
+
+// arpeggi di chitarra: 1 = corda acuta dell'accordo, 2 3 4 scendendo, B basso, A basso alternato, n / l = grado sopra / sotto sulla corda acuta
+constexpr int kGFrasi = 12;
+inline const PFrase& gfraseOf (int i)
+{
+    static const PFrase F[kGFrasi] = {
+        { "BALLATA A DITA",  "B . 3 . 2 . 1 . 2 . 3 . 2 . 1 .",       "B . 3 . 2 . 1 . n . 1 . 2 . 3 .",       "ottavi a dita, la corda acuta risponde" },
+        { "TRAP SOSPESA",    "B1 . . 3 . . 2 . 1 . . 3 . . 2 .",      "B1 . . 3 . . 2 . n . . 1 . . 2 .",      "3+3+2 con l'appoggio che risolve" },
+        { "TRAVIS",          "B1 . 2 . A . 1 . B . 2 . A 1 . .",      "B . 2 1 A . 2 . B . 1 . A . 2 .",       "pollice alternato fisso, le acute sincopate" },
+        { "DUE CORDE",       "B . 12 . . 12 . . A . 12 . . . 1 .",    "B . 12 . . 12 . . A . n . 1 . . .",     "bicordi in levare" },
+        { "MIDWEST",         "B . 3 2 1 . 2 . 3 . 2 1 n . 1 .",       "B . 3 2 1 . 2 . 3 . . . 2 . l .",       "gruppetti che arrivano sulla corda acuta" },
+        { "DRILL",           "B1 . . 1 . . 2 . . 2 . . 3 . 2 .",      "B1 . . 1 . . n . . 1 . . 2 . . .",      "ribattute 3+3+3+3+2+2" },
+        { "SEI OTTAVI",      "B 3 2 1 2 3 A 3 2 1 2 3",               "B 3 2 1 n 1 A 3 2 1 . .",               "terzine che ondeggiano" },
+        { "PEDALE CHE CANTA","B1 3 2 3 1 3 2 3 n 3 2 3 1 3 2 3",      "B1 3 2 3 1 3 2 3 l 3 2 3 1 . . .",      "sedicesimi, si muove solo la corda acuta" },
+        { "R&B",             "B . . 23 . . 1 . . 23 . n 1 . . .",     "B . . 23 . . 1 . . . 23 . . . l 1",     "bicordi e risposta con hammer-on" },
+        { "LO-FI",           "B . . . 23 . 1 . . . A . 23 . n 1",     "B . . . 23 . 1 . . . . . 2 . 3 .",      "rado e pigro" },
+        { "SALITA E SILENZIO","B A 3 2 1 . . . . . n . 1 . . .",      "B A 3 2 1 . . . . . . . . . . .",       "una passata sola, poi si ascolta" },
+        { "HIGHLIFE",        "B . 1 2 . 1 . 2 1 . 2 . A . 1 2",       "B . 1 2 . 1 . 2 n . 1 . 2 . 3 .",       "le due acute che si rincorrono" } };
+    return F[i < 0 ? 0 : i >= kGFrasi ? kGFrasi - 1 : i];
+}
+// linee di basso: stessi token delle figure (R 5 3 7 2 8 L ^, ~ = glide), x = nota morta
+constexpr int kBFrasi = 14;
+inline const PFrase& bfraseOf (int i)
+{
+    static const PFrase F[kBFrasi] = {
+        { "TRAP RISPOSTA", "R . . . . . . R . . R . . . . .", "R . . . . . . R . . R . ~8 . R .", "lunga, richiamo sul tre, scivolata nella risposta" },
+        { "TRAP SOSPESA",  "R . . . . . R . . . . R . . . .", "R . . . . . R . . . 5 . . . ^ .", "colpi in levare e passaggio all'accordo dopo" },
+        { "DRILL SCIVOLO", "R . . R . . . ~8 . . R . ~5 . . .", "R . . R . . . ~8 . . ~R . . . ^ .", "sale di ottava scivolando e torna" },
+        { "BOOM BAP",      "R . . . . . R R . . 5 . . . . .", "R . . . . . R R . . 8 . 7 . 5 .", "sotto la cassa, poi scende" },
+        { "R&B CANTATA",   "R . . . . . 5 . 8 . . 7 . . 5 .", "R . . . . . 2 3 . . 5 . . . ^ .", "quinta, ottava, settima: una melodia" },
+        { "NEO SOUL",      "R . . x R . . 8 . . 7 . 5 . x .", "R . . x R . . 3 . . 5 . . 7 8 ^", "note morte e settime" },
+        { "FUNK",          "R . x 8 . R x . R . 7 8 . x 5 .", "R . x 8 . R x . 5 . 7 . 8 . ^ ^", "ottave e ghost" },
+        { "MOTOWN",        "R . . R . 3 . 5 . . 5 . 3 . 2 .", "R . . R . 3 . 5 . 8 . 7 . 5 . ^", "sale e scende l'accordo cantando" },
+        { "POP LEGATA",    "R . . . . . R . R . . . 5 . . .", "R . . . . . R . R . 2 . 3 . ^ .", "semplice, porta sempre all'accordo dopo" },
+        { "GOSPEL",        "R . . R . . 5 . 8 . 7 . 5 . 3 2", "R . . R . . 5 . 8 . 5 . 3 . 2 ^", "corse che scendono per grado" },
+        { "REGGAETON",     "R . . . R . . R . . . . R . . 5", "R . . . R . . R . . 8 . R . . ^", "sul dembow" },
+        { "AFRO",          "R . . 5 . . 8 . . . 5 . R . . .", "R . . 5 . . 8 . . . 7 . 5 . ^ .", "incrocio di tre sull'accordo" },
+        { "HOUSE",         "R . R . . . 8 . R . R . . 5 8 .", "R . R . . . 8 . R . 3 . 5 . ^ .", "corta, ottava in levare" },
+        { "LO-FI",         "R . . . . . . . 5 . . . . . 3 .", "R . . . . . . . 8 . . 7 . . ^ .", "pochissime note, tenute" } };
+    return F[i < 0 ? 0 : i >= kBFrasi ? kBFrasi - 1 : i];
 }
 }

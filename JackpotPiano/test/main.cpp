@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <set>
 #include <chrono>
+#include "../../JackpotBass/Source/BassGen.h"
+#include "GtrListen.h"   // listenTo
 using namespace pno;
 
 struct Head : juce::AudioPlayHead
@@ -126,6 +128,70 @@ int main (int argc, char** argv)
             chkB (st == ST_INSIEME ? ms < 1 : st == ST_GIU_LENTO ? dn : up, "  ordine delle note");
         }
     }
+    if (mode == "ear" || mode == "all")
+    {   // ascoltare: riconoscere un MIDI qualsiasi, rispondere, seguirsi senza rimbalzi
+        auto chk = [&] (bool c, const char* t) { std::printf ("ASCOLTO %-66s %s\n", t, c ? "ok" : "<-- !!"); if (! c) ++bad; };
+        auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("jpear"); tmp.deleteRecursively(); tmp.createDirectory(); partsDir() = tmp.getChildFile ("parti");
+        auto write = [&] (const std::vector<RN>& n, double L, const char* nm) { juce::MidiFile mf; mf.setTicksPerQuarterNote (480); juce::MidiMessageSequence q; for (auto& e : n) { q.addEvent (juce::MidiMessage::noteOn (1, e.note, e.vel), e.beat * 480); q.addEvent (juce::MidiMessage::noteOff (1, e.note), (e.beat + e.len) * 480); } q.addEvent (juce::MidiMessage::endOfTrack(), L * 480); q.sort(); q.updateMatchedPairs(); mf.addTrack (q); auto f = tmp.getChildFile (nm); f.deleteFile(); { juce::FileOutputStream o (f); mf.writeTo (o); } return f; };
+        auto parts = [&] (int src, int k, int sc, int g, const std::vector<PCell>& tl, juce::uint32 seed) -> Part
+        {
+            if (src < 5) { PSettings S; S.mode = src; const auto& st = pstyles (src)[seed % pstyles (src).size()]; S.voicing = st.voicing; S.rit = st.rit; S.fig = st.fig; S.lh = st.lh; S.roll = st.roll; S.pedal = st.pedal; S.emb = st.emb; S.inv = 0.3f; S.key = k; S.scale = sc; S.genre = g; S.tl = tl; S.seed = seed; S.bars = 4; return generatePiano (S); }
+            if (src < 8) { Settings S; S.mode = src == 5 ? gtr::ACCORDI : src == 6 ? gtr::ARPEGGIO : gtr::LEAD; S.pattern = (int) seed % 11; S.arpFig = kFigs0 + (int) seed % kGFrasi; S.key = k; S.scale = sc; S.genre = g; S.tl = tl; S.seed = seed; S.bars = 4; return generateAny (S); }
+            bss::BSettings S; S.mode = (int) seed % 3; S.fig = bss::kBFigs0 + (int) seed % kBFrasi; S.key = k; S.scale = sc; S.genre = g; S.tl = tl; S.seed = seed; S.bars = 4; return bss::generateBass (S);
+        };
+        static const char* sn[9] = { "piano accordi", "piano arpeggio", "piano due mani", "piano melodia", "piano compos.", "chit. accordi", "chit. arpeggio", "chit. lead", "basso" };
+        static const std::vector<std::vector<PCell>> tls = { { { 0, 4 }, { 5, 4 }, { 2, 4 }, { 6, 4 } }, { { 0, 4 }, { 4, 4 }, { 5, 4 }, { 3, 4 } }, { { 0, 6 }, { 3, 2 }, { 5, 4 }, { 4, 4 } }, { { 0, 4 }, { 5, 2 }, { 4, 2 }, { 3, 4 }, { 4, 4 } }, { { 0, 3.5 }, { 3, 4.5 }, { 5, 4 }, { 4, 4 } } };
+        double all = 0; int an = 0;
+        for (int src = 0; src < 9; ++src)
+        {
+            double good = 0; int keyOk = 0, tot = 0;
+            for (int t = 0; t < 30; ++t)
+            {
+                const int k = (t * 5) % 12, sc = t % 2 ? MAGGIORE : MINORE; const auto& tl = tls[(size_t) t % tls.size()]; auto P = parts (src, k, sc, (int[]) { TRAP, POP, RNB, HOUSE, LOFI }[t % 5], tl, 11u + (juce::uint32) t * 3u);
+                auto h = readMidi (write (notesOf (P), 16, "a.mid")); if (! h.ok || ! h.giro.ok) continue; ++tot; keyOk += scaleSet (h.giro.key, h.giro.scale) == scaleSet (k, sc);
+                Settings gs; gs.key = h.giro.key; gs.scale = h.giro.scale; gs.color = 0; std::vector<double> b; std::vector<int> c, s; layGiro (parseTl (h.giro.tl), 16, b, c, s); int m = 0; for (int q = 0; q < 32; ++q) { const double x = q * 0.5 + 0.25; int i = 0; while (i + 1 < (int) c.size() && x >= b[(size_t) i + 1]) ++i; int j = 0; while (j + 1 < (int) P.chordAt.size() && x >= P.chordAt[(size_t) j + 1]) ++j; const int r1 = slotChord (gs, codeDeg (c[(size_t) i])).root, r2 = P.chords[(size_t) j].root; m += r1 == r2; } good += m / 32.0;
+            }
+            std::printf ("  MIDI senza etichette da %-14s scala giusta %2d/%d, accordi giusti %3.0f%% del tempo\n", sn[src], keyOk, tot, good / tot * 100); if (src != 3 && src != 7) { all += good / tot; ++an; }
+        }
+        chk (all / an > 0.75, "accordi riconosciuti (media delle parti con armonia) > 75%");
+        // rispondere
+        auto toRef = [&] (const Part& P) { auto r = std::make_shared<Ref>(); r->n = notesOf (P); r->len = P.len(); r->kind = guessKind (r->n); r->analyse(); return r; };
+        long outS = 0, poly = 0, strB = 0, notes = 0; double ovB[4] {}, ovA[4] {}, buB[4] {}, buA[4] {}, clB = 0, clA = 0, gap = 0; int cn[4] {}, ecs = 0, cc = 0;
+        for (int me = 0; me < 9; ++me) for (int src = 0; src < 9; ++src) for (int rel = 1; rel < kRels; ++rel) for (int t = 0; t < 4; ++t)
+        {
+            const int k = (t * 7 + me) % 12, sc = (t + src) % kScales, g = (int[]) { TRAP, POP, RNB, LOFI }[t]; const auto& tl = tls[(size_t) (t + src) % tls.size()]; auto R = toRef (parts (src, k, sc, g, tl, 5u + (juce::uint32) t)); const juce::uint32 sd = 40u + (juce::uint32) t;
+            auto gen = [&] (bool on) -> Part
+            {
+                if (me < 5) { PSettings S; S.mode = me; const auto& st = pstyles (me)[sd % pstyles (me).size()]; S.voicing = st.voicing; S.rit = st.rit; S.fig = st.fig; S.lh = st.lh; S.pedal = 0; S.key = k; S.scale = sc; S.genre = g; S.tl = tl; S.seed = sd; if (on) { S.ref = R; S.rel = rel; S.relAmt = 1.0f; } return generatePiano (S); }
+                if (me < 8) { Settings S; S.mode = me == 5 ? gtr::ACCORDI : me == 6 ? gtr::ARPEGGIO : gtr::LEAD; S.pattern = (int) sd % 11; S.arpFig = kFigs0 + (int) sd % kGFrasi; S.key = k; S.scale = sc; S.genre = g; S.tl = tl; S.seed = sd; if (on) { S.ref = R; S.rel = rel; S.relAmt = 1.0f; } return generateAny (S); }
+                bss::BSettings S; S.mode = (int) sd % 3; S.fig = bss::kBFigs0 + (int) sd % kBFrasi; S.key = k; S.scale = sc; S.genre = g; S.tl = tl; S.seed = sd; if (on) { S.ref = R; S.rel = rel; S.relAmt = 1.0f; } return bss::generateBass (S);
+            };
+            auto stat = [&] (const Part& P, double& ov, double& bu, double& cl)
+            {
+                std::set<int> on; for (auto& e : P.ev) if (! e.mute && e.len > 0.1) on.insert ((int) std::lround (e.beat * 4)); int hit = 0, b = 0; for (int x : on) { hit += R->strength (x) > 0.05f; b += R->onsets (std::floor (x / 4.0), std::floor (x / 4.0) + 1) >= 2; } ov += on.empty() ? 0 : (double) hit / (double) on.size(); bu += on.empty() ? 0 : (double) b / (double) on.size();
+                if (R->kind == EK_MELODIA && me < 7 && me != 3 && me != 4) for (auto& e : P.ev) if (e.layer < 2 && e.note > 47) for (auto& r : R->n) if (std::abs (r.note - e.note) == 1 && r.beat < e.beat + 0.3 && r.beat + r.len > e.beat + 0.15) { cl += 1; break; }
+            };
+            auto A = gen (false), B = gen (true); double x = 0; stat (A, ovB[rel], buB[rel], clB); stat (B, ovA[rel], buA[rel], clA); (void) x; ++cn[rel];
+            const auto ss = scaleSet (k, sc); for (size_t i = 0; i < B.ev.size(); ++i) { const auto& e = B.ev[i]; ++notes; if (! ss[(size_t) (e.note % 12)]) { ++outS; if (outS < 6) std::printf ("  fuori scala: chi %s ascolta %s rel %s nota %d t %.2f\n", sn[me], sn[src], relName (rel), e.note, e.beat); } if (e.beat < 0 || e.beat + e.len > B.len() + 1e-6) ++poly;
+                if (me == 8 && i + 1 < B.ev.size() && e.beat + e.len > B.ev[i + 1].beat + 0.08) ++poly; if (me >= 5 && me < 8) { const auto tu = tuning (STANDARD); if (tu[(size_t) e.str] + e.fret != e.note) ++strB; for (size_t j = i + 1; j < B.ev.size() && B.ev[j].beat < e.beat + e.len - 0.02; ++j) if (B.ev[j].str == e.str && B.ev[j].layer == e.layer) { ++strB; break; } } }
+            if (B.ev.empty()) ++ecs; if (rel == R_RISPONDE && R->kind == EK_MELODIA) { ++cc; for (size_t i = 0; i < R->top.size(); ++i) { const double a = R->top[i].beat, n = i + 1 < R->top.size() ? R->top[i + 1].beat : 16; if (n - a >= 2.2) for (auto& e : B.ev) if (e.beat > a + 0.5 && e.beat < n - 0.1) { gap += 1; break; } } }
+        }
+        std::printf ("  colpi sugli attacchi dell'altro: INCASTRO %.0f%% -> %.0f%%  |  colpi dove l'altro e' fitto: RISPONDE %.0f%% -> %.0f%%, SOSTIENE %.0f%% -> %.0f%%\n", ovB[1] / cn[1] * 100, ovA[1] / cn[1] * 100, buB[2] / cn[2] * 100, buA[2] / cn[2] * 100, buB[3] / cn[3] * 100, buA[3] / cn[3] * 100);
+        std::printf ("  semitoni contro la melodia ascoltata: %.0f -> %.0f  |  %ld note\n", clB, clA, notes);
+        chk (outS == 0, "risposte sempre nella scala"); chk (poly == 0 && strB == 0, "basso a una voce, chitarra suonabile (corda e tasto giusti)"); chk (ecs == 0, "mai una parte vuota"); chk (ovA[1] / cn[1] > ovB[1] / cn[1] + 0.12, "INCASTRO aumenta gli attacchi insieme"); chk (buA[2] < buB[2] * 0.85, "RISPONDE si dirada dove l'altro suona"); chk (clA < clB * 0.35 + 1, "le seconde minori contro la melodia spariscono");
+        // MIDI Jackpot: giro esatto, poi collegamento dal vivo
+        auto a = mk (40), b = mk (7); a->duo.open(); b->duo.open(); auto f = a->exportMidi(); const auto ga = a->duo.meta(); chk (b->duo.hearFile (f), "trascino il MIDI di A in B"); b->regenerate(); chk (b->duo.meta().sig() == ga.sig() && b->duo.linked(), "B ha lo stesso giro (durate comprese) ed e' collegato");
+        juce::Thread::sleep (20); auto settle = [&] { for (int i = 0; i < 12; ++i) { a->duo.tick(); a->regenerate(); b->duo.tick(); b->regenerate(); juce::Thread::sleep (4); } };
+        settle(); const auto ka = a->settingsKey(); a->undo.beginNewTransaction(); a->setGiro (setDuration (a->giro(), 1, 2.0, a->clipLen())); a->regenerate(); juce::Thread::sleep (20); settle(); chk (b->duo.meta().tl == a->duo.meta().tl && a->settingsKey() != ka, "cambio una durata in A: B si adatta da solo");
+        chk (a->duo.partnerFollowsMe == false && a->duo.waitingId == b->duo.myId(), "A vede che B lo ascolta e propone di seguirsi"); chk (a->duo.hearLive (readPart (partFile (a->duo.waitingId))), "A segue B"); a->regenerate(); juce::Thread::sleep (20); settle(); chk (a->duo.mutual() && b->duo.mutual(), "si seguono a vicenda"); 
+        const auto s1 = a->settingsKey(), s2 = b->settingsKey(); const auto e1 = a->duo.epoch, e2 = b->duo.epoch; settle(); settle(); chk (s1 == a->settingsKey() && s2 == b->settingsKey() && e1 == a->duo.epoch && e2 == b->duo.epoch, "fermi: nessun rimbalzo");
+        juce::Thread::sleep (20); b->undo.beginNewTransaction(); b->setV ("key", 2); b->varia(); b->regenerate(); const auto kb = b->settingsKey(); juce::Thread::sleep (20); settle(); chk (a->vi ("key") == 2 && b->settingsKey() == kb, "cambio B: A lo segue, B resta come l'ho fatto");
+        b->generaGiro(); b->regenerate(); juce::Thread::sleep (20); settle(); chk (a->duo.meta().tl == b->duo.meta().tl, "GENERA GIRO in uno: l'altro prende il giro nuovo");
+        juce::MemoryBlock mb; b->getStateInformation (mb); auto c = mk (-1); c->setStateInformation (mb.getData(), (int) mb.getSize()); c->regenerate(); chk (c->duo.active() && c->duo.ref->n.size() == b->duo.ref->n.size(), "progetto riaperto: ascolta ancora"); c->duo.open(); chk (c->duo.myId() != b->duo.myId(), "traccia duplicata: nome suo");
+        { std::vector<RN> d; for (int q = 0; q < 4; ++q) for (double x : { 0.0, 1.5, 2.5 }) d.push_back ({ q * 4 + x, 0.1, 36, 0.9f, 1 }); for (int q = 0; q < 4; ++q) for (double x : { 1.0, 3.0 }) d.push_back ({ q * 4 + x, 0.1, 38, 0.8f, 1 }); for (int q = 0; q < 32; ++q) d.push_back ({ q * 0.5, 0.1, 42, 0.5f, 1 }); auto h = readMidi (write (d, 16, "d.mid")); chk (h.ok && h.ref.kind == EK_BATTERIA && ! h.giro.ok, "batteria riconosciuta: solo ritmo");
+          bss::BSettings S; S.fig = bss::kBFigs0; S.prog = { 0, 5, 2, 6 }; S.ref = std::make_shared<Ref> (h.ref); S.relAmt = 1; auto P = bss::generateBass (S); int on = 0, k = 0; for (auto& e : P.ev) { const int q = ((int) std::lround (e.beat * 4)) % 16; ++on; k += q == 0 || q == 6 || q == 10; } std::printf ("  basso con la batteria: %d note su %d insieme alla cassa\n", k, on); chk (k >= on * 0.7, "il basso va con la cassa"); }
+        chk (! readMidi (tmp.getChildFile ("nonesiste.mid")).ok, "file mancante o vuoto: errore gestito"); tmp.deleteRecursively();
+    }
     if (mode == "music")
     {   // musicalita': la battuta-tipo si ripete (giro che resta), ampiezza della velocity, rivolti, nota alta che canta
         double repSum = 0, vrSum = 0; int nP = 0, inv = 0, slots = 0, repOk = 0; float vmin = 1, vmax = 0;
@@ -210,6 +276,16 @@ int main (int argc, char** argv)
         float d = 0; for (size_t i = 0; i < ra.L.size(); ++i) d = juce::jmax (d, std::abs (ra.L[i] - rb.L[i]));
         std::printf ("BLOCCHI IRREGOLARI: differenza massima %.6f   CPU peggiore %.2f%%\n", d, worst);
     }
+    if (mode == "duo")
+    {   // duo <preset> <bpm> <uscita.wav> <midi da ascoltare o -> <relazione> [parametro valore]...
+        auto p = mk (std::atoi (argv[2])); const double bpm = std::atof (argv[3]); p->uiBpm = bpm; for (int i = 7; i + 1 < argc; i += 2) p->setV (argv[i], (float) std::atof (argv[i + 1]));
+        if (juce::String (argv[5]) != "-") { std::printf ("%s\n", p->duo.hearFile (juce::File (argv[5])) ? p->duo.status.toRawUTF8() : "NON LETTO"); p->setV ("rel", (float) std::atoi (argv[6])); p->setV ("relAmt", 0.85f); }
+        p->regenerate(); p->duo.open(); juce::String cs; for (auto& c : p->part()->chords) cs << c.name << " "; std::printf ("%s| note %d | MIDI %s\n", cs.toRawUTF8(), (int) p->part()->ev.size(), p->exportMidi().getFullPathName().toRawUTF8());
+        struct PH : juce::AudioPlayHead { double ppq = 0, bpm = 120; juce::Optional<PositionInfo> getPosition() const override { PositionInfo q; q.setIsPlaying (true); q.setPpqPosition (ppq); q.setBpm (bpm); return q; } } ph; ph.bpm = bpm; p->setPlayHead (&ph);
+        const int N = (int) (p->part()->len() * 60.0 / bpm * 48000); juce::AudioBuffer<float> all (2, N), b (2, 512); all.clear(); juce::MidiBuffer m; for (int s = 0; s + 512 <= N; s += 512) { ph.ppq = s / 48000.0 * bpm / 60.0; b.clear(); m.clear(); p->processBlock (b, m); for (int c = 0; c < 2; ++c) all.copyFrom (c, s, b, c, 0, 512); } p->setPlayHead (nullptr);
+        juce::File f (argv[4]); f.deleteFile(); juce::WavAudioFormat w; std::unique_ptr<juce::FileOutputStream> os (f.createOutputStream()); std::unique_ptr<juce::AudioFormatWriter> wr (w.createWriterFor (os.get(), 48000, 2, 24, {}, 0)); os.release(); wr->writeFromAudioSampleBuffer (all, 0, N); return 0;
+    }
+    if (mode == "export") { auto p = mk (std::atoi (argv[2])); p->duo.open(); std::printf ("%s\n", p->exportMidi().getFullPathName().toRawUTF8()); return 0; }
     if (mode == "demo")
     {   // un preset al suo tempo: demo <preset> <bpm> <secondi>
         const int i = std::atoi (argv[2]); const double bpm = std::atof (argv[3]), len = std::atof (argv[4]); auto p = mk (i);
@@ -256,7 +332,8 @@ int main (int argc, char** argv)
     if (mode == "ui")
     {
         auto p = mk (std::getenv ("JPRE") ? std::atoi (std::getenv ("JPRE")) : 7);
-        std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor()); ed->setSize (Editor::W, Editor::H);
+        if (auto* e = std::getenv ("JEAR")) { p->duo.hearFile (juce::File (e)); p->regenerate(); }
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor()); ed->setSize (Editor::W, Editor::H); if (std::getenv ("JOVER")) dynamic_cast<Editor*> (ed.get())->ear.over = true;
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
         juce::File f ("/tmp/piano_ui.png"); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat png; png.writeImageToStream (img, os);
         std::printf ("UI salvata\n");

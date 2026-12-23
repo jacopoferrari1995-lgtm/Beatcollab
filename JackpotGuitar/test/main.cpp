@@ -66,6 +66,7 @@ static int genTest()
             S.lyBase = (pat + key) % 3 == 0 ? -1 : (key % 2 ? 100 + pat % 11 : pat % 7); S.lyArp = (g + pat) % 4 == 0 ? -1 : (pat + g) % 12; S.lyLead = key % 5 == 0 ? -1 : pat % 6;
             S.arpFig = (key + pat + g) % kFigs; S.arpRit = (pat + sc + key) % kRits; S.grid = { (juce::uint16) (0x1111 * (key % 3)), 0x0f0f, (juce::uint16) (0x4444 >> (pat % 3)), 0, 0x2222 };
             S.half = (pat + key) % 4 == 0;
+            if ((key + pat) % 3 == 1) { static const double bl[7] = { 0.25, 0.5, 1, 1.5, 2, 3.5, 4 }; juce::Random q (key * 977 + sc * 31 + g * 7 + pat); for (int c = 0; c < 3 + q.nextInt (6); ++c) S.tl.push_back ({ q.nextInt (7), bl[q.nextInt (7)], q.nextInt (kStrums) }); }
             auto P = generateAny (S); auto sset = scaleSet (key, sc); auto tun = tuning (S.tuning);
             for (size_t i = 0; i < P.voic.size(); ++i)
             {
@@ -403,6 +404,15 @@ int main (int argc, char** argv)
                      keep1 ? "ok" : "NO", d.toRawUTF8(), keep2 ? "ok" : "NO", keep3 ? "ok" : "NO");
         if (! (a == b && b == c && keep1 && keep2 && keep3)) ++bad;
     }
+    if (mode == "duo")
+    {   // duo <preset> <bpm> <uscita.wav> <midi da ascoltare o -> <relazione> [parametro valore]...
+        auto p = mk (std::atoi (argv[2])); const double bpm = std::atof (argv[3]); p->uiBpm = bpm; for (int i = 7; i + 1 < argc; i += 2) p->setV (argv[i], (float) std::atof (argv[i + 1]));
+        if (juce::String (argv[5]) != "-") { std::printf ("%s\n", p->duo.hearFile (juce::File (argv[5])) ? p->duo.status.toRawUTF8() : "NON LETTO"); p->setV ("rel", (float) std::atoi (argv[6])); p->setV ("relAmt", 0.85f); }
+        p->regenerate(); p->duo.open(); juce::String cs; for (auto& c : p->part()->chords) cs << c.name << " "; std::printf ("%s| note %d | MIDI %s\n", cs.toRawUTF8(), (int) p->part()->ev.size(), p->exportMidi().getFullPathName().toRawUTF8());
+        struct PH : juce::AudioPlayHead { double ppq = 0, bpm = 120; juce::Optional<PositionInfo> getPosition() const override { PositionInfo q; q.setIsPlaying (true); q.setPpqPosition (ppq); q.setBpm (bpm); return q; } } ph; ph.bpm = bpm; p->setPlayHead (&ph);
+        const int N = (int) (p->part()->len() * 60.0 / bpm * 48000); juce::AudioBuffer<float> all (2, N), b (2, 512); all.clear(); juce::MidiBuffer m; for (int s = 0; s + 512 <= N; s += 512) { ph.ppq = s / 48000.0 * bpm / 60.0; b.clear(); m.clear(); p->processBlock (b, m); for (int c = 0; c < 2; ++c) all.copyFrom (c, s, b, c, 0, 512); } p->setPlayHead (nullptr);
+        juce::File f (argv[4]); f.deleteFile(); juce::WavAudioFormat w; std::unique_ptr<juce::FileOutputStream> os (f.createOutputStream()); std::unique_ptr<juce::AudioFormatWriter> wr (w.createWriterFor (os.get(), 48000, 2, 24, {}, 0)); os.release(); wr->writeFromAudioSampleBuffer (all, 0, N); return 0;
+    }
     if (mode == "snap")
     {
         auto p = mk (std::getenv ("JPRESET") ? std::atoi (std::getenv ("JPRESET")) : 1);
@@ -410,7 +420,8 @@ int main (int argc, char** argv)
         if (auto* t = std::getenv ("JTHEME")) skin::cur() = std::atoi (t);
         if (std::getenv ("JGRID")) p->setV ("arpFig", (float) kFigGrid);
         if (std::getenv ("JSLOT")) { p->setSlotChord (5, 3); p->setSlotOffset (2, -2); p->regenerate(); }
-        Editor ed (*p); if (std::getenv ("JBROWSE")) ed.browser.open(); if (std::getenv ("JGRID")) ed.gridEdit = true;
+        if (auto* e = std::getenv ("JEAR")) { p->duo.hearFile (juce::File (e)); p->regenerate(); }
+        Editor ed (*p); if (std::getenv ("JOVER")) ed.ear.over = true; if (std::getenv ("JBROWSE")) ed.browser.open(); if (std::getenv ("JGRID")) ed.gridEdit = true;
         auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, std::getenv ("JX2") ? 2.0f : 1.0f);
         juce::File f (argc > 2 ? argv[2] : "/tmp/gtr.png"); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
         std::printf ("snap %s\n", f.getFullPathName().toRawUTF8());

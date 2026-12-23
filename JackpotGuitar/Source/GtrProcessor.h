@@ -3,6 +3,8 @@
 #include "GtrGen.h"
 #include "GtrSynth.h"
 #include "JpLink.h"
+#include "GtrListen.h"
+#include "GtrDuo.h"
 
 namespace gtr
 {
@@ -42,10 +44,15 @@ public:
 
     // giro e seme: stanno nello stato (con annulla / ripeti)
     std::vector<int> prog() const;
+    // TIMELINE: il giro con durata e strum di ogni accordo; DUO: la parte che si ascolta
+    Cells giro() const { return giroOf (*this); } void setGiro (const Cells& c) { writeGiro (*this, c); } bool hasTimeline() const { return apvts.state.getProperty ("tl").toString().isNotEmpty(); }
+    double clipLen() const { return barsOf (vi ("bars")) * 4.0; }
+    Duo<Processor> duo { *this, "GUITAR" };
     // GIRO BLOCCATO: A CASO, GENERA GIRO e i preset non toccano accordi, tonalita', scala, lunghezza, colore e prestiti
-    bool progLocked() const { return (bool) apvts.state.getProperty ("lockProg", false); }
+    bool lockOn() const { return (bool) apvts.state.getProperty ("lockProg", false); }
+    bool progLocked() const { return lockOn() || duo.holdsGiro(); }
     void setProgLocked (bool b) { apvts.state.setProperty ("lockProg", b, nullptr); }
-    struct ProgKeep { float key = 0, scale = 0, bars = 0, perBar = 0, color = 0, borrow = 0; juce::var prog, ov, off; };
+    struct ProgKeep { float key = 0, scale = 0, bars = 0, perBar = 0, color = 0, borrow = 0; juce::var prog, ov, off, tl; };
     ProgKeep keepProg() const; void putProg (const ProgKeep&);
     void setProg (const std::vector<int>& p);
     juce::uint32 seed() const { return (juce::uint32) (int) apvts.state.getProperty ("seed", 1); }

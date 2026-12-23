@@ -4,13 +4,14 @@
 #include "Skin.h"
 #include "JackpotKit.h"
 #include "PresetBrowser.h"
+#include "GtrDuoUi.h"
 
 namespace bss
 {
 using namespace jkit;
 inline juce::String U (const char* s) { return juce::String::fromUTF8 (s); }
 
-class Editor : public juce::AudioProcessorEditor, public juce::DragAndDropContainer, private juce::Timer
+class Editor : public juce::AudioProcessorEditor, public juce::DragAndDropContainer, public juce::FileDragAndDropTarget, private juce::Timer
 {
     skin::Keep skinKeep;
 public:
@@ -34,12 +35,12 @@ public:
     jlook::SizeChip sizeChip { scaler };
     juce::OwnedArray<jkit::Knob> knobs;
     jbrowse::Browser browser;
-    juce::Rectangle<float> keyR[12], scaleR[kScales], genreR, moodR, halfR, barsR[4], perBarR[3], slotR[8], addR, remR, octR[3], neckR;
+    juce::Rectangle<float> keyR[12], scaleR[kScales], genreR, moodR, halfR, barsR[4], perBarR[3], addR, remR, octR[3], neckR;
     juce::Rectangle<float> modeR[kBModes], styleR, figR, figDiceR, ritR, ritDiceR, rotR, writeR, gridBtnR, rollR, dragR, genR, varR, rndR, playR, liveR, midiR, snapR, resetEditR, listenR, followR;
     juce::Rectangle<float> presetR, prevR, nextR, undoR, redoR, themeR;
     int hoverSlot = -1, selSlot = 0, hoverId = -1, bgTheme = -1; bool dragging = false; juce::String info;
     juce::Image bg; float bgScale = 0; void paintStatic (juce::Graphics&);
-    void setupBrowser(); void askPresetName(); void doUndo (bool redo); void slotMenu (int i, juce::Rectangle<float> at = {}); void repaintAll();
+    void setupBrowser(); void askPresetName(); void doUndo (bool redo); void repaintAll();
     void genreMenu(); void moodMenu(); void styleMenu(); void figMenu(); void ritMenu(); void askFigure(); void randomFig();
     void drawNeck (juce::Graphics&, const Part&, int slot); void drawRoll (juce::Graphics&, const Part&); void drawGrid (juce::Graphics&);
     bool gridEdit = false; int gridPaint = -1; juce::Rectangle<float> gridCell (int row, int k) const;
@@ -47,7 +48,10 @@ public:
     Part edPart; bool editing = false; int editMode = 0; std::vector<int> sel; std::vector<Ev> orig; int hitIdx = -1;
     struct Sig { double beat; int note; }; std::vector<Sig> selSig;
     juce::Rectangle<float> marquee; int rollLo = 24, rollHi = 48; int snapIdx = 0;
-    std::vector<std::pair<juce::Rectangle<float>, int>> chordLabels;
+    ChordBar<Editor> bar { *this, false, nullptr }; EarBar<Editor> ear { *this }; int who() const { return W_BASS; }
+    bool isInterestedInFileDrag (const juce::StringArray& f) override { return EarBar<Editor>::isMidi (f); }
+    void fileDragEnter (const juce::StringArray&, int, int) override { ear.over = ! dragging; repaint(); } void fileDragExit (const juce::StringArray&) override { ear.over = false; repaint(); }
+    void filesDropped (const juce::StringArray& f, int, int) override { ear.over = false; for (auto& x : f) if (x.endsWithIgnoreCase (".mid") || x.endsWithIgnoreCase (".midi")) { proc.duo.hearFile (juce::File (x)); break; } repaint(); }
     double grid() const { static const double g[4] = { 0.25, 0.5, 1.0 / 3.0, 0.0 }; return g[snapIdx]; }
     double snapB (double b) const { const double g = grid(); return g > 0 ? std::round (b / g) * g : b; }
     float bx (double b, double L) const { return rollR.getX() + (float) (b / L) * rollR.getWidth(); }

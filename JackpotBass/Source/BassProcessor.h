@@ -3,6 +3,7 @@
 #include "BassGen.h"
 #include "BassSynth.h"
 #include "JpLink.h"
+#include "GtrDuo.h"
 
 namespace bss
 {
@@ -41,6 +42,9 @@ public:
     void setV (const char* id, float real) { if (auto* p = apvts.getParameter (id)) { p->beginChangeGesture(); p->setValueNotifyingHost (p->convertTo0to1 (real)); p->endChangeGesture(); } }
 
     std::vector<int> prog() const;
+    Cells giro() const { return giroOf (*this); } void setGiro (const Cells& c) { writeGiro (*this, c); } bool hasTimeline() const { return apvts.state.getProperty ("tl").toString().isNotEmpty(); }
+    double clipLen() const { return barsOf (vi ("bars")) * 4.0; }
+    Duo<Processor> duo { *this, "BASS" };   // la parte che si ascolta
     void setProg (const std::vector<int>& p);
     juce::uint32 seed() const { return (juce::uint32) (int) apvts.state.getProperty ("seed", 1); }
     void setSeed (juce::uint32 s) { apvts.state.setProperty ("seed", (int) (s & 0x7fffffff), &undo); }

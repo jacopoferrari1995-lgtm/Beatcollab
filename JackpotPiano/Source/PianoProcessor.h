@@ -4,6 +4,7 @@
 #include "PianoGen.h"
 #include "PianoSynth.h"
 #include "JpLink.h"
+#include "GtrDuo.h"
 
 namespace pno
 {
@@ -44,12 +45,14 @@ public:
     std::vector<int> prog() const;
     void setProg (const std::vector<int>& p);   // giro a durate uguali (toglie la timeline)
     // TIMELINE: il giro con le durate e lo strum di ogni accordo
-    std::vector<PCell> giro() const; void setGiro (const std::vector<PCell>& c); bool hasTimeline() const { return apvts.state.getProperty ("tl").toString().isNotEmpty(); }
+    Duo<Processor> duo { *this, "PIANO" };   // la parte che si ascolta
+    Cells giro() const { return giroOf (*this); } void setGiro (const Cells& c) { writeGiro (*this, c); } bool hasTimeline() const { return apvts.state.getProperty ("tl").toString().isNotEmpty(); }
     double giroLen() const { double t = 0; for (auto& c : giro()) t += c.beats; return t; }
     double clipLen() const { return barsOf (juce::roundToInt (apvts.getRawParameterValue ("bars")->load())) * 4.0; }
     juce::uint32 seed() const { return (juce::uint32) (int) apvts.state.getProperty ("seed", 1); }
     void setSeed (juce::uint32 s) { apvts.state.setProperty ("seed", (int) (s & 0x7fffffff), &undo); }
-    bool progLocked() const { return (bool) apvts.state.getProperty ("lockProg", false); }
+    bool lockOn() const { return (bool) apvts.state.getProperty ("lockProg", false); }
+    bool progLocked() const { return lockOn() || duo.holdsGiro(); }
     void setProgLocked (bool b) { apvts.state.setProperty ("lockProg", b, nullptr); }
     void generaGiro(); void varia(); void aCaso();
     void applyStyle (int style);

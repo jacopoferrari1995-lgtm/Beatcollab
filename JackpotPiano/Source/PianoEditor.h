@@ -1,17 +1,17 @@
 #pragma once
 #include "PianoProcessor.h"
-#include "PianoGiro.h"
 #include "JackpotScale.h"
 #include "Skin.h"
 #include "JackpotKit.h"
 #include "PresetBrowser.h"
+#include "GtrDuoUi.h"
 
 namespace pno
 {
 using namespace jkit;
 inline juce::String U (const char* s) { return juce::String::fromUTF8 (s); }
 
-class Editor : public juce::AudioProcessorEditor, public juce::DragAndDropContainer, private juce::Timer
+class Editor : public juce::AudioProcessorEditor, public juce::DragAndDropContainer, public juce::FileDragAndDropTarget, private juce::Timer
 {
     skin::Keep skinKeep;
 public:
@@ -53,6 +53,10 @@ public:
     struct ChordDrag { int kind = 0, cell = 0; bool moved = false; float ppb = 1, x0 = 0; double d = 0; Cells orig, prev; juce::Rectangle<float> at; } cd;
     juce::Rectangle<float> cellRect (const Cells& c, int k) const { const double L = juce::jmax (0.25, cellsLen (c)); const float x = stripR.getX() + (float) (cellStart (c, k) / L) * stripR.getWidth(); return { x, stripR.getY(), (float) (c[(size_t) k].beats / L) * stripR.getWidth(), stripR.getHeight() }; }
     int stripCell (juce::Point<float> p) const { if (! stripR.contains (p)) return -1; const auto c = proc.giro(); for (int k = 0; k < (int) c.size(); ++k) if (cellRect (c, k).contains (p)) return k; return -1; }
+    EarBar<Editor> ear { *this }; int who() const { return W_PIANO; }
+    bool isInterestedInFileDrag (const juce::StringArray& f) override { return EarBar<Editor>::isMidi (f); }
+    void fileDragEnter (const juce::StringArray&, int, int) override { ear.over = ! dragging; repaint(); } void fileDragExit (const juce::StringArray&) override { ear.over = false; repaint(); }
+    void filesDropped (const juce::StringArray& f, int, int) override { ear.over = false; for (auto& x : f) if (x.endsWithIgnoreCase (".mid") || x.endsWithIgnoreCase (".midi")) { proc.duo.hearFile (juce::File (x)); break; } repaint(); }
     void commitCells (Cells c); void strumMenu(); void startChordDrag (juce::Point<float> p, int cell, juce::Rectangle<float> r, float ppb); void drawStrum (juce::Graphics&, juce::Rectangle<float>, int, juce::Colour);
     double grid() const { static const double g[4] = { 0.25, 0.5, 1.0 / 3.0, 0.0 }; return g[snapIdx]; }
     double snapB (double b) const { const double g = grid(); return g > 0 ? std::round (b / g) * g : b; }

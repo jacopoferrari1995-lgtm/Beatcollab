@@ -9,7 +9,7 @@ juce::File presetFolder()
     d.createDirectory(); return d;
 }
 static const char* kGenIds[] = { "key", "scale", "genre", "mood", "mode", "voicing", "lh", "fig", "rit", "rot", "bars", "perBar", "color", "octave",
-                                 "density", "dyn", "human", "swing", "rest", "roll", "pedal", "emb", "dbl", "borrow", "vary", "inv", "half" };
+                                 "density", "dyn", "human", "swing", "rest", "roll", "pedal", "emb", "dbl", "borrow", "vary", "inv", "half", "rel", "relAmt" };
 
 // preset: gruppo | nome. Lo stile imposta voicing, ritmo, figura, sinistra, roll, pedale, abbellimenti e doppie; il resto lo dice il preset
 const std::vector<PPreset>& presets()
@@ -87,7 +87,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
     ch ("voicing", "Voicing", vc, PV_POP); ch ("lh", "Sinistra", lh, LH_RADICE); ch ("fig", "Figura", fg, 0);
     p.push_back (std::make_unique<AudioParameterInt> (ParameterID { "rit", 1 }, "Ritmo", 0, 31, 12));
     p.push_back (std::make_unique<AudioParameterInt> (ParameterID { "rot", 1 }, "Partenza", 0, 7, 0));
-    ch ("bars", "Battute", { "1", "2", "4", "8", "16" }, 2); ch ("perBar", "Accordi per battuta", { "1", "2", "1/2" }, 0);
+    ch ("rel", "Ascolto: relazione", { "AUTO", "INCASTRO", "RISPONDE", "SOSTIENE" }, 0); fl ("relAmt", "Ascolto: quanto", 0.7f); ch ("bars", "Battute", { "1", "2", "4", "8", "16" }, 2); ch ("perBar", "Accordi per battuta", { "1", "2", "1/2" }, 0);
     ch ("color", "Colore", { "AUTO", "TRIADI", "SETTIME", "NONE", "SUS / ADD9" }, 0);
     p.push_back (std::make_unique<AudioParameterInt> (ParameterID { "octave", 1 }, "Ottava", -1, 1, 0));
     fl ("density", "Densita'", 0.5f); fl ("dyn", "Dinamica", 0.65f); fl ("human", "Umano", 0.4f); fl ("swing", "Swing", 0.0f); fl ("rest", "Pause", 0.2f);
@@ -113,39 +113,12 @@ Processor::~Processor() { stopTimer(); cancelPendingUpdate(); apvts.state.remove
 
 std::vector<int> Processor::prog() const
 {
-    std::vector<int> r; for (auto& t : juce::StringArray::fromTokens (apvts.state.getProperty ("prog", "0,5,2,6").toString(), ",", "")) if (t.trim().isNotEmpty()) r.push_back (juce::jlimit (0, 899, t.getIntValue()));
+    std::vector<int> r; for (auto& t : juce::StringArray::fromTokens (apvts.state.getProperty ("prog", "0,5,2,6").toString(), ",", "")) if (t.trim().isNotEmpty()) r.push_back (juce::jlimit (0, 1299, t.getIntValue()));
     if (r.empty()) r = { 0, 5, 2, 6 };
     if (r.size() > 8) r.resize (8);
     return r;
 }
 void Processor::setProg (const std::vector<int>& p) { juce::StringArray s; for (int x : p) s.add (juce::String (x)); apvts.state.setProperty ("prog", s.joinIntoString (","), &undo); if (hasTimeline()) apvts.state.setProperty ("tl", "", &undo); }
-static std::vector<PCell> parseTl (const juce::String& s)
-{
-    std::vector<PCell> c;
-    for (auto& t : juce::StringArray::fromTokens (s, ";", "")) { const auto v = juce::StringArray::fromTokens (t, ":", ""); if (v.size() < 3 || c.size() >= 64) continue; c.push_back ({ juce::jlimit (0, 899, v[0].getIntValue()), juce::jlimit (0.25, 64.0, v[1].getDoubleValue()), juce::jlimit (0, kStrums - 1, v[2].getIntValue()) }); }
-    return c;
-}
-std::vector<PCell> Processor::giro() const
-{
-    auto c = parseTl (apvts.state.getProperty ("tl").toString()); if (! c.empty()) return c;
-    static const double bl[3] = { 4.0, 2.0, 8.0 }; const double u = bl[juce::jlimit (0, 2, vi ("perBar"))];
-    const auto pr = prog(); const auto ov = apvts.state.getProperty ("slotOv").toString(), of = apvts.state.getProperty ("slotOff").toString();
-    if (ov.isEmpty() && of.isEmpty()) { for (int x : pr) c.push_back ({ x, u, 0 }); return c; }
-    // accordi cambiati o spostati in Guitar: tutto il clip, una cella per accordo
-    std::map<int, int> mo, mf; for (int k = 0; k < 2; ++k) for (auto& t : juce::StringArray::fromTokens (k ? of : ov, ",", "")) if (t.contains (":")) (k ? mf : mo)[t.upToFirstOccurrenceOf (":", false, false).getIntValue()] = t.fromFirstOccurrenceOf (":", false, false).getIntValue();
-    const double L = clipLen(); const int n = juce::jmax (1, (int) std::round (L / u)); std::vector<double> st;
-    for (int i = 0; i < n; ++i) st.push_back (i * u); st.push_back (L);
-    for (int i = 1; i < n; ++i) if (mf.count (i)) st[(size_t) i] = juce::jlimit (st[(size_t) i - 1] + 0.25, st[(size_t) i + 1] - 0.25, st[(size_t) i] + mf[i] * 0.25);
-    for (int i = 0; i < n; ++i) c.push_back ({ mo.count (i) ? mo[i] : pr[(size_t) (i % (int) pr.size())], st[(size_t) i + 1] - st[(size_t) i], 0 });
-    return c;
-}
-void Processor::setGiro (const std::vector<PCell>& c)
-{
-    if (c.empty()) return;
-    juce::StringArray s, pr; for (auto& x : c) { s.add (juce::String (x.code) + ":" + juce::String (x.beats, 3) + ":" + juce::String (x.strum)); if (pr.size() < 8) pr.add (juce::String (x.code)); }
-    apvts.state.setProperty ("prog", pr.joinIntoString (","), &undo); apvts.state.setProperty ("slotOv", "", &undo); apvts.state.setProperty ("slotOff", "", &undo);
-    apvts.state.setProperty ("tl", s.joinIntoString (";"), &undo);
-}
 std::array<juce::uint16, 5> Processor::grid() const
 {
     std::array<juce::uint16, 5> g { 0x0000, 0x4444, 0x2222, 0x1010, 0x0101 };
@@ -178,7 +151,7 @@ bool Processor::pullGuitar()
     undo.beginNewTransaction();
     setV ("key", (float) g.key); setV ("scale", (float) g.scale); setV ("genre", (float) g.genre); setV ("mood", (float) g.mood);
     setV ("bars", (float) g.bars); setV ("perBar", (float) g.perBar); setV ("color", (float) g.color); setV ("half", (float) g.half);
-    apvts.state.setProperty ("prog", g.prog, &undo); apvts.state.setProperty ("slotOv", g.slotOv, &undo); apvts.state.setProperty ("slotOff", g.slotOff, &undo); apvts.state.setProperty ("tl", "", &undo);
+    apvts.state.setProperty ("prog", g.prog, &undo); apvts.state.setProperty ("slotOv", g.slotOv, &undo); apvts.state.setProperty ("slotOff", g.slotOff, &undo); apvts.state.setProperty ("tl", g.tl, &undo);
     curPreset = -1;
     return true;
 }
@@ -266,7 +239,7 @@ PSettings Processor::settings() const
     S.prog = prog(); S.seed = seed(); S.half = v ("half") > 0.5f;
     auto mapOf = [this] (const char* id) { std::map<int, int> m; for (auto& t : juce::StringArray::fromTokens (apvts.state.getProperty (id).toString(), ",", "")) if (t.contains (":")) m[t.upToFirstOccurrenceOf (":", false, false).getIntValue()] = t.fromFirstOccurrenceOf (":", false, false).getIntValue(); return m; };
     S.slotOv = mapOf ("slotOv"); S.slotOff = mapOf ("slotOff");
-    if (hasTimeline()) S.tl = giro();
+    if (hasTimeline()) S.tl = giro(); S.ref = duo.ref; S.rel = vi ("rel"); S.relAmt = v ("relAmt");
     return S;
 }
 juce::String Processor::settingsKey() const
@@ -275,7 +248,7 @@ juce::String Processor::settingsKey() const
     k << S.key << "|" << S.scale << "|" << S.genre << "|" << S.mood << "|" << S.mode << "|" << S.voicing << "|" << S.lh << "|" << S.fig << "|" << S.rit << "|" << S.rot << "|" << S.figSeq << "|" << apvts.state.getProperty ("grid").toString()
       << "|" << S.bars << "|" << S.perBar << "|" << f (S.color) << "|" << S.octave << "|" << f (S.density) << "|" << f (S.dyn) << "|" << f (S.human) << "|" << f (S.swing) << "|" << f (S.space)
       << "|" << f (S.roll) << "|" << f (S.pedal) << "|" << f (S.emb) << "|" << f (S.dbl) << "|" << f (S.borrow) << "|" << f (S.vary) << "|" << f (S.inv) << "|" << (int) S.seed << "|" << apvts.state.getProperty ("prog").toString() << "|" << (int) S.half
-      << "|" << apvts.state.getProperty ("slotOv").toString() << "|" << apvts.state.getProperty ("slotOff").toString() << "|" << apvts.state.getProperty ("tl").toString();
+      << "|" << apvts.state.getProperty ("slotOv").toString() << "|" << apvts.state.getProperty ("slotOff").toString() << "|" << apvts.state.getProperty ("tl").toString() << "|" << duo.key();
     return k;
 }
 static juce::String serialize (const Part& P)
@@ -306,17 +279,18 @@ void Processor::commitEdit (const Part& p)
 void Processor::clearEdit() { undo.beginNewTransaction(); apvts.state.setProperty ("edit", "", &undo); }
 void Processor::regenerate()
 {
+    duo.sync();
     auto S = settings(); S.bpm = uiBpm.load();
     auto p = std::make_shared<Part> (generatePiano (S));
     if (edited()) deserialize (apvts.state.getProperty ("edit").toString(), *p);
-    std::atomic_store (&partPtr, std::shared_ptr<const Part> (p));
+    std::atomic_store (&partPtr, std::shared_ptr<const Part> (p)); duo.regenerated();
 }
 void Processor::prepareToPlay (double s, int) { sr = s; syn.prepare (sr); acts.reserve (4096); np = 0; lastEnd = -1; ownPpq = 0; for (auto& x : sounding) x = false; }
 
 juce::String Processor::clipName() const
 {
     const auto S = settings();
-    return juce::String ("Piano ") + noteName (S.key) + (isMinorScale (S.scale) ? "m " : " ") + pmodeName (S.mode) + " " + genreName (S.genre) + " " + pvoiceName (S.voicing) + " " + ritName (S.mode, S.rit);
+    return juce::String ("Piano ") + juce::String (noteName (S.key)).replace ("#", " diesis") + (isMinorScale (S.scale) ? " min " : " ") + pmodeName (S.mode) + " " + genreName (S.genre) + " " + pvoiceName (S.voicing) + " " + (S.mode == P_ARPEGGIO && pfigFrase (S.fig) ? juce::String (pfigOf (S.fig).name) : ritName (S.mode, S.rit));
 }
 static bool handOk (const Ev& e, int hand) { return hand < 0 || (hand == 0 ? e.layer == 0 : hand == 2 ? e.layer == 2 : e.layer != 0); }
 juce::File Processor::exportMidi (int hd)
@@ -325,7 +299,7 @@ juce::File Processor::exportMidi (int hd)
     juce::MidiFile mf; mf.setTicksPerQuarterNote ((int) T);
     juce::MidiMessageSequence meta;
     meta.addEvent (juce::MidiMessage::tempoMetaEvent ((int) (60000000.0 / juce::jmax (40.0, uiBpm.load()))), 0);
-    meta.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0); mf.addTrack (meta);
+    meta.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0); meta.addEvent (duo.midiMeta(), 0); mf.addTrack (meta);
     static const char* hn[3] = { " SX", " DX", " MELODIA" };
     const juce::String nm = clipName() + (hd >= 0 ? juce::String (hn[hd]) : juce::String());
     juce::MidiMessageSequence seq; seq.addEvent (juce::MidiMessage::textMetaEvent (3, nm), 0);
@@ -346,7 +320,7 @@ juce::File Processor::exportWav (int hd)
 {
     struct PH : juce::AudioPlayHead { double ppq = 0, bpm = 120; juce::Optional<PositionInfo> getPosition() const override { PositionInfo p; p.setIsPlaying (true); p.setPpqPosition (ppq); p.setBpm (bpm); return p; } };
     juce::MemoryBlock st; getStateInformation (st);
-    Processor q; q.setStateInformation (st.getData(), (int) st.getSize()); q.stopTimer();
+    Processor q; q.duo.linkOut = false; q.setStateInformation (st.getData(), (int) st.getSize()); q.stopTimer();
     std::atomic_store (&q.partPtr, part()); q.soloHand = hd;
     for (auto id : { "listen", "live" }) if (auto* p = q.apvts.getParameter (id)) p->setValueNotifyingHost (1.0f);
     if (auto* p = q.apvts.getParameter ("midiOut")) p->setValueNotifyingHost (0.0f);
@@ -462,16 +436,16 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
 void Processor::loadPreset (int i)
 {
     const auto& P = presets(); i = juce::jlimit (0, (int) P.size() - 1, i);
-    undo.beginNewTransaction();
-    static const juce::StringArray keep { "vol", "listen", "live", "midiOut", "play" };
+    undo.beginNewTransaction(); const bool lk = lockOn(); auto hold = std::make_unique<Duo<Processor>::Keep> (*this, progLocked());
+    static const juce::StringArray keep { "vol", "listen", "live", "midiOut", "play", "rel", "relAmt" };
     for (auto* prm : getParameters()) if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm)) if (! keep.contains (rp->getParameterID())) rp->setValueNotifyingHost (rp->getDefaultValue());
     float style = 0;
     for (auto& kv : P[(size_t) i].p) { if (juce::String (kv.first) == "style") style = kv.second; if (auto* rp = apvts.getParameter (kv.first)) rp->setValueNotifyingHost (rp->convertTo0to1 (kv.second)); }
     applyStyle ((int) style);
     static const juce::StringArray over { "voicing", "rit", "fig", "lh", "roll", "pedal", "emb", "dbl" };   // il preset vince sullo stile
     for (auto& kv : P[(size_t) i].p) if (over.contains (kv.first)) setV (kv.first, kv.second);
-    setProg (P[(size_t) i].prog); if (*P[(size_t) i].tl) setGiro (parseTl (P[(size_t) i].tl)); setSeed (1); setProgLocked (false);
-    apvts.state.setProperty ("slotOv", "", &undo); apvts.state.setProperty ("slotOff", "", &undo);
+    setProg (P[(size_t) i].prog); if (*P[(size_t) i].tl) setGiro (parseTl (P[(size_t) i].tl)); setSeed (1); setProgLocked (lk);
+    apvts.state.setProperty ("slotOv", "", &undo); apvts.state.setProperty ("slotOff", "", &undo); hold.reset();
     curPreset = i; presetName = juce::String (P[(size_t) i].name).fromFirstOccurrenceOf (" | ", false, false);
     regenerate();
 }
@@ -492,7 +466,7 @@ bool Processor::loadPresetFile (const juce::File& f)
             if (rp->getParameterID() == "vol" || rp->getParameterID() == "play") continue;
             for (auto c : t) if (c.getProperty ("id").toString() == rp->getParameterID()) rp->setValueNotifyingHost (rp->convertTo0to1 ((float) c.getProperty ("value")));
         }
-    for (auto* k : { "prog", "seed", "figSeq", "grid", "slotOv", "slotOff", "tl" }) if (t.hasProperty (k)) apvts.state.setProperty (k, t.getProperty (k), &undo);
+    for (auto* k : { "prog", "seed", "figSeq", "grid", "slotOv", "slotOff", "tl" }) if (t.hasProperty (k) || juce::String (k) == "tl") apvts.state.setProperty (k, t.getProperty (k), &undo);
     presetName = f.getFileNameWithoutExtension(); curPreset = -1; regenerate();
     return true;
 }
@@ -511,10 +485,10 @@ void Processor::setStateInformation (const void* data, int size)
     if (! apvts.state.hasProperty ("seed")) apvts.state.setProperty ("seed", 1, nullptr);
     presetName = apvts.state.getProperty ("presetName", "Init").toString(); curPreset = apvts.state.getProperty ("curPreset", -1);
     apvts.state.addListener (this);
-    undo.clearUndoHistory(); regenerate();
+    undo.clearUndoHistory(); duo.reloaded(); regenerate();
     if (following()) startTimer (700);
 }
-juce::AudioProcessorEditor* Processor::createEditor() { return new Editor (*this); }
+juce::AudioProcessorEditor* Processor::createEditor() { duo.open(); return new Editor (*this); }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new pno::Processor(); }

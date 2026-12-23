@@ -7,6 +7,8 @@
 //   ARPEGGIO fingerpicking (PIMA, Travis, arpeggi trap/emo, 6/8): le corde suonano finche' non vengono ripizzicate
 //   LEAD     frasi con motivo e risposta, note dell'accordo sui tempi forti, bend, scivolate, legati, vibrato
 // La scala dichiarata si rispetta sempre; gli accordi presi in prestito entrano solo con INTERSCAMBIO alzato.
+#include "GiroCell.h"
+#include "Idioms.h"
 #include <juce_core/juce_core.h>
 #include <vector>
 #include <array>
@@ -366,10 +368,12 @@ inline const char* modeName (int m) { static const char* n[kModes] = { "ACCORDI"
 // figura = l'ordine in cui la mano prende le voci dell'accordo. 1 = la voce piu' acuta, 2 la seconda dall'alto, 3, 4; B = basso, A = basso alternato.
 // Due cifre insieme = pizzicate insieme. La figura segue qualsiasi voicing e ricomincia a ogni cambio d'accordo.
 struct Fig { const char* name; const char* seq; };
-constexpr int kFigs = 26;
+constexpr int kFigs0 = 26, kFigs = kFigs0 + kGFrasi;   // dopo le figure vengono le FRASI di due battute, con il loro ritmo
+inline bool figFrase (int i) { return i >= kFigs0; }
 inline const Fig& figOf (int i)
 {
-    static const Fig F[kFigs] = {
+    if (i >= kFigs0) { static std::vector<std::string> q = [] { std::vector<std::string> v; for (int k = 0; k < kGFrasi; ++k) v.push_back (std::string (gfraseOf (k).a) + " | " + gfraseOf (k).b); return v; }(); static std::vector<Fig> X = [] { std::vector<Fig> v; for (int k = 0; k < kGFrasi; ++k) v.push_back ({ gfraseOf (k).name, q[(size_t) k].c_str() }); return v; }(); return X[(size_t) juce::jmin (kGFrasi - 1, i - kFigs0)]; }
+    static const Fig F[kFigs0] = {
         { "SALITA", "B 3 2 1" }, { "DISCESA", "1 2 3 B" }, { "SU E GIU'", "B 3 2 1 2 3" }, { "PEDALE ALTO", "B 1 3 1 2 1 3 1" },
         { "1-3-1-B", "1 3 1 B" }, { "1-2-4-1", "1 2 4 1" }, { "SALTI", "B 1 3 2" }, { "TRAVIS", "B 2 A 1" },
         { "ROLL A TRE", "B 2 1" }, { "PINZA", "B1 3 2 3" }, { "DIADI", "B 12 3 12" }, { "CASCATA", "1 2 3 4 B" },
@@ -379,7 +383,7 @@ inline const Fig& figOf (int i)
         // dalle canzoni: T = accordo intero arpeggiato a pennata (dal basso all'acuto, veloce come PENNATA)
         { "PENNATA E ARPEGGIO", "T 1 2 1" }, { "OSTINATO", "B 3 1 3 2 3 1 3" }, { "PEDALE BASSO", "B 1 B 2 B 3 B 2" },
         { "R&B SPEZZATO", "B 23 1 23" }, { "DISCESA LUNGA", "1 2 3 4 3 2" } };
-    return F[juce::jlimit (0, kFigs - 1, i)];
+    return F[juce::jlimit (0, kFigs0 - 1, i)];
 }
 constexpr int kFigLibera = 19, kFigGrid = 20;   // le due figure speciali (le nuove si aggiungono dopo, per non cambiare i progetti salvati)
 inline bool figSpecial (int i) { return i == kFigLibera || i == kFigGrid; }
@@ -440,6 +444,8 @@ constexpr int kColors = 11;
 inline const char* colorName (int c) { static const char* n[kColors] = { "TRIADE", "SETTIMA", "NONA", "SUS / ADD9", "SUS2", "SUS4", "ADD9", "SESTA", "7SUS4", "UNDICESIMA", "6/9" }; return n[juce::jlimit (0, kColors - 1, c)]; }
 struct Settings
 {
+    std::vector<PCell> tl;               // il giro con le durate (se c'e' vince su prog, perBar, slotOv, slotOff)
+    std::shared_ptr<const Ref> ref; int rel = 0; float relAmt = 0.7f;   // la parte che si ascolta e come si risponde
     int key = 9, scale = MINORE, genre = TRAP, mode = ARPEGGIO, pattern = 0, vstyle = V_OPEN, tuning = STANDARD;
     int bars = 4, perBar = 1;            // battute del giro; accordi per battuta: 1, 2, oppure 0 = un accordo ogni 2 battute
     float density = 0.5f, color = -1.0f; // color < 0 = quello del genere
@@ -469,7 +475,7 @@ inline const juce::StringArray& patternNames (int mode)
         { "TENUTI", "COLPI 1 E 3", "STAB R&B", "NEO SOUL", "ROLL LENTO", "SPINTE", "PIZZICATI", "SPINTA TRAP", "SWELL", "GLITCH", "POLIRITMO 3/16", "CAMPANE ALTE" },
         { "POP 8", "BALLATA", "REGGAE", "REGGAETON", "FUNK 16", "PALM MUTE", "AFRO", "6/8", "FOLK", "TRAP STRUM", "R&B 16" },
         { "SALITA", "TRAP TRISTE", "TRAVIS", "PIMA", "6/8 EMO", "TERZINE DRILL", "R&B ROLL", "HIGHLIFE", "CLASSICO", "CASCATA", "PEDALE", "DIADI" },
-        { "MELODIA", "TRAP SCURO", "DRILL", "R&B RUN", "BLUES", "LATIN", "SPAZIO", "RIFF", "SPERIMENTALE", "PLUGG", "EMO" },
+        { "MELODIA", "TRAP SCURO", "DRILL", "R&B RUN", "BLUES", "LATIN", "SPAZIO", "RIFF", "SPERIMENTALE", "PLUGG", "EMO", "HOOK" },
         { "-" } };
     return P[juce::jlimit (0, kModes - 1, mode)];
 }
