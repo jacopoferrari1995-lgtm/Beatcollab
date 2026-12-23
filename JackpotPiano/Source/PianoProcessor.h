@@ -7,7 +7,7 @@
 
 namespace pno
 {
-struct PPreset { const char* name; const char* note; std::vector<std::pair<const char*, float>> p; std::vector<int> prog; };
+struct PPreset { const char* name; const char* note; std::vector<std::pair<const char*, float>> p; std::vector<int> prog; const char* tl = ""; };
 const std::vector<PPreset>& presets();
 juce::File presetFolder();
 inline int barsOf (int idx) { static const int b[5] = { 1, 2, 4, 8, 16 }; return b[juce::jlimit (0, 4, idx)]; }
@@ -42,7 +42,11 @@ public:
     void setV (const char* id, float real) { if (auto* p = apvts.getParameter (id)) { p->beginChangeGesture(); p->setValueNotifyingHost (p->convertTo0to1 (real)); p->endChangeGesture(); } }
 
     std::vector<int> prog() const;
-    void setProg (const std::vector<int>& p);
+    void setProg (const std::vector<int>& p);   // giro a durate uguali (toglie la timeline)
+    // TIMELINE: il giro con le durate e lo strum di ogni accordo
+    std::vector<PCell> giro() const; void setGiro (const std::vector<PCell>& c); bool hasTimeline() const { return apvts.state.getProperty ("tl").toString().isNotEmpty(); }
+    double giroLen() const { double t = 0; for (auto& c : giro()) t += c.beats; return t; }
+    double clipLen() const { return barsOf (juce::roundToInt (apvts.getRawParameterValue ("bars")->load())) * 4.0; }
     juce::uint32 seed() const { return (juce::uint32) (int) apvts.state.getProperty ("seed", 1); }
     void setSeed (juce::uint32 s) { apvts.state.setProperty ("seed", (int) (s & 0x7fffffff), &undo); }
     bool progLocked() const { return (bool) apvts.state.getProperty ("lockProg", false); }
@@ -57,7 +61,7 @@ public:
     std::shared_ptr<const Part> part() const { return std::atomic_load (&partPtr); }
     void commitEdit (const Part&); void clearEdit();
     bool edited() const { return apvts.state.getProperty ("edit").toString().isNotEmpty() && apvts.state.getProperty ("editKey").toString() == settingsKey(); }
-    juce::File exportMidi (int hand = -1);   // -1 tutto, 0 sinistra, 1 destra
+    juce::File exportMidi (int hand = -1);   // -1 tutto, 0 sinistra, 1 destra, 2 solo melodia
     juce::File exportWav (int hand = -1);
     juce::String clipName() const;
     int hand = -1; bool fmtWav = false;

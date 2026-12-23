@@ -1,5 +1,6 @@
 #pragma once
 #include "PianoProcessor.h"
+#include "PianoGiro.h"
 #include "JackpotScale.h"
 #include "Skin.h"
 #include "JackpotKit.h"
@@ -34,8 +35,8 @@ public:
     jlook::SizeChip sizeChip { scaler };
     juce::OwnedArray<jkit::Knob> knobs;
     jbrowse::Browser browser;
-    juce::Rectangle<float> keyR[12], scaleR[kScales], genreR, moodR, halfR, barsR[4], perBarR[3], slotR[8], addR, remR, lockR, octR[3], kbR;
-    juce::Rectangle<float> modeR[kPModes], styleR, voiceR, secR, secDiceR, ritR, ritDiceR, rotR, writeR, gridBtnR, rollR, dragR, fmtR, handR[3], genR, varR, rndR, playR, liveR, midiR, snapR, resetEditR, listenR, followR, soundR[kPSounds];
+    juce::Rectangle<float> keyR[12], scaleR[kScales], genreR, moodR, halfR, barsR[4], perBarR[3], stripR, durR[6], splitR, mergeR, delR, strumR, addR, remR, lockR, octR[3], kbR;
+    juce::Rectangle<float> modeR[kPModes], styleR, voiceR, secR, secDiceR, ritR, ritDiceR, rotR, writeR, gridBtnR, rollR, dragR, fmtR, handR[4], genR, varR, rndR, playR, liveR, midiR, snapR, resetEditR, listenR, followR, soundR[kPSounds];
     juce::Rectangle<float> presetR, prevR, nextR, undoR, redoR, themeR;
     int hoverSlot = -1, selSlot = 0, hoverId = -1, bgTheme = -1; bool dragging = false; juce::String info;
     juce::Image bg; float bgScale = 0; void paintStatic (juce::Graphics&);
@@ -47,7 +48,12 @@ public:
     Part edPart; bool editing = false; int editMode = 0; std::vector<int> sel; std::vector<Ev> orig; int hitIdx = -1;
     struct Sig { double beat; int note; }; std::vector<Sig> selSig;
     juce::Rectangle<float> marquee; int rollLo = 36, rollHi = 84; int snapIdx = 0;
-    std::vector<std::pair<juce::Rectangle<float>, int>> chordLabels;
+    std::vector<std::pair<juce::Rectangle<float>, int>> chordLabels;   // sopra il piano roll: riquadro, cella del giro
+    // trascinare gli accordi: nel giro e sopra il piano roll (kind 1 = inizio, 2 = bordo destro)
+    struct ChordDrag { int kind = 0, cell = 0; bool moved = false; float ppb = 1, x0 = 0; double d = 0; Cells orig, prev; juce::Rectangle<float> at; } cd;
+    juce::Rectangle<float> cellRect (const Cells& c, int k) const { const double L = juce::jmax (0.25, cellsLen (c)); const float x = stripR.getX() + (float) (cellStart (c, k) / L) * stripR.getWidth(); return { x, stripR.getY(), (float) (c[(size_t) k].beats / L) * stripR.getWidth(), stripR.getHeight() }; }
+    int stripCell (juce::Point<float> p) const { if (! stripR.contains (p)) return -1; const auto c = proc.giro(); for (int k = 0; k < (int) c.size(); ++k) if (cellRect (c, k).contains (p)) return k; return -1; }
+    void commitCells (Cells c); void strumMenu(); void startChordDrag (juce::Point<float> p, int cell, juce::Rectangle<float> r, float ppb); void drawStrum (juce::Graphics&, juce::Rectangle<float>, int, juce::Colour);
     double grid() const { static const double g[4] = { 0.25, 0.5, 1.0 / 3.0, 0.0 }; return g[snapIdx]; }
     double snapB (double b) const { const double g = grid(); return g > 0 ? std::round (b / g) * g : b; }
     float bx (double b, double L) const { return rollR.getX() + (float) (b / L) * rollR.getWidth(); }

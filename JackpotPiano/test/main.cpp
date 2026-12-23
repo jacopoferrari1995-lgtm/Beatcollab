@@ -58,6 +58,7 @@ int main (int argc, char** argv)
             S.perBar = k % 4 == 0 ? 2 : k % 4 == 1 ? 0 : 1; S.space = (r % 4) * 0.3f; S.mood = (k + vc) % kMoods; S.figSeq = "B 23 1 U A 2"; S.rot = vc % 3;
             S.half = (k + vc) % 3 == 0; S.human = 0.6f; S.emb = (float) (vc % 3) * 0.4f; S.dbl = (float) (r % 3) * 0.45f; S.roll = (float) (k % 3) * 0.4f; S.pedal = (float) (vc % 2);
             S.color = (float) ((k + r) % 6) - 1.0f; S.vary = (float) (k % 4) * 0.25f;
+            if ((k + r) % 2) { static const double bl[7] = { 0.25, 0.5, 1, 1.5, 2, 3.5, 4 }; juce::Random q (k * 977 + sc * 31 + r * 7 + vc); for (int c = 0; c < 3 + q.nextInt (6); ++c) S.tl.push_back ({ q.nextInt (7), bl[q.nextInt (7)], q.nextInt (kStrums) }); }
             auto P = generatePiano (S); const auto ss = scaleSet (k, sc); ++parts;
             if (P.ev.empty()) { ++empty; if (empty < 4) std::printf ("VUOTA k%d %s %s %s rit %d\n", k, scaleName (sc), pmodeName (md), pvoiceName (vc), r); }
             std::map<int, double> endOf;
@@ -81,8 +82,48 @@ int main (int argc, char** argv)
         for (int md = 0; md < kPModes; ++md)
         {
             std::printf ("DENSITA' %-9s", pmodeName (md));
-            for (int d = 0; d <= 10; d += 2) { PSettings S; S.mode = md; S.density = d / 10.0f; S.prog = { 0, 5, 2, 6 }; S.rit = md == P_ACCORDI ? 3 : 0; S.lh = LH_BALLATA; auto P = generatePiano (S); std::printf (" %4d", (int) P.ev.size()); }
+            for (int d = 0; d <= 10; d += 2) { PSettings S; S.mode = md; S.density = d / 10.0f; S.prog = { 0, 5, 2, 6 }; S.rit = md == P_ACCORDI ? 3 : 0; S.lh = LH_BALLATA; S.fig = kPFrase0 + 5; auto P = generatePiano (S); std::printf (" %4d", (int) P.ev.size()); }
             std::printf ("\n");
+        }
+    }
+    if (mode == "giro" || mode == "all")
+    {   // timeline: durata totale costante, stato salvato e ricaricato, trascinamento vero col mouse, strum misurato
+        auto chkB = [&] (bool c, const char* t) { std::printf ("GIRO %-58s %s\n", t, c ? "ok" : "<-- !!"); if (! c) ++bad; };
+        juce::Random r (4); bool len = true, mn = true;
+        for (int it = 0; it < 4000; ++it)
+        {
+            Cells c; for (int k = 0; k < 2 + r.nextInt (6); ++k) c.push_back ({ r.nextInt (7), 0.25 * (1 + r.nextInt (32)), 0 }); const double L = cellsLen (c); const int k = r.nextInt ((int) c.size());
+            Cells o; switch (r.nextInt (5)) { case 0: o = moveStart (c, k, 0.25 * (r.nextInt (40) - 20)); break; case 1: o = setDuration (c, k, 0.25 * (1 + r.nextInt (24)), L); break; case 2: o = splitCell (c, k); break; case 3: o = mergeCell (c, k); break; default: o = removeCell (c, k); }
+            len &= std::abs (cellsLen (o) - L) < 1e-6; for (auto& x : o) mn &= x.beats > 0.2;
+        }
+        chkB (len, "4000 operazioni: lunghezza del giro invariata"); chkB (mn, "nessuna cella sotto 1/16");
+        auto p = mk (17); std::unique_ptr<juce::AudioProcessorEditor> ae (p->createEditor()); auto* ed = dynamic_cast<Editor*> (ae.get()); ed->setSize (Editor::W, Editor::H);
+        ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        const auto src = juce::Desktop::getInstance().getMainMouseSource(); const auto now = juce::Time::getCurrentTime();
+        auto drag = [&] (juce::Point<float> a, juce::Point<float> b)
+        {
+            auto me = [&] (juce::Point<float> q, bool moved) { return juce::MouseEvent (src, q, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 0, 0, 0, 0, 0, ed, ed, now, a, now, 1, moved); };
+            p->undo.beginNewTransaction(); ed->mouseDown (me (a, false)); ed->mouseDrag (me (b, true)); ed->mouseUp (me (b, true));
+        };
+        const auto c0 = p->giro(); const float ppb = ed->stripR.getWidth() / (float) cellsLen (c0); auto r1 = ed->cellRect (c0, 1);
+        drag (r1.getCentre(), r1.getCentre().translated (-ppb * 0.5f, 0)); auto c1 = p->giro();
+        chkB (std::abs (c1[0].beats - 3.5) < 1e-6 && std::abs (c1[1].beats - 4.5) < 1e-6, "trascino il secondo accordo: arriva un ottavo prima");
+        p->regenerate(); chkB (std::abs (p->part()->chordAt[1] - 3.5) < 1e-6 && std::abs (p->part()->chordAt[5 < (int) p->part()->chordAt.size() ? 5 : 1] - (p->part()->chordAt.size() > 5 ? 19.5 : 3.5)) < 1e-6, "la parte lo segue");
+        auto r2 = ed->cellRect (p->giro(), 2); drag ({ r2.getRight() - 2, r2.getCentreY() }, { r2.getRight() - 2 - ppb * 2, r2.getCentreY() }); auto c2 = p->giro();
+        chkB (std::abs (c2[2].beats - 2.0) < 1e-6 && std::abs (c2[3].beats - 6.0) < 1e-6, "bordo destro: il terzo dura mezza battuta");
+        drag (ed->cellRect (c2, 0).getCentre(), ed->cellRect (c2, 0).getCentre().translated (-ppb * 0.5f, 0)); auto c3 = p->giro();
+        chkB (c3.size() == 5 && std::abs (c3.back().beats - 0.5) < 1e-6 && c3.back().code == c3.front().code, "primo accordo a sinistra: anticipa la ripetizione");
+        ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        if (ed->chordLabels.size() > 1) { const auto lr = ed->chordLabels[1].first; const float pb = ed->rollR.getWidth() / (float) p->clipLen(); drag (lr.getCentre(), lr.getCentre().translated (pb * 0.5f, 0)); chkB (std::abs (p->giro()[0].beats - 4.0) < 1e-6, "anche sopra il piano roll"); }
+        p->undo.undo(); chkB (std::abs (p->giro()[0].beats - 3.5) < 1e-6, "annulla");
+        juce::MemoryBlock mb; p->getStateInformation (mb); auto q = mk (-1); q->setStateInformation (mb.getData(), (int) mb.getSize()); chkB (q->giro().size() == p->giro().size() && std::abs (q->giro()[0].beats - 3.5) < 1e-6, "salvato e ricaricato col progetto");
+        for (int st : { (int) ST_INSIEME, (int) ST_SU, (int) ST_SU_LENTO, (int) ST_GIU_LENTO, (int) ST_ARPEGGIATO })
+        {
+            PSettings S; S.mode = P_ACCORDI; S.rit = 0; S.human = 0; S.emb = 0; S.bpm = 120; S.key = 0; S.scale = MAGGIORE; S.tl = { { 0, 4, st }, { 3, 4, 0 } }; auto P = generatePiano (S);
+            std::vector<std::pair<int, double>> n; for (auto& e : P.ev) if (e.slot == 0 && e.beat < 3) n.push_back ({ e.note, e.beat }); std::sort (n.begin(), n.end());
+            bool up = true, dn = true; for (size_t i = 1; i < n.size(); ++i) { up &= n[i].second > n[i - 1].second; dn &= n[i].second < n[i - 1].second; }
+            const double ms = std::abs (n.back().second - n.front().second) * 500.0; std::printf ("  strum %-16s %d note in %4.0f ms\n", strumName (st), (int) n.size(), ms);
+            chkB (st == ST_INSIEME ? ms < 1 : st == ST_GIU_LENTO ? dn : up, "  ordine delle note");
         }
     }
     if (mode == "music")
@@ -114,6 +155,7 @@ int main (int argc, char** argv)
         PSettings S; S.mode = juce::SystemStats::getEnvironmentVariable ("JMODE", "0").getIntValue(); const int st = juce::SystemStats::getEnvironmentVariable ("JSTYLE", "0").getIntValue();
         const auto& sty = pstyles (S.mode)[(size_t) st];
         S.voicing = sty.voicing; S.rit = sty.rit; S.fig = sty.fig; S.lh = sty.lh; S.roll = sty.roll; S.pedal = sty.pedal; S.emb = sty.emb; S.dbl = sty.dbl; S.inv = sty.inv;
+        if (const auto tl = juce::SystemStats::getEnvironmentVariable ("JTL", ""); tl.isNotEmpty()) for (auto& t : juce::StringArray::fromTokens (tl, ";", "")) { const auto v = juce::StringArray::fromTokens (t, ":", ""); S.tl.push_back ({ v[0].getIntValue(), v[1].getDoubleValue(), v[2].getIntValue() }); }
         S.genre = juce::SystemStats::getEnvironmentVariable ("JGEN", "0").getIntValue(); S.bars = juce::SystemStats::getEnvironmentVariable ("JBARS", "4").getIntValue(); S.key = 0; S.scale = MAGGIORE; S.prog = { 0, 4, 5, 3 }; S.seed = (juce::uint32) juce::SystemStats::getEnvironmentVariable ("JSEED", "3").getIntValue(); S.human = 0;
         auto P = generatePiano (S, false);
         for (auto& c : P.chords) std::printf ("%s  ", c.name.toRawUTF8()); std::printf ("\n");
@@ -167,6 +209,13 @@ int main (int argc, char** argv)
         auto a = mk (7), b2 = mk (7); auto ra = run (*a, 4.0, 512), rb = run (*b2, 4.0, 300, true);
         float d = 0; for (size_t i = 0; i < ra.L.size(); ++i) d = juce::jmax (d, std::abs (ra.L[i] - rb.L[i]));
         std::printf ("BLOCCHI IRREGOLARI: differenza massima %.6f   CPU peggiore %.2f%%\n", d, worst);
+    }
+    if (mode == "demo")
+    {   // un preset al suo tempo: demo <preset> <bpm> <secondi>
+        const int i = std::atoi (argv[2]); const double bpm = std::atof (argv[3]), len = std::atof (argv[4]); auto p = mk (i);
+        Head h; h.bpm = bpm; p->uiBpm = bpm; p->regenerate(); p->setPlayHead (&h); Run r; const int N = (int) (len * 48000); r.L.resize ((size_t) N); r.R.resize ((size_t) N); juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
+        while (h.pos + 512 <= N) { m.clear(); p->processBlock (b, m); for (int k = 0; k < 512; ++k) { r.L[(size_t) (h.pos + k)] = b.getSample (0, k); r.R[(size_t) (h.pos + k)] = b.getSample (1, k); } h.pos += 512; }
+        p->setPlayHead (nullptr); writeWav (juce::File ("/tmp/pdemo_" + juce::String (i) + ".wav"), r);
     }
     if (mode == "sounds")
     {   // ogni suono: una scala di note tenute e un accordo, per ascoltare e misurare

@@ -18,9 +18,9 @@ const std::vector<PPreset>& presets()
     static const std::vector<PPreset> P = {
         { "INIT | Piano base", "Accordi sul giro i - VI - III - VII in La minore, gran coda.", V {}, { 0, 5, 2, 6 } },
         { "TRAP | Piano malinconico", "Triadi che si muovono poco, nota alta che canta, colpi radi e pedale lungo.", V { { "mode", P_ACCORDI }, { "style", 0 }, { "genre", TRAP }, { "key", 1 }, { "room", 0.3f } }, { 0, 5, 2, 6 } },
-        { "TRAP | Arpeggio triste", "Arpeggio a salti sul ritmo trap, tutto nel pedale.", V { { "mode", P_ARPEGGIO }, { "style", 0 }, { "genre", TRAP }, { "key", 9 }, { "room", 0.35f } }, { 5, 6, 0, 0 } },
-        { "TRAP | Plugg keys", "Ottave alte in arpeggio con il suono a campana del plugg.", V { { "mode", P_ARPEGGIO }, { "style", 10 }, { "genre", PLUGG }, { "key", 4 }, { "scale", MAGGIORE }, { "sound", S_PLUGG }, { "room", 0.35f } }, { 0, 5, 3, 4 } },
-        { "DRILL | Piano armonica", "Ostinato in terzine sulla minore armonica, scuro.", V { { "mode", P_ARPEGGIO }, { "style", 8 }, { "genre", DRILL }, { "key", 6 }, { "scale", ARMONICA }, { "room", 0.25f } }, { 0, 5, 4, 0 } },
+        { "TRAP | Arpeggio triste", "Frase 3+3+2: la nota alta si appoggia e risolve, tutto nel pedale.", V { { "mode", P_ARPEGGIO }, { "style", 0 }, { "genre", TRAP }, { "key", 9 }, { "room", 0.35f } }, { 5, 6, 0, 0 } },
+        { "TRAP | Plugg keys", "L'ottava alta che gira, con il suono a campana del plugg.", V { { "mode", P_ARPEGGIO }, { "style", 10 }, { "genre", PLUGG }, { "key", 4 }, { "scale", MAGGIORE }, { "sound", S_PLUGG }, { "room", 0.35f } }, { 0, 5, 3, 4 } },
+        { "DRILL | Piano armonica", "Note ribattute 3+3+2 sulla minore armonica, scuro.", V { { "mode", P_ARPEGGIO }, { "style", 8 }, { "genre", DRILL }, { "key", 6 }, { "scale", ARMONICA }, { "room", 0.25f } }, { 0, 5, 4, 0 } },
         { "DRILL | Melodia terzine", "Melodia in terzine che ritorna, senza sinistra (lascia spazio all'808).", V { { "mode", P_MELODIA }, { "style", 7 }, { "genre", DRILL }, { "key", 2 }, { "scale", ARMONICA } }, { 0, 5, 4, 0 } },
         { "EMO RAP | Arpeggio", "Sedicesimi che salgono e scendono, accordi aperti, verticale.", V { { "mode", P_ARPEGGIO }, { "style", 1 }, { "genre", EMO }, { "key", 4 }, { "sound", S_VERTICALE } }, { 5, 6, 0, 0 } },
         { "R&B | Neo soul", "Destra senza fondamentale con settime e none, rhodes con tremolo.", V { { "mode", P_ACCORDI }, { "style", 3 }, { "genre", NEOSOUL }, { "key", 5 }, { "scale", MAGGIORE }, { "sound", S_RHODES }, { "swing", 0.2f }, { "body", 0.45f } }, { 1, 4, 0, 5 } },
@@ -30,7 +30,7 @@ const std::vector<PPreset>& presets()
         { "GOSPEL | Due mani", "Ottave in sinistra, destra gospel in sedicesimi.", V { { "mode", P_DUEMANI }, { "style", 2 }, { "genre", GOSPEL }, { "key", 3 }, { "scale", MAGGIORE }, { "room", 0.3f } }, { 0, 5, 1, 4 } },
         { "LO-FI | Felt", "Piano felt intimo, accordi arpeggiati piano e pigri.", V { { "mode", P_ACCORDI }, { "style", 5 }, { "genre", LOFI }, { "key", 5 }, { "scale", MAGGIORE }, { "sound", S_FELT }, { "room", 0.4f }, { "swing", 0.25f } }, { 1, 4, 0, 5 } },
         { "LO-FI | Nastro", "Due mani sincopate su nastro che ondeggia.", V { { "mode", P_DUEMANI }, { "style", 5 }, { "genre", LOFI }, { "key", 2 }, { "scale", DORICA }, { "sound", S_LOFI }, { "body", 0.6f }, { "swing", 0.2f } }, { 0, 3, 0, 3 } },
-        { "LO-FI | Arpeggio", "Terze arpeggiate in shuffle, felt.", V { { "mode", P_ARPEGGIO }, { "style", 9 }, { "genre", LOFI }, { "key", 7 }, { "scale", MAGGIORE }, { "sound", S_FELT }, { "room", 0.35f } }, { 3, 2, 1, 0 } },
+        { "LO-FI | Arpeggio", "Bicordi pigri e una nota che cade, felt.", V { { "mode", P_ARPEGGIO }, { "style", 9 }, { "genre", LOFI }, { "key", 7 }, { "scale", MAGGIORE }, { "sound", S_FELT }, { "room", 0.35f } }, { 3, 2, 1, 0 } },
         { "BOOM BAP | Jazzy", "Accordi con settime e none, colpi dietro la cassa, rhodes.", V { { "mode", P_ACCORDI }, { "style", 10 }, { "genre", BOOMBAP }, { "key", 9 }, { "scale", DORICA }, { "sound", S_RHODES }, { "swing", 0.3f } }, { 0, 3, 0, 4 } },
         { "BOOM BAP | Walking", "Sinistra che cammina, destra charleston, piano verticale.", V { { "mode", P_DUEMANI }, { "style", 9 }, { "genre", BOOMBAP }, { "key", 10 }, { "scale", MAGGIORE }, { "sound", S_VERTICALE }, { "swing", 0.35f } }, { 1, 4, 0, 5 } },
         { "POP | Ballata due mani", "Sinistra in ottavi (radice, quinta, ottava), destra sui tempi.", V { { "mode", P_DUEMANI }, { "style", 0 }, { "genre", POP }, { "key", 0 }, { "scale", MAGGIORE }, { "room", 0.3f } }, { 0, 4, 5, 3 } },
@@ -44,12 +44,23 @@ const std::vector<PPreset>& presets()
         { "REGGAETON | Piano", "Colpi sul dembow, corti.", V { { "mode", P_ACCORDI }, { "style", 8 }, { "genre", REGGAETON }, { "key", 9 } }, { 0, 5, 2, 6 } },
         { "CINEMATICO | Cluster", "Grappoli con la nona tenuti, sinistra quinta vuota, stanza grande.", V { { "mode", P_ACCORDI }, { "style", 9 }, { "genre", CINEMA }, { "key", 2 }, { "room", 0.6f } }, { 0, 5, 2, 6 } },
         { "CINEMATICO | Due mani", "Ottave in sinistra, cluster tenuti in destra.", V { { "mode", P_DUEMANI }, { "style", 6 }, { "genre", CINEMA }, { "key", 7 }, { "room", 0.55f } }, { 0, 2, 6, 3 } },
-        { "CINEMATICO | Cascata", "Cascata di note dall'alto, carillon.", V { { "mode", P_ARPEGGIO }, { "style", 5 }, { "genre", CINEMA }, { "key", 4 }, { "sound", S_CARILLON }, { "room", 0.5f } }, { 0, 5, 3, 4 } },
+        { "CINEMATICO | Cascata", "Piccole cascate di sedicesimi, carillon.", V { { "mode", P_ARPEGGIO }, { "style", 5 }, { "genre", CINEMA }, { "key", 4 }, { "sound", S_CARILLON }, { "room", 0.5f } }, { 0, 5, 3, 4 } },
         { "CLASSICO | Alberti", "Basso albertino in sinistra, accordi a minime.", V { { "mode", P_DUEMANI }, { "style", 8 }, { "genre", FOLK }, { "key", 0 }, { "scale", MAGGIORE }, { "room", 0.35f } }, { 0, 3, 4, 0 } },
         { "CLASSICO | Ballata 6/8", "Arpeggio largo in terzine.", V { { "mode", P_ARPEGGIO }, { "style", 6 }, { "genre", CINEMA }, { "key", 9 }, { "room", 0.4f } }, { 0, 3, 4, 0 } },
         { "NEO SOUL | Wurli", "Accordi neo soul sul wurlitzer con tremolo.", V { { "mode", P_ACCORDI }, { "style", 3 }, { "genre", NEOSOUL }, { "key", 8 }, { "scale", MAGGIORE }, { "sound", S_WURLI }, { "body", 0.5f } }, { 3, 2, 1, 0 } },
         { "SPERIMENTALE | Quarte", "Accordi per quarte sul charleston, wurli.", V { { "mode", P_ACCORDI }, { "style", 14 }, { "genre", SPERIMENTALE }, { "key", 1 }, { "scale", DORICA }, { "sound", S_WURLI } }, { 0, 1, 0, 1 } },
-        { "PHONK | Carillon", "Arpeggio da carillon sulla frigia.", V { { "mode", P_ARPEGGIO }, { "style", 0 }, { "genre", PHONK }, { "key", 6 }, { "scale", FRIGIA }, { "sound", S_CARILLON }, { "room", 0.4f } }, { 0, 1, 0, 6 } },
+        { "PHONK | Carillon", "Arpeggio da carillon sulla frigia.", V { { "mode", P_ARPEGGIO }, { "style", 10 }, { "genre", PHONK }, { "key", 6 }, { "scale", FRIGIA }, { "sound", S_CARILLON }, { "room", 0.4f } }, { 0, 1, 0, 6 } },
+        { "ARPEGGIO | Notturno", "Ottavi larghi in sinistra, la nota alta canta. Accordi in rivolto.", V { { "mode", P_ARPEGGIO }, { "style", 2 }, { "genre", POP }, { "key", 5 }, { "scale", MAGGIORE }, { "sound", S_FELT }, { "bars", 3 }, { "room", 0.35f }, { "human", 0.45f } }, { 0, 4, 5, 3 } },
+        { "ARPEGGIO | Minimale", "Sedicesimi continui, si muove solo la voce alta.", V { { "mode", P_ARPEGGIO }, { "style", 7 }, { "genre", CINEMA }, { "key", 11 }, { "bars", 3 }, { "room", 0.4f }, { "human", 0.4f } }, { 0, 5, 2, 6 } },
+        { "ARPEGGIO | Salita e respiro", "Una corsa dal basso all'alto, poi silenzio.", V { { "mode", P_ARPEGGIO }, { "style", 14 }, { "genre", EMO }, { "key", 2 }, { "bars", 3 }, { "room", 0.4f }, { "human", 0.45f } }, { 5, 3, 0, 4 } },
+        { "GIRO | Neo soul con passaggi", "Accordi da mezza battuta e da un quarto, strum lento sugli arrivi, rhodes.", V { { "mode", P_ACCORDI }, { "style", 3 }, { "genre", NEOSOUL }, { "key", 3 }, { "scale", MAGGIORE }, { "sound", S_RHODES }, { "human", 0.5f }, { "swing", 0.15f } }, { 3, 2, 1, 0 }, "3:3:3;4:1:0;2:3.5:3;5:0.5:0;1:2:0;4:2:0;0:4:3" },
+        { "GIRO | Pop anticipato", "Il secondo e il quarto accordo arrivano un ottavo prima.", V { { "mode", P_ACCORDI }, { "style", 1 }, { "genre", POP }, { "key", 9 }, { "scale", MAGGIORE }, { "human", 0.4f } }, { 0, 4, 5, 3 }, "0:3.5:0;4:4.5:0;5:3.5:0;3:4.5:2" },
+        { "COMPOSIZIONE | Ballata", "Melodia, voci interne e sinistra in ottavi: otto battute che crescono.", V { { "mode", P_COMPO }, { "style", 0 }, { "genre", POP }, { "key", 0 }, { "scale", MAGGIORE }, { "bars", 3 }, { "room", 0.3f }, { "human", 0.45f } }, { 0, 4, 5, 3 } },
+        { "COMPOSIZIONE | Trap triste", "Hook che torna su quattro accordi, sinistra larga.", V { { "mode", P_COMPO }, { "style", 1 }, { "genre", TRAP }, { "key", 6 }, { "bars", 3 }, { "room", 0.35f }, { "human", 0.4f } }, { 0, 5, 2, 6 } },
+        { "COMPOSIZIONE | R&B", "Hook sincopato con le none sotto, rhodes.", V { { "mode", P_COMPO }, { "style", 3 }, { "genre", RNB }, { "key", 8 }, { "scale", MAGGIORE }, { "sound", S_RHODES }, { "bars", 3 }, { "human", 0.5f }, { "swing", 0.15f } }, { 3, 2, 1, 0 } },
+        { "COMPOSIZIONE | Lo-fi", "Un'eco di tre note sugli accordi pigri, felt.", V { { "mode", P_COMPO }, { "style", 4 }, { "genre", LOFI }, { "key", 5 }, { "scale", MAGGIORE }, { "sound", S_FELT }, { "bars", 3 }, { "room", 0.4f }, { "human", 0.5f }, { "swing", 0.25f } }, { 1, 4, 0, 5 } },
+        { "COMPOSIZIONE | Cinema", "Note lunghe che sospirano sopra gli arpeggi della sinistra.", V { { "mode", P_COMPO }, { "style", 6 }, { "genre", CINEMA }, { "key", 2 }, { "bars", 3 }, { "room", 0.55f }, { "human", 0.45f } }, { 0, 5, 2, 6 } },
+        { "COMPOSIZIONE | Gospel", "Melodia raddoppiata, ottave in sinistra.", V { { "mode", P_COMPO }, { "style", 5 }, { "genre", GOSPEL }, { "key", 10 }, { "scale", MAGGIORE }, { "bars", 3 }, { "room", 0.3f }, { "human", 0.45f } }, { 3, 4, 2, 5 } },
         { "MELODIA | Sola", "Solo la melodia in destra, per scrivere la tua base sopra.", V { { "mode", P_MELODIA }, { "style", 8 }, { "genre", TRAP }, { "key", 11 } }, { 0, 5, 2, 6 } },
     };
     return P;
@@ -79,7 +90,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
     ch ("bars", "Battute", { "1", "2", "4", "8", "16" }, 2); ch ("perBar", "Accordi per battuta", { "1", "2", "1/2" }, 0);
     ch ("color", "Colore", { "AUTO", "TRIADI", "SETTIME", "NONE", "SUS / ADD9" }, 0);
     p.push_back (std::make_unique<AudioParameterInt> (ParameterID { "octave", 1 }, "Ottava", -1, 1, 0));
-    fl ("density", "Densita'", 0.5f); fl ("dyn", "Dinamica", 0.6f); fl ("human", "Umano", 0.3f); fl ("swing", "Swing", 0.0f); fl ("rest", "Pause", 0.2f);
+    fl ("density", "Densita'", 0.5f); fl ("dyn", "Dinamica", 0.65f); fl ("human", "Umano", 0.4f); fl ("swing", "Swing", 0.0f); fl ("rest", "Pause", 0.2f);
     fl ("roll", "Roll", 0.15f); fl ("pedal", "Pedale", 0.85f); fl ("emb", "Abbellimenti", 0.1f); fl ("dbl", "Doppie", 0.0f); fl ("borrow", "Interscambio", 0.0f); fl ("vary", "Variazione", 0.4f); fl ("inv", "Rivolti", 0.3f);
     ch ("sound", "Suono", sn, S_GRAN);
     fl ("tone", "Tono", 0.5f); fl ("room", "Stanza", 0.25f); fl ("body", "Corpo", 0.5f); fl ("vol", "Volume", 0.0f, -36.0f, 6.0f);
@@ -107,7 +118,34 @@ std::vector<int> Processor::prog() const
     if (r.size() > 8) r.resize (8);
     return r;
 }
-void Processor::setProg (const std::vector<int>& p) { juce::StringArray s; for (int x : p) s.add (juce::String (x)); apvts.state.setProperty ("prog", s.joinIntoString (","), &undo); }
+void Processor::setProg (const std::vector<int>& p) { juce::StringArray s; for (int x : p) s.add (juce::String (x)); apvts.state.setProperty ("prog", s.joinIntoString (","), &undo); if (hasTimeline()) apvts.state.setProperty ("tl", "", &undo); }
+static std::vector<PCell> parseTl (const juce::String& s)
+{
+    std::vector<PCell> c;
+    for (auto& t : juce::StringArray::fromTokens (s, ";", "")) { const auto v = juce::StringArray::fromTokens (t, ":", ""); if (v.size() < 3 || c.size() >= 64) continue; c.push_back ({ juce::jlimit (0, 899, v[0].getIntValue()), juce::jlimit (0.25, 64.0, v[1].getDoubleValue()), juce::jlimit (0, kStrums - 1, v[2].getIntValue()) }); }
+    return c;
+}
+std::vector<PCell> Processor::giro() const
+{
+    auto c = parseTl (apvts.state.getProperty ("tl").toString()); if (! c.empty()) return c;
+    static const double bl[3] = { 4.0, 2.0, 8.0 }; const double u = bl[juce::jlimit (0, 2, vi ("perBar"))];
+    const auto pr = prog(); const auto ov = apvts.state.getProperty ("slotOv").toString(), of = apvts.state.getProperty ("slotOff").toString();
+    if (ov.isEmpty() && of.isEmpty()) { for (int x : pr) c.push_back ({ x, u, 0 }); return c; }
+    // accordi cambiati o spostati in Guitar: tutto il clip, una cella per accordo
+    std::map<int, int> mo, mf; for (int k = 0; k < 2; ++k) for (auto& t : juce::StringArray::fromTokens (k ? of : ov, ",", "")) if (t.contains (":")) (k ? mf : mo)[t.upToFirstOccurrenceOf (":", false, false).getIntValue()] = t.fromFirstOccurrenceOf (":", false, false).getIntValue();
+    const double L = clipLen(); const int n = juce::jmax (1, (int) std::round (L / u)); std::vector<double> st;
+    for (int i = 0; i < n; ++i) st.push_back (i * u); st.push_back (L);
+    for (int i = 1; i < n; ++i) if (mf.count (i)) st[(size_t) i] = juce::jlimit (st[(size_t) i - 1] + 0.25, st[(size_t) i + 1] - 0.25, st[(size_t) i] + mf[i] * 0.25);
+    for (int i = 0; i < n; ++i) c.push_back ({ mo.count (i) ? mo[i] : pr[(size_t) (i % (int) pr.size())], st[(size_t) i + 1] - st[(size_t) i], 0 });
+    return c;
+}
+void Processor::setGiro (const std::vector<PCell>& c)
+{
+    if (c.empty()) return;
+    juce::StringArray s, pr; for (auto& x : c) { s.add (juce::String (x.code) + ":" + juce::String (x.beats, 3) + ":" + juce::String (x.strum)); if (pr.size() < 8) pr.add (juce::String (x.code)); }
+    apvts.state.setProperty ("prog", pr.joinIntoString (","), &undo); apvts.state.setProperty ("slotOv", "", &undo); apvts.state.setProperty ("slotOff", "", &undo);
+    apvts.state.setProperty ("tl", s.joinIntoString (";"), &undo);
+}
 std::array<juce::uint16, 5> Processor::grid() const
 {
     std::array<juce::uint16, 5> g { 0x0000, 0x4444, 0x2222, 0x1010, 0x0101 };
@@ -140,7 +178,7 @@ bool Processor::pullGuitar()
     undo.beginNewTransaction();
     setV ("key", (float) g.key); setV ("scale", (float) g.scale); setV ("genre", (float) g.genre); setV ("mood", (float) g.mood);
     setV ("bars", (float) g.bars); setV ("perBar", (float) g.perBar); setV ("color", (float) g.color); setV ("half", (float) g.half);
-    apvts.state.setProperty ("prog", g.prog, &undo); apvts.state.setProperty ("slotOv", g.slotOv, &undo); apvts.state.setProperty ("slotOff", g.slotOff, &undo);
+    apvts.state.setProperty ("prog", g.prog, &undo); apvts.state.setProperty ("slotOv", g.slotOv, &undo); apvts.state.setProperty ("slotOff", g.slotOff, &undo); apvts.state.setProperty ("tl", "", &undo);
     curPreset = -1;
     return true;
 }
@@ -150,32 +188,32 @@ void Processor::timerCallback() { if (following()) pullGuitar(); }
 static const std::vector<int>& genreStyles (int genre, int mode)
 {
     static const std::vector<int> T[kGenres][kPModes] = {
-        /* TRAP */      { { 0, 15, 13 }, { 0, 10, 7 }, { 7 }, { 1, 4 } },
-        /* DRILL */     { { 0, 9 }, { 8 }, { 7, 6 }, { 7 } },
-        /* EMO */       { { 0, 13, 1 }, { 1, 2, 11 }, { 0, 6 }, { 0, 6 } },
-        /* R&B */       { { 2, 3 }, { 4 }, { 4 }, { 2 } },
-        /* POP */       { { 1, 12 }, { 2, 7 }, { 0, 11 }, { 0 } },
-        /* REGGAETON */ { { 8 }, { 10 }, { 11 }, { 1 } },
-        /* AFRO */      { { 11 }, { 7 }, { 11 }, { 1 } },
-        /* BOOM BAP */  { { 10, 3 }, { 9, 4 }, { 9, 5 }, { 2, 4 } },
-        /* LO-FI */     { { 5, 3 }, { 9 }, { 5 }, { 4, 2 } },
-        /* ROCK */      { { 12, 1 }, { 11 }, { 1 }, { 5 } },
-        /* FUNK */      { { 2, 6 }, { 4 }, { 1, 3 }, { 5 } },
-        /* FOLK */      { { 1, 13 }, { 6, 3 }, { 8, 11 }, { 0 } },
-        /* LATIN */     { { 11, 8 }, { 7 }, { 11 }, { 1 } },
-        /* HOUSE */     { { 6 }, { 7 }, { 10 }, { 1 } },
-        /* NEO SOUL */  { { 3, 2 }, { 4 }, { 4, 9 }, { 2 } },
-        /* PLUGG */     { { 0, 13 }, { 10, 0 }, { 7 }, { 4, 1 } },
-        /* AMAPIANO */  { { 7 }, { 4 }, { 10 }, { 1 } },
-        /* PHONK */     { { 0, 9 }, { 0, 5 }, { 7 }, { 8 } },
-        /* UK GARAGE */ { { 6, 2 }, { 4 }, { 10 }, { 1 } },
-        /* GOSPEL */    { { 4 }, { 4, 2 }, { 2 }, { 3 } },
-        /* CINEMA */    { { 9, 13 }, { 5, 6, 2 }, { 6 }, { 6 } },
-        /* HYPERPOP */  { { 12, 1 }, { 7, 5 }, { 1 }, { 5 } },
-        /* SHOEGAZE */  { { 13, 9 }, { 5, 2 }, { 6 }, { 6 } },
-        /* MIDWEST */   { { 15, 14 }, { 1, 11 }, { 0 }, { 0 } },
-        /* RAGE */      { { 0, 15 }, { 8, 0 }, { 7 }, { 8 } },
-        /* SPERIM. */   { { 14, 9 }, { 5, 8 }, { 3, 9 }, { 4 } } };
+        /* TRAP */ { { 0, 15, 13 }, { 0, 5, 10, 13 }, { 7 }, { 1, 4, 11 }, { 1, 0 } },
+        /* DRILL */ { { 0, 9 }, { 8 }, { 7, 6 }, { 7 }, { 2 } },
+        /* EMO */ { { 0, 13, 1 }, { 1, 11, 12 }, { 0, 6 }, { 0, 6 }, { 8, 1 } },
+        /* R&B */ { { 2, 3 }, { 4, 15 }, { 4 }, { 2, 12 }, { 3 } },
+        /* POP */ { { 1, 12 }, { 2, 7, 12 }, { 0, 11 }, { 0, 10 }, { 0, 8 } },
+        /* REGGAETON */ { { 8 }, { 13, 10 }, { 11 }, { 1 }, { 1, 11 } },
+        /* AFRO */ { { 11 }, { 13, 7 }, { 11 }, { 1 }, { 3, 11 } },
+        /* BOOM BAP */ { { 10, 3 }, { 9, 4, 15 }, { 9, 5 }, { 2, 4 }, { 10, 3 } },
+        /* LO-FI */ { { 5, 3 }, { 9, 15 }, { 5 }, { 4, 2 }, { 4 } },
+        /* ROCK */ { { 12, 1 }, { 11, 2 }, { 1 }, { 5 }, { 8, 11 } },
+        /* FUNK */ { { 2, 6 }, { 4, 13 }, { 1, 3 }, { 5 }, { 10, 11 } },
+        /* FOLK */ { { 1, 13 }, { 6, 3, 2 }, { 8, 11 }, { 0 }, { 9, 0 } },
+        /* LATIN */ { { 11, 8 }, { 13, 7 }, { 11 }, { 1 }, { 11, 3 } },
+        /* HOUSE */ { { 6 }, { 13, 7 }, { 10 }, { 1 }, { 11 } },
+        /* NEO SOUL */ { { 3, 2 }, { 4, 15 }, { 4, 9 }, { 2, 12 }, { 3, 5 } },
+        /* PLUGG */ { { 0, 13 }, { 10, 0, 13 }, { 7 }, { 4, 1 }, { 7, 1 } },
+        /* AMAPIANO */ { { 7 }, { 4, 13 }, { 10 }, { 1, 12 }, { 3, 11 } },
+        /* PHONK */ { { 0, 9 }, { 0, 10 }, { 7 }, { 8 }, { 1, 2 } },
+        /* UK GARAGE */ { { 6, 2 }, { 13, 4 }, { 10 }, { 1 }, { 11, 3 } },
+        /* GOSPEL */ { { 4 }, { 4, 2, 15 }, { 2 }, { 3 }, { 5 } },
+        /* CINEMA */ { { 9, 13 }, { 7, 5, 2, 14 }, { 6 }, { 6 }, { 6, 9 } },
+        /* HYPERPOP */ { { 12, 1 }, { 13, 5, 11 }, { 1 }, { 5 }, { 7, 8 } },
+        /* SHOEGAZE */ { { 13, 9 }, { 5, 14, 2 }, { 6 }, { 6 }, { 6, 8 } },
+        /* MIDWEST */ { { 15, 14 }, { 1, 11, 12 }, { 0 }, { 0 }, { 8, 0 } },
+        /* RAGE */ { { 0, 15 }, { 8, 0 }, { 7 }, { 8 }, { 1, 2 } },
+        /* SPERIM. */ { { 14, 9 }, { 5, 14, 7 }, { 3, 9 }, { 4 }, { 6, 10 } } };
     return T[juce::jlimit (0, kGenres - 1, genre)][juce::jlimit (0, kPModes - 1, mode)];
 }
 void Processor::generaGiro()
@@ -188,6 +226,8 @@ void Processor::generaGiro()
         setProg (np.prog);
         apvts.state.setProperty ("slotOv", "", &undo); apvts.state.setProperty ("slotOff", "", &undo);
         setV ("perBar", np.perBar == 2 ? 1.0f : np.perBar == 0 ? 2.0f : 0.0f);
+        const auto hr = harmonicRhythm (np.prog, np.perBar, vi ("genre"), vi ("key"), vi ("scale"), (juce::uint32) s);
+        double L = 0; for (auto& c : hr) L += c.beats; if (! hr.empty() && L <= clipLen() + 1e-6) setGiro (hr);
     }
     setSeed ((juce::uint32) s); curPreset = -1;
     juce::Random R ((juce::int64) s);
@@ -195,7 +235,7 @@ void Processor::generaGiro()
     applyStyle (L[(size_t) R.nextInt ((int) L.size())]);
     // a volte un'altra combinazione: ritmo o figura nuovi sullo stesso voicing
     if (R.nextFloat() < 0.2f) setV ("rit", (float) R.nextInt (ritCount (vi ("mode"))));
-    if (vi ("mode") == P_ARPEGGIO && R.nextFloat() < 0.2f) { int f; do f = R.nextInt (kPFigs); while (pfigSpecial (f)); setV ("fig", (float) f); }
+    if (vi ("mode") == P_ARPEGGIO && R.nextFloat() < 0.2f) { int f; do f = R.nextInt (kPFigs); while (pfigSpecial (f)); if (f < kPFrase0 && R.nextBool()) f = kPFrase0 + R.nextInt (kFrasi); setV ("fig", (float) f); }
 }
 void Processor::aCaso()
 {
@@ -226,6 +266,7 @@ PSettings Processor::settings() const
     S.prog = prog(); S.seed = seed(); S.half = v ("half") > 0.5f;
     auto mapOf = [this] (const char* id) { std::map<int, int> m; for (auto& t : juce::StringArray::fromTokens (apvts.state.getProperty (id).toString(), ",", "")) if (t.contains (":")) m[t.upToFirstOccurrenceOf (":", false, false).getIntValue()] = t.fromFirstOccurrenceOf (":", false, false).getIntValue(); return m; };
     S.slotOv = mapOf ("slotOv"); S.slotOff = mapOf ("slotOff");
+    if (hasTimeline()) S.tl = giro();
     return S;
 }
 juce::String Processor::settingsKey() const
@@ -234,7 +275,7 @@ juce::String Processor::settingsKey() const
     k << S.key << "|" << S.scale << "|" << S.genre << "|" << S.mood << "|" << S.mode << "|" << S.voicing << "|" << S.lh << "|" << S.fig << "|" << S.rit << "|" << S.rot << "|" << S.figSeq << "|" << apvts.state.getProperty ("grid").toString()
       << "|" << S.bars << "|" << S.perBar << "|" << f (S.color) << "|" << S.octave << "|" << f (S.density) << "|" << f (S.dyn) << "|" << f (S.human) << "|" << f (S.swing) << "|" << f (S.space)
       << "|" << f (S.roll) << "|" << f (S.pedal) << "|" << f (S.emb) << "|" << f (S.dbl) << "|" << f (S.borrow) << "|" << f (S.vary) << "|" << f (S.inv) << "|" << (int) S.seed << "|" << apvts.state.getProperty ("prog").toString() << "|" << (int) S.half
-      << "|" << apvts.state.getProperty ("slotOv").toString() << "|" << apvts.state.getProperty ("slotOff").toString();
+      << "|" << apvts.state.getProperty ("slotOv").toString() << "|" << apvts.state.getProperty ("slotOff").toString() << "|" << apvts.state.getProperty ("tl").toString();
     return k;
 }
 static juce::String serialize (const Part& P)
@@ -277,7 +318,7 @@ juce::String Processor::clipName() const
     const auto S = settings();
     return juce::String ("Piano ") + noteName (S.key) + (isMinorScale (S.scale) ? "m " : " ") + pmodeName (S.mode) + " " + genreName (S.genre) + " " + pvoiceName (S.voicing) + " " + ritName (S.mode, S.rit);
 }
-static bool handOk (const Ev& e, int hand) { return hand < 0 || (hand == 0 ? e.layer == 0 : e.layer != 0); }
+static bool handOk (const Ev& e, int hand) { return hand < 0 || (hand == 0 ? e.layer == 0 : hand == 2 ? e.layer == 2 : e.layer != 0); }
 juce::File Processor::exportMidi (int hd)
 {
     auto P = part(); const double T = 960;
@@ -285,7 +326,7 @@ juce::File Processor::exportMidi (int hd)
     juce::MidiMessageSequence meta;
     meta.addEvent (juce::MidiMessage::tempoMetaEvent ((int) (60000000.0 / juce::jmax (40.0, uiBpm.load()))), 0);
     meta.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0); mf.addTrack (meta);
-    static const char* hn[2] = { " SX", " DX" };
+    static const char* hn[3] = { " SX", " DX", " MELODIA" };
     const juce::String nm = clipName() + (hd >= 0 ? juce::String (hn[hd]) : juce::String());
     juce::MidiMessageSequence seq; seq.addEvent (juce::MidiMessage::textMetaEvent (3, nm), 0);
     for (auto& e : P->ev)
@@ -322,7 +363,7 @@ juce::File Processor::exportWav (int hd)
     }
     q.setPlayHead (nullptr);
     const float pk = outB.getMagnitude (0, total); if (pk > 0.98f) outB.applyGain (0.98f / pk);
-    static const char* hn[2] = { " SX", " DX" };
+    static const char* hn[3] = { " SX", " DX", " MELODIA" };
     auto dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot").getChildFile ("Piano"); dir.createDirectory();
     auto f = dir.getChildFile (juce::File::createLegalFileName (clipName() + (hd >= 0 ? juce::String (hn[hd]) : juce::String()) + " " + psoundName (vi ("sound")) + " " + juce::String (juce::roundToInt (ph.bpm)) + " bpm.wav"));
     f.deleteFile();
@@ -429,7 +470,7 @@ void Processor::loadPreset (int i)
     applyStyle ((int) style);
     static const juce::StringArray over { "voicing", "rit", "fig", "lh", "roll", "pedal", "emb", "dbl" };   // il preset vince sullo stile
     for (auto& kv : P[(size_t) i].p) if (over.contains (kv.first)) setV (kv.first, kv.second);
-    setProg (P[(size_t) i].prog); setSeed (1); setProgLocked (false);
+    setProg (P[(size_t) i].prog); if (*P[(size_t) i].tl) setGiro (parseTl (P[(size_t) i].tl)); setSeed (1); setProgLocked (false);
     apvts.state.setProperty ("slotOv", "", &undo); apvts.state.setProperty ("slotOff", "", &undo);
     curPreset = i; presetName = juce::String (P[(size_t) i].name).fromFirstOccurrenceOf (" | ", false, false);
     regenerate();
@@ -451,7 +492,7 @@ bool Processor::loadPresetFile (const juce::File& f)
             if (rp->getParameterID() == "vol" || rp->getParameterID() == "play") continue;
             for (auto c : t) if (c.getProperty ("id").toString() == rp->getParameterID()) rp->setValueNotifyingHost (rp->convertTo0to1 ((float) c.getProperty ("value")));
         }
-    for (auto* k : { "prog", "seed", "figSeq", "grid", "slotOv", "slotOff" }) if (t.hasProperty (k)) apvts.state.setProperty (k, t.getProperty (k), &undo);
+    for (auto* k : { "prog", "seed", "figSeq", "grid", "slotOv", "slotOff", "tl" }) if (t.hasProperty (k)) apvts.state.setProperty (k, t.getProperty (k), &undo);
     presetName = f.getFileNameWithoutExtension(); curPreset = -1; regenerate();
     return true;
 }
