@@ -7,7 +7,7 @@ permissions:
   contents: write
 jobs:
   au:
-    runs-on: macos-latest
+    runs-on: macos-15-intel   # le arm64 sono spesso senza posto; il build e' universale comunque
     steps:
       - uses: actions/checkout@v4
       - name: JUCE 8.0.4
