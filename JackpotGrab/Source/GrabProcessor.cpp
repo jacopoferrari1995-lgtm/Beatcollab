@@ -74,14 +74,18 @@ Settings Processor::settings() const
 void Processor::renderNow()
 {
     const juce::ScopedLock rl (renderLock); const auto S = settings(); auto s = source(); auto c = std::make_shared<Clip>(); if (s != nullptr) *c = render (s->b, s->sr, sr, S);
-    { const juce::SpinLock::ScopedLockType l (lock); clOld = cl; cl = c; } done = S; rendered = true; gen.fetch_add (1); clOld.reset();
+    { const juce::ScopedLock k (keepLock); keepC.push_back (c); } { const juce::SpinLock::ScopedLockType l (lock); cl = c; } done = S; rendered = true; gen.fetch_add (1); prune();
+}
+void Processor::prune()
+{
+    const juce::ScopedLock k (keepLock); auto go = [] (auto& v) { v.erase (std::remove_if (v.begin(), v.end(), [] (const auto& p) { return p.use_count() == 1; }), v.end()); }; go (keepS); go (keepC);
 }
 void Processor::run()
 {
     while (! threadShouldExit())
     {
         wait (30); if (threadShouldExit()) break;
-        if (recEnd.exchange (false)) finishRec();
+        prune(); if (recEnd.exchange (false)) finishRec();
         if (source() != nullptr && (! rendered || settings() != done)) renderNow();
         if (auto s = source()) { const juce::ScopedLock l (blobLock); if (blobGen != srcGen.load()) { const int g = srcGen.load(); blob = encode (*s, g); blobGen = g; } }   // il salvataggio del progetto trova l'audio gia' pronto
     }
@@ -97,7 +101,7 @@ void Processor::setSource (Buf&& b, double rate, bool timed, double ppq, double 
     auto s = std::make_shared<Source>(); s->b = std::move (b); s->sr = rate; s->timed = timed; s->ppq = ppq; s->bpm = bp; s->num = num; s->syl = syllables (s->b, rate); s->index();
     const double L = s->secs(); if (s->syl.empty()) { selA = 0; selB = L; viewA = 0; viewB = L; }
     else { selA = s->syl[0].a; selB = s->syl[0].b; viewA = juce::jmax (0.0, s->syl[0].a - 0.3); viewB = juce::jmin (L, viewA + 4.0, juce::jmax (viewA + 1.0, s->syl.back().b + 0.3)); }
-    { const juce::SpinLock::ScopedLockType l (lock); srcOld = src; src = s; } srcOld.reset(); srcGen.fetch_add (1); gen.fetch_add (1); notify();
+    { const juce::ScopedLock k (keepLock); keepS.push_back (s); } { const juce::SpinLock::ScopedLockType l (lock); src = s; } prune(); srcGen.fetch_add (1); gen.fetch_add (1); notify();
 }
 void Processor::recButton()
 {
@@ -135,7 +139,7 @@ void Processor::processBlock (Buf& buffer, juce::MidiBuffer&)
     bool isPlaying = false, hasPpq = false; double ppq = 0, bp = hostBpm.load(); int num = hostNum.load();
     if (auto* ph = getPlayHead()) if (auto pos = ph->getPosition())
     {
-        if (auto b = pos->getBpm()) if (*b > 20 && *b < 500) bp = *b; if (auto t = pos->getTimeSignature()) if (t->numerator > 0 && t->denominator > 0) num = juce::jmax (1, juce::roundToInt (t->numerator * 4.0 / t->denominator));
+        if (auto b = pos->getBpm()) if (*b > 20 && *b < 500) { bp = *b; bpmSeen = true; } if (auto t = pos->getTimeSignature()) if (t->numerator > 0 && t->denominator > 0) num = juce::jmax (1, juce::roundToInt (t->numerator * 4.0 / t->denominator));
         isPlaying = pos->getIsPlaying(); if (auto p = pos->getPpqPosition()) { ppq = *p; hasPpq = true; }
     }
     hostBpm = bp; hostNum = num; const float pk = buffer.getMagnitude (0, n); inPk = juce::jmax (pk, inPk.load() * 0.9f);
@@ -152,13 +156,13 @@ void Processor::processBlock (Buf& buffer, juce::MidiBuffer&)
         }
     }
     // ascolto
-    const juce::SpinLock::ScopedTryLockType l (lock); if (! l.isLocked()) return;
+    { const juce::SpinLock::ScopedTryLockType l (lock); if (l.isLocked()) { if (aSrc != src) aSrc = src; if (aCl != cl) aCl = cl; } }
     if (const int q = playReq.exchange (0)) { if (pl == 0) { pl = q < 0 ? 0 : q; pp = 0; pg = 1; stopping = false; } else { stopping = true; nextPl = q < 0 ? 0 : q; } }
     const float kf = 1.0f / (float) (0.006 * sr); float* d[2] = { buffer.getWritePointer (0), buffer.getWritePointer (C - 1) };
     if (pl != 0)
     {
         const bool loop = vi ("loop") > 0; const Buf* B = nullptr; double step = 1, a = 0, z = 0;
-        if (pl == 1 && cl != nullptr) { B = &cl->b; z = B->getNumSamples(); step = cl->sr / sr; } else if (pl == 2 && src != nullptr) { B = &src->b; a = selA.load() * src->sr; z = juce::jmin ((double) B->getNumSamples(), selB.load() * src->sr); step = src->sr / sr; }
+        if (pl == 1 && aCl != nullptr) { B = &aCl->b; z = B->getNumSamples(); step = aCl->sr / sr; } else if (pl == 2 && aSrc != nullptr) { B = &aSrc->b; a = selA.load() * aSrc->sr; z = juce::jmin ((double) B->getNumSamples(), selB.load() * aSrc->sr); step = aSrc->sr / sr; }
         for (int i = 0; i < n && pl != 0; ++i)
         {
             if (B != nullptr && z > a && pp < z - a) { const double x = a + pp; const float e = pl == 2 ? juce::jmin (1.0f, (float) (pp + 1) / 64.0f, (float) (z - x) / 64.0f) : 1.0f; for (int c = 0; c < C; ++c) d[c][i] += cubic (B->getReadPointer (juce::jmin (c, B->getNumChannels() - 1)), B->getNumSamples(), x) * pg * e; pp += step; }
@@ -169,14 +173,14 @@ void Processor::processBlock (Buf& buffer, juce::MidiBuffer&)
     }
     playing = pl;
     // NEL PEZZO: la clip suona al suo posto, seguendo il play della DAW
-    const bool on = vi ("inplace") > 0 && isPlaying && hasPpq && rec.load() == 0 && src != nullptr && src->timed && cl != nullptr && cl->b.getNumSamples() > 0;
+    const bool on = vi ("inplace") > 0 && isPlaying && hasPpq && rec.load() == 0 && aSrc != nullptr && aSrc->timed && aCl != nullptr && aCl->b.getNumSamples() > 0;
     if (on || placeG > 0)
     {
-        if (cl != nullptr && src != nullptr && hasPpq)
+        if (aCl != nullptr && aSrc != nullptr && hasPpq)
         {
-            const double entry = src->ppq + cl->s.selA * src->bpm / 60, x0 = (ppq - entry) * 60 / bp * cl->sr + cl->anchor, step = cl->sr / sr; const int N = cl->s.after ? cl->anchor : cl->b.getNumSamples();   // la voce attaccata c'e' gia' nella traccia
+            const double entry = aSrc->ppq + aCl->s.selA * aSrc->bpm / 60, x0 = (ppq - entry) * 60 / bp * aCl->sr + aCl->anchor, step = aCl->sr / sr; const int N = aCl->s.after ? aCl->anchor : aCl->b.getNumSamples();   // la voce attaccata c'e' gia' nella traccia
             double x = std::abs (x0 - lastPlace) < 24 ? lastPlace : x0;   // il conto riparte solo se la DAW salta
-            const float up = 1.0f / (float) (0.004 * sr); for (int i = 0; i < n; ++i, x += step) { placeG = juce::jlimit (0.0f, 1.0f, placeG + (on ? up : -up)); if (x >= 0 && x < N - 1) for (int c = 0; c < C; ++c) d[c][i] += cubic (cl->b.getReadPointer (c), N, x) * placeG; }
+            const float up = 1.0f / (float) (0.004 * sr); for (int i = 0; i < n; ++i, x += step) { placeG = juce::jlimit (0.0f, 1.0f, placeG + (on ? up : -up)); if (x >= 0 && x < N - 1) for (int c = 0; c < C; ++c) d[c][i] += cubic (aCl->b.getReadPointer (c), N, x) * placeG; }
             lastPlace = x;
         }
         else placeG = 0;
@@ -190,10 +194,17 @@ Processor::Place Processor::place (const Clip& c) const
     const double start = s->ppq + c.s.selA * s->bpm / 60 - c.anchor / c.sr * c.s.bpm / 60, bar = std::floor (start / s->num + 1e-3); if (bar < 0) return p;   // prima dell'inizio del pezzo non c'e' posto
     p.ok = true; p.bar = (int) bar + 1; p.pad = juce::jmax (0.0, (start - bar * s->num) * 60 / c.s.bpm); return p;
 }
+Buf Processor::exportBuffer (const Clip& c) const
+{   // Ableton indovina la durata delle clip arrotondandola a una potenza di due di quarti: se il file e' gia' cosi', la velocita' resta quella vera
+    const int n = c.b.getNumSamples(); const auto pl2 = place (c); const bool al = vi ("align") > 0 && pl2.ok; const double q = 60.0 / c.s.bpm * c.sr; int front = al ? (int) std::lround (pl2.pad * c.sr) : 0;
+    double beats = 4; while (beats * q < front + n - 2) beats *= 2; const int total = juce::jmax (front + n, (int) std::lround (beats * q));
+    if (! al && ! c.s.after) front = total - n;   // senza battuta di riferimento la fine del file resta il punto in cui entra la voce
+    Buf b (2, total); b.clear(); for (int k = 0; k < 2; ++k) b.copyFrom (k, front, c.b, k, 0, n); return b;
+}
 juce::File Processor::exportClip()
 {
     if (source() == nullptr) return {}; if (! rendered || settings() != done) renderNow(); auto c = clip(); if (c == nullptr || c->b.getNumSamples() == 0) return {};
-    const auto pl2 = place (*c); const bool al = vi ("align") > 0 && pl2.ok; const int pad = al ? (int) std::lround (pl2.pad * c->sr) : 0; Buf b (2, pad + c->b.getNumSamples()); b.clear(); for (int k = 0; k < 2; ++k) b.copyFrom (k, pad, c->b, k, 0, c->b.getNumSamples());
+    const auto pl2 = place (*c); const bool al = vi ("align") > 0 && pl2.ok; const Buf b = exportBuffer (*c);
     juce::String nm; if (c->s.mode == REVERSE) nm << "Reverse " << juce::String (lenName (c->s.len)).replace ("/", "-") << " batt"; else nm << "Stutter " << c->s.rep << "x" << juce::String (rateName (c->s.rate)).replace ("/", "-");
     nm << " " << juce::String (c->s.bpm, 1) << " bpm"; if (al) nm << " da batt " << pl2.bar; nm << " " << juce::Time::getCurrentTime().formatted ("%H.%M.%S");
     auto f = folder().getNonexistentChildFile (nm, ".wav"); juce::WavAudioFormat wav; std::unique_ptr<juce::OutputStream> os (f.createOutputStream()); if (os == nullptr) return {};

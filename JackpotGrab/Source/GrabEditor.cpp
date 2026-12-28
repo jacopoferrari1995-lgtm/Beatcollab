@@ -257,7 +257,7 @@ void Editor::paint (juce::Graphics& g)
     g.setFont (mf (10.5f)); g.setColour (C::text);
     // quanto dura
     const auto S = proc.settings(); const double be = S.beats(); juce::String t; if (S.mode == STUTTER) t << S.rep << U (" \xc3\x97 ") << rateName (S.rate) << "  =  "; t << (std::abs (be - std::round (be)) < 0.01 ? juce::String ((int) std::round (be)) : juce::String (be, 2)) << (be > 0.99 && be < 1.01 ? " quarto" : " quarti");
-    const auto r = S.mode == REVERSE ? juce::Rectangle<float> (650, 772, 240, 18) : juce::Rectangle<float> (912, 656, 226, 18); const auto j = juce::Justification::centredLeft; g.drawText (t, r, j); g.setColour (C::dim); g.drawText (secT (be * 60 / S.bpm) + U ("   a ") + juce::String (S.bpm, 1) + " BPM", r.translated (0, 20), j); if (src != nullptr) g.drawText (U ("pezzo scelto ") + secT (S.selB - S.selA), r.translated (0, 40), j);
+    const auto r = S.mode == REVERSE ? juce::Rectangle<float> (650, 772, 240, 18) : juce::Rectangle<float> (912, 656, 226, 18); const auto j = juce::Justification::centredLeft; g.drawText (t, r, j); g.setColour (C::dim); g.drawText (secT (be * 60 / S.bpm), r.translated (0, 20), j); g.setColour (proc.bpmSeen ? C::text : C::red); g.drawText (juce::String (S.bpm, 1) + (proc.bpmSeen ? U (" BPM da Ableton") : U (" BPM non rilevati")), r.translated (76, 20).withWidth (170), j); g.setColour (C::dim); if (src != nullptr) g.drawText (U ("pezzo scelto ") + secT (S.selB - S.selA), r.translated (0, 40), j);
 }
 void Editor::mouseDown (const juce::MouseEvent& e0)
 {
@@ -272,7 +272,7 @@ void Editor::timerCallback()
     const auto a = acc(); for (auto& k : knobs) k.k->col = k.group < 2 ? a : k.group == 2 ? C::text : C::phos; segLen->col = segRate->col = segPan->col = a; for (size_t i = 0; i < sw.size(); ++i) sw[i]->col = i < 3 ? C::phos : a;
     for (int i = 0; i < 3; ++i) { const bool on = sw[(size_t) i]->param->getValue() > 0.5f; for (auto& k : knobs) if (k.group == 3 + i && k.k->lit != on) { k.k->lit = on; k.k->repaint(); } }
     const int rs = proc.recState(); if (rs == 2) live.push_back (proc.recLevel()); if (rs > 0 || proc.playing.load() > 0) wave.repaint(); if (tick % 3 == 0) for (auto& b : btn) b->repaint();
-    juce::uint32 sig = 7; for (auto* p : proc.getParameters()) sig = sig * 31 + (juce::uint32) juce::roundToInt (p->getValue() * 10000); sig = sig * 31 + (juce::uint32) juce::roundToInt (proc.bpm() * 100) + (juce::uint32) proc.presetName.hashCode();
+    juce::uint32 sig = 7; for (auto* p : proc.getParameters()) sig = sig * 31 + (juce::uint32) juce::roundToInt (p->getValue() * 10000); sig = sig * 31 + (juce::uint32) juce::roundToInt (proc.bpm() * 100) + (juce::uint32) proc.presetName.hashCode() + (proc.bpmSeen ? 1u : 0u);
     if (sig != parSig) { parSig = sig; for (auto& k : knobs) k.k->repaint(); segLen->repaint(); segRate->repaint(); segPan->repaint(); for (auto& s : sw) s->repaint(); drag.repaint(); repaint (scaler.map ({ 24, 612, 1132, 254 })); repaint (scaler.map (presetR)); }
     static int wasRec = 0; if (rs != wasRec) { wasRec = rs; repaintAll(); }
 }

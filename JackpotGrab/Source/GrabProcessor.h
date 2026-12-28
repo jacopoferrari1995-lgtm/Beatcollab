@@ -50,12 +50,15 @@ public:
     void play (int what) { playReq.store (what); } std::atomic<int> playing { 0 }; std::atomic<double> playPos { 0 };   // secondi
     // dove va lasciata la clip: battuta (da 1) e silenzio da mettere davanti
     struct Place { bool ok = false; int bar = 1; double pad = 0; }; Place place (const Clip&) const;
-    juce::File exportClip(); juce::File lastFile;
+    Buf exportBuffer (const Clip&) const;   // la clip col silenzio intorno: lunga 4, 8, 16 o 32 quarti esatti, cosi' il warp di Ableton non la stira
+    juce::File exportClip(); juce::File lastFile; std::atomic<bool> bpmSeen { false };
     juce::UndoManager undo { 200000, 60 }; juce::AudioProcessorValueTreeState apvts;
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout layout(); void run() override; void finishRec();
     double sr = 48000; std::atomic<double> hostBpm { 120 }; std::atomic<int> hostNum { 4 }, srcGen { 0 };
-    mutable juce::SpinLock lock; SourcePtr src, srcOld; ClipPtr cl, clOld; Settings done; bool rendered = false; juce::CriticalSection renderLock;
+    mutable juce::SpinLock lock; SourcePtr src, aSrc; ClipPtr cl, aCl;   // aSrc e aCl: le copie dell'audio, che cosi' non aspetta mai e non salta blocchi
+    juce::CriticalSection keepLock; std::vector<SourcePtr> keepS; std::vector<ClipPtr> keepC; void prune();   // la memoria si libera sempre fuori dall'audio
+    Settings done; bool rendered = false; juce::CriticalSection renderLock;
     Buf recBuf; std::atomic<int> rec { 0 }, recPos { 0 }; std::atomic<bool> recEnd { false }; std::atomic<float> inPk { 0 }; bool recWithHost = false, recTimed = false; double recPpq = 0, recBpm = 120, recLast = 0; int recNum = 4;
     std::atomic<int> playReq { 0 }; int pl = 0; double pp = 0; float pg = 0; bool stopping = false; int nextPl = 0; double lastPlace = -1; float placeG = 0;
     juce::CriticalSection blobLock; juce::String blob; int blobGen = -1; juce::String encode (const Source&, int g);
