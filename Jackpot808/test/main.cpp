@@ -55,6 +55,14 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gi;
     const double sr = 48000; const int B = 512;
     const juce::String mode = argc > 1 ? juce::String (argv[1]) : juce::String();
+    if (mode == "phone")
+    {   // il verdetto preset per preset, FALLA SENTIRE, ascolto acceso e spento, export
+        auto mk = [&] { auto p = std::make_unique<Processor>(); p->setPlayConfigDetails (kSynth ? 0 : 2, 2, sr, B); p->prepareToPlay (sr, B); return p; }; int bad = 0; double ph = 0;
+        auto run = [&] (Processor& p, double sec, std::vector<float>* o = nullptr) { juce::AudioBuffer<float> b (2, B); static juce::int64 t = 0; for (int k = 0; k < (int) (sec * sr / B); ++k) { juce::MidiBuffer m; b.clear(); for (int i = 0; i < B; ++i, ++t) { const double u = std::fmod (t / sr, 0.8); if (kSynth) { if (t % (juce::int64) (0.8 * sr) == 0) { m.addEvent (juce::MidiMessage::noteOff (1, 31), i); m.addEvent (juce::MidiMessage::noteOn (1, 31, 0.9f), i); } } else { ph += 6.283185307 * (49 + 40 * std::exp (-u * 40)) / sr; const float v = 0.6f * (float) (std::exp (-u * 2.2) * std::sin (ph)); b.setSample (0, i, v); b.setSample (1, i, v); } } p.processBlock (b, m); if (k % 3 == 0) p.phoneTick(); if (o) for (int i = 0; i < B; ++i) o->push_back (b.getSample (0, i)); } };
+        for (int i = 0; i < (int) presets().size(); ++i) { auto p = mk(); p->loadPreset (i); run (*p, 4); std::printf ("%-34s %6.1f dB  %s\n", presets()[(size_t) i].name, p->ch.phoneRel.load(), std::vector<const char*> { "?", "NO", "A FATICA", "SI" }[(size_t) p->phoneVerdict()]); }
+        auto p = mk(); run (*p, 3); const int v0 = p->phoneVerdict(); p->phoneFix = true; run (*p, 25); std::printf ("FALLA SENTIRE: da %d a %d con ARMONICHE %.0f %%\n", v0, p->phoneVerdict(), p->v ("harm") * 100); bad += v0 != 1 || p->phoneVerdict() != 3 || p->phoneFix;
+        auto q = mk(); std::vector<float> a, b2, c; run (*q, 1, &a); q->ch.phoneOn = true; run (*q, 1, &b2); auto rms = [] (const std::vector<float>& x) { double e = 0; for (size_t i = x.size() / 4; i < x.size(); ++i) e += x[i] * x[i]; return 10 * std::log10 (e / x.size() + 1e-20); }; q->setNonRealtime (true); run (*q, 1); run (*q, 1, &c); std::printf ("ascolto: intera %.1f dB, telefono %.1f dB, export con telefono acceso %.1f dB\n", rms (a), rms (b2), rms (c)); bad += rms (b2) > rms (a) - 15 || std::abs (rms (c) - rms (a)) > 1.5; if (argc > 2) snap (*p, argv[2]); std::printf ("%s\n", bad ? "NO" : "TUTTO OK"); return bad;
+    }
     if (mode == "lab" && ! kSynth)
     {
         const int pr = std::getenv ("JPRESET") ? std::atoi (std::getenv ("JPRESET")) : 0;

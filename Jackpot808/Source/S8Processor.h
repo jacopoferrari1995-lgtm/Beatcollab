@@ -53,6 +53,9 @@ public:
     void setSampleRoot (float r);
     SampleData::Ptr sampleRef;   // solo dal thread dei messaggi
     std::atomic<int> panics { 0 };
+    // TELEFONO: 0 non lo so ancora, 1 no, 2 a fatica, 3 si'
+    int phoneVerdict() const { const float d = ch.phoneRel.load(); return d < -90 ? 0 : d >= -20.0f ? 3 : d >= -29.0f ? 2 : 1; }
+    bool phoneFix = false; int phoneWait = 0; void phoneTick();   // 30 volte al secondo: alza ARMONICHE a piccoli passi finche' si sente
     double sampleRate() const { return ch.sampleRate(); }
 
 private:

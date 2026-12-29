@@ -79,7 +79,7 @@ public:
     SampleView smp { *this }; EnvView env { *this }; KeysView keys { *this };
     juce::OwnedArray<jkit::Knob> knobs;
     jbrowse::Browser browser; void setupBrowser(); void askPresetName(); int hoverBtn = -1; int bgTheme = -1;
-    juce::Rectangle<float> modeR[6], invR, resetR, prevR, nextR, presetR, undoR, redoR, gmodeR[3], polyR, themeR;
+    juce::Rectangle<float> modeR[6], invR, resetR, prevR, nextR, presetR, undoR, redoR, gmodeR[3], polyR, themeR, phoneR, phoneFixR;
     void mouseMove (const juce::MouseEvent&) override;
     std::vector<Diag> diags; void diagnose();
     void presetMenu(); void openSample(); void doUndo (bool redo);

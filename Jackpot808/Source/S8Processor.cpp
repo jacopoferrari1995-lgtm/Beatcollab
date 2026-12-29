@@ -191,6 +191,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
         if (kSynth) { juce::MidiBuffer part; for (const auto ev : midi) if (ev.samplePosition >= off && ev.samplePosition < off + m) part.addEvent (ev.getMessage(), ev.samplePosition - off); syn.render (L + off, R + off, m, part, ss); }
         ch.process (L + off, R + off, m, kL ? kL + off : nullptr, kR ? kR + off : nullptr, cs);
     }
+    ch.phone (L, R, N, isNonRealtime());
     for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, N);
     // protezione da live: NaN o un suono enorme che si autoalimenta -> muto e ripartenza pulita; tetto a +6 dBFS
     bool broken = false; float pkO = 0;
@@ -229,6 +230,11 @@ bool Processor::loadSample (const juce::File& f, juce::String& err)
     if (f.getSize() > 24 * 1024 * 1024) { err = "File troppo grande (massimo 24 MB)"; return false; }
     juce::MemoryBlock mb; if (! f.loadFileAsData (mb)) { err = "Non riesco a leggere il file"; return false; }
     return loadSampleData (mb.getData(), mb.getSize(), f.getFileNameWithoutExtension(), err);
+}
+void Processor::phoneTick()
+{
+    if (! phoneFix) return; if (++phoneWait < 24) return; phoneWait = 0;
+    const float h = v ("harm"); if (phoneVerdict() == 3 || h >= 0.9f) { phoneFix = false; return; } if (phoneVerdict() == 0) return; setV ("harm", juce::jmin (0.9f, h + 0.08f));
 }
 void Processor::clearSample() { syn.setSample (nullptr); sampleRef = nullptr; }
 void Processor::setSampleRoot (float r)

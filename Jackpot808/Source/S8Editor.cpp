@@ -331,6 +331,7 @@ void Editor::resized()
     put ("knock", 384, a); put ("knockHz", 458, a); put ("topHz", 532, a);
     put ("drive", 628, a);
     for (int m = 0; m < 6; ++m) modeR[m] = { 708.0f + (m % 3) * 64, (float) a + 16 + (m / 3) * 30, 60, 24 };
+    phoneR = { 706, (float) b + 6, 192, 34 }; phoneFixR = { 706, (float) b + 48, 192, 34 };
     put ("harm", 44, b); put ("duck", 140, b); put ("rel", 214, b); put ("mono", 310, b);
     put ("ceil", 940, b); put ("out", 1014, b);
     if (kSynth)
@@ -424,7 +425,7 @@ void Editor::paintStatic (juce::Graphics& g)
     auto grp = [&] (float x, float y, float w, const char* t) { g.setColour (C::phos.withAlpha (0.45f)); g.fillRect (x, y + 12, w, 1.0f); g.setFont (s8mono (10)); g.setColour (C::dim); g.drawText (t, juce::Rectangle<float> (x, y, w, 12), juce::Justification::centred); };
     const float a = (float) deckY + 10, b = (float) deckY + 138;
     grp (44, a, 148, "TRANSIENTI"); grp (214, a, 148, kSynth ? "SUB" : "SUB (RINFORZO)"); grp (384, a, 222, "TONO"); grp (628, a, 270, "SATURAZIONE (SUB PULITO)");
-    grp (44, b, 74, "TELEFONI"); grp (140, b, 148, "CASSA IN SIDECHAIN"); grp (310, b, 74, "STEREO"); grp (940, b, 210, "USCITA");
+    grp (44, b, 74, "ARMONICHE"); grp (140, b, 148, "CASSA IN SIDECHAIN"); grp (310, b, 74, "STEREO"); grp (940, b, 210, "USCITA"); grp (406, b, 492, "SUL TELEFONO SI SENTE?");
     if (cyberT)
     {
         for (float y = 0; y < Hf; y += 3) { g.setColour (juce::Colours::black.withAlpha (0.10f)); g.fillRect (0.0f, y, Wf, 1.0f); }
@@ -480,6 +481,16 @@ void Editor::paint (juce::Graphics& g)
         for (int m = 0; m < 3; ++m) chipBtn (g, gmodeR[m], gm[m], juce::roundToInt (proc.v ("s_gmode")) == m, C::magenta, 10);
         chipBtn (g, polyR, proc.v ("s_poly") > 0.5f ? "POLY (6 VOCI)" : "MONO", proc.v ("s_poly") > 0.5f, C::violet, 10.5f);
     }
+    {   // il verdetto del telefono
+        const int vd = proc.phoneVerdict(); const float d = proc.ch.phoneRel.load(); const bool on = proc.ch.phoneOn.load(); const auto c = vd == 3 ? C::phos : vd == 2 ? C::yellow : vd == 1 ? C::red : C::dim; const float y = phoneR.getY();
+        static const char* w[4] = { "ASCOLTO...", "NO", "A FATICA", "SI'" }; static const char* w2[4] = { "Fai suonare l'808 qualche secondo.", "Resta solo il sub: dal telefono sparisce.", "Si intuisce, ma sotto il beat si perde.", "La nota arriva anche dalle casse piccole." };
+        const auto big = jlook::logo (vd == 0 ? 17.0f : 26.0f); g.setFont (big); g.setColour (c); g.drawText (w[vd], juce::Rectangle<float> (406, y - 2, 286, 34), juce::Justification::centredLeft);
+        g.setFont (s8mono (11.5f)); g.setColour (C::text); g.drawFittedText (proc.phoneFix ? "Alzo ARMONICHE finche' si sente..." : w2[vd], juce::Rectangle<int> (406, (int) y + 34, 286, 18), juce::Justification::centredLeft, 1);
+        const juce::Rectangle<float> r (406, y + 60, 286, 12); g.setColour (juce::Colour (0xff0b0816)); g.fillRect (r); auto X = [&r] (float db) { return r.getX() + r.getWidth() * juce::jlimit (0.0f, 1.0f, (db + 50.0f) / 44.0f); };
+        if (vd > 0) { g.setColour (c.withAlpha (0.85f)); g.fillRect (r.withRight (X (d))); } g.setColour (C::text.withAlpha (0.8f)); g.fillRect (X (-20) - 1, r.getY() - 3, 2.0f, r.getHeight() + 6); g.setFont (s8mono (10)); g.setColour (C::dim); g.drawText ("da qui si sente", juce::Rectangle<float> (X (-20) - 100, r.getBottom() + 3, 200, 12), juce::Justification::centred);
+        chipBtn (g, phoneR, on ? "STAI SENTENDO IL TELEFONO" : "ASCOLTA DAL TELEFONO", on, C::yellow, 10.5f); chipBtn (g, phoneFixR, proc.phoneFix ? "FERMA" : "FALLA SENTIRE", proc.phoneFix, vd == 1 || vd == 2 ? C::magenta : C::dim, 10.5f);
+        if (on) { g.setFont (s8mono (10)); g.setColour (C::yellow); g.drawText ("solo ascolto: l'export resta intero", juce::Rectangle<float> (690, phoneFixR.getBottom() + 4, 222, 12), juce::Justification::centred); }
+    }
     {   // clipper e uscita
         const float gr = proc.ch.uiGrClip.load(); auto r = juce::Rectangle<float> (1100, (float) deckY + 30, 44, (float) (H - deckY - 96));
         g.setColour (juce::Colour (0xff0b0816)); g.fillRect (r);
@@ -503,6 +514,8 @@ void Editor::mouseDown (const juce::MouseEvent& e)
         for (int m = 0; m < 3; ++m) if (gmodeR[m].contains (p)) { proc.setV ("s_gmode", (float) m); repaint(); return; }
         if (polyR.contains (p)) { proc.setV ("s_poly", proc.v ("s_poly") > 0.5f ? 0.0f : 1.0f); repaint(); return; }
     }
+    if (phoneR.contains (p)) { proc.ch.phoneOn = ! proc.ch.phoneOn.load(); repaint(); return; }
+    if (phoneFixR.contains (p)) { proc.phoneFix = ! proc.phoneFix && proc.phoneVerdict() != 3; proc.phoneWait = 0; repaint(); return; }
     if (undoR.contains (p)) { doUndo (false); return; }
     if (redoR.contains (p)) { doUndo (true); return; }
     if (invR.contains (p)) { proc.setV ("inv", proc.v ("inv") > 0.5f ? 0.0f : 1.0f); repaint(); return; }
@@ -518,7 +531,7 @@ void Editor::mouseMove (const juce::MouseEvent& e)
 {
     const auto p = e.position / scaler.s; const int h = themeR.contains (p) ? 9 : -1;
     if (h != hoverBtn) { hoverBtn = h; repaint (scaler.map (themeR.toNearestInt().expanded (4))); }
-    setMouseCursor (themeR.contains (p) || presetR.contains (p) || prevR.contains (p) || nextR.contains (p) || undoR.contains (p) || redoR.contains (p) || invR.contains (p) ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+    setMouseCursor (themeR.contains (p) || presetR.contains (p) || prevR.contains (p) || nextR.contains (p) || phoneR.contains (p) || phoneFixR.contains (p) || undoR.contains (p) || redoR.contains (p) || invR.contains (p) ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
 }
 void Editor::setupBrowser()
 {
@@ -611,6 +624,7 @@ void Editor::timerCallback()
     ++frame;
     if (browser.isVisible()) return;
     if (bgTheme != skin::cur() && bgTheme >= 0) { skin::apply(); C::sync(); repaint(); }
+    proc.phoneTick(); if (frame % 6 == 0) repaint (scaler.map (juce::Rectangle<int> (396, deckY + 150, 516, 100)));
     auto& C = proc.ch;
     if (! kSynth)
     {

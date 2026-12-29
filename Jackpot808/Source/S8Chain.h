@@ -82,7 +82,7 @@ public:
         lr (xLo, LT::lowpass, 90, so); lr (xLoH, LT::highpass, 90, so); lr (xHi, LT::lowpass, 400, so); lr (xHiH, LT::highpass, 400, so); lr (apL, LT::lowpass, 400, so); lr (apH, LT::highpass, 400, so);
         lr (hHp, LT::highpass, 85, so); lr (sideLp, LT::lowpass, 120, sb); lr (midLp, LT::lowpass, 120, sb);
         for (int k = 0; k < 4; ++k) { lr (monoLp[k], LT::lowpass, monoHz[k + 1], sb); }
-        tuner.prepare (sr);
+        tuner.prepare (sr); phonePrepare();
         auto lp150 = juce::dsp::IIR::Coefficients<float>::makeLowPass (sr, 150.0f, 0.707f); kLp.coefficients = lp150; bLp.coefficients = lp150; kLp.reset(); bLp.reset();
         sp1.set (0, sr, 110, 0.54, 0); sp2.set (0, sr, 110, 1.31, 0); sp1.reset(); sp2.reset();
         for (auto* q : { &shelf, &bell, &topF }) q->reset();
@@ -320,7 +320,24 @@ public:
     }
     double sampleRate() const { return sr; }
 
+    // ---------------- TELEFONO: quanto resta dell'808 su un altoparlante piccolo, sempre misurato; ascolto a comando (mai nell'export)
+    std::atomic<bool> phoneOn { false }; std::atomic<float> phoneRel { -100 };   // dB fra quello che esce dal telefono e l'808 intera; -100 = non ancora sentita
+    void phone (float* L, float* R, int N, bool offline)
+    {
+        const bool on = phoneOn.load() && ! offline; const float st = 1.0f / (float) (0.02 * sr);
+        for (int i = 0; i < N; ++i)
+        {
+            const float m = 0.5f * (L[i] + R[i]); float x = m; for (auto& f : ph1) x = f.run (x, 0); x = std::tanh (x * 1.4f) / 1.4f;
+            phF += ((double) m * m - phF) * phK; phP += ((double) x * x - phP) * phK; phX = on ? juce::jmin (1.0f, phX + st) : juce::jmax (0.0f, phX - st);
+            if (phX > 0) { const float g = phX * phX * (3 - 2 * phX); L[i] += (x * 1.6f - L[i]) * g; R[i] += (x * 1.6f - R[i]) * g; }
+        }
+        if (phF > 1e-5) { const float d = (float) (10 * std::log10 ((phP + 1e-12) / phF)); phA = phA < -90 ? d : phA + (d - phA) * juce::jmin (1.0f, (float) (N / sr / 0.6)); phoneRel = phA; }
+    }
+    void phoneReset() { phA = -100; phoneRel = -100; }
+
 private:
+    Bq ph1[4]; double phF = 0, phP = 0, phK = 0.0002; float phX = 0, phA = -100;
+    void phonePrepare() { ph1[0].set (1, sr, 190, 0.54, 0); ph1[1].set (1, sr, 190, 1.31, 0); ph1[2].set (2, sr, 2600, 0.9, 4); ph1[3].set (0, sr, 13000, 0.7, 0); for (auto& f : ph1) f.reset(); phF = phP = 0; phK = 1.0 - std::exp (-1.0 / (0.12 * sr)); phoneReset(); }
     void design (bool)
     {
         shelf.set (3, sr, 70, 0.7, sm.subDb); bell.set (2, sr, sm.knockHz, 1.2, sm.knock); topF.set (0, sr, juce::jmin (sm.topHz, (float) (sr * 0.45)), 0.707, 0);
