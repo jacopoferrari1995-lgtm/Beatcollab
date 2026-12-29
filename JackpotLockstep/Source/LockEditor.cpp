@@ -4,8 +4,9 @@ namespace lk
 {
 namespace K = neo::K; static juce::String U (const char* s) { return juce::String::fromUTF8 (s); }
 static void box (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour (c); if (skin::cb()) g.fillRect (r); else g.fillRoundedRectangle (r, 7); }
-static juce::Colour well() { return skin::cb() ? juce::Colour (0xff111111) : K::disp1.darker (0.35f); }
-static juce::Colour leadCol() { return skin::cb() ? skin::card0() : K::cyan; }
+static juce::Colour well() { return skin::cb() ? juce::Colour (0xff111111) : K::ink.getPerceivedBrightness() < 0.5f ? juce::Colour (0xff1c1a24) : K::disp1.darker (0.35f); }
+static juce::Colour leadCol() { return skin::cb() ? skin::card0() : K::ink.getPerceivedBrightness() < 0.5f ? K::cyan.brighter (0.6f) : K::cyan; }
+static juce::Colour wellAcc() { return K::ink.getPerceivedBrightness() < 0.5f && ! skin::cb() ? K::accent.brighter (0.5f) : K::accent; }
 static juce::Colour pageInk() { return skin::cb() ? skin::INK : K::ink; }
 static juce::Colour pageAcc() { return skin::cb() ? juce::Colour (0xffa3140a) : K::accent; }
 static juce::Colour onWell() { return juce::Colour (0xfff2efe8); }
@@ -43,7 +44,7 @@ void Board::paint (juce::Graphics& g)
         words (g, st == 0 ? U ("Fai partire la canzone una volta.") : U ("Sto ascoltando"), { 0, h * 0.5f - 46, w, 44 }, jlook::ui (28, 1), ink, juce::Justification::centred);
         words (g, st == 0 ? U ("Questa voce la imparo mentre passa, e poi la rimetto a posto da solo.") : U ("quando ti fermi la metto a posto"), { 0, h * 0.5f + 2, w, 26 }, jlook::ui (16, 1), ink.withAlpha (0.6f), juce::Justification::centred); return;
     }
-    const auto& M = *V->me; const bool lead = V->role == LEAD || V->lead == nullptr; const bool cut = p.value ("gap") > 0.05f; const auto cA = leadCol(), cB = K::accent;
+    const auto& M = *V->me; const bool lead = V->role == LEAD || V->lead == nullptr; const bool cut = p.value ("gap") > 0.05f; const auto cA = leadCol(), cB = wellAcc();
     {   // tempo, in secondi
         const double sp = b - a, stp = sp > 90 ? 20 : sp > 40 ? 10 : sp > 16 ? 5 : sp > 7 ? 2 : 1; for (double t = std::ceil (a / stp) * stp; t < b; t += stp) { g.setColour (ink.withAlpha (0.07f)); g.fillRect (X (t), 0.0f, 1.0f, area); const int s = (int) std::round (t); words (g, juce::String (s / 60) + ":" + juce::String (s % 60).paddedLeft ('0', 2), { X (t) + 5, 3, 60, 16 }, jlook::mono (10.5f), ink.withAlpha (0.4f)); }
     }
@@ -71,7 +72,7 @@ void Board::paint (juce::Graphics& g)
 juce::RangedAudioParameter* Strip::par() const { return ed.proc.apvts.getParameter (id); }
 void Strip::paint (juce::Graphics& g)
 {
-    const auto r = getLocalBounds().toFloat(); box (g, r, well()); const float v = par()->getValue(), x = r.getWidth() * v; { juce::Graphics::ScopedSaveState s (g); juce::Path c; c.addRoundedRectangle (r, skin::cb() ? 0.0f : 7.0f); g.reduceClipRegion (c); g.setColour (K::accent.withAlpha (isMouseOverOrDragging() ? 0.42f : 0.32f)); g.fillRect (r.withWidth (x)); g.setColour (K::accent); g.fillRect (juce::jlimit (0.0f, r.getWidth() - 3, x - 1.5f), 0.0f, 3.0f, r.getHeight()); }
+    const auto r = getLocalBounds().toFloat(); box (g, r, well()); const float v = par()->getValue(), x = r.getWidth() * v; { juce::Graphics::ScopedSaveState s (g); juce::Path c; c.addRoundedRectangle (r, skin::cb() ? 0.0f : 7.0f); g.reduceClipRegion (c); g.setColour (wellAcc().withAlpha (isMouseOverOrDragging() ? 0.42f : 0.32f)); g.fillRect (r.withWidth (x)); g.setColour (wellAcc()); g.fillRect (juce::jlimit (0.0f, r.getWidth() - 3, x - 1.5f), 0.0f, 3.0f, r.getHeight()); }
     const auto t = words (par()->convertFrom0to1 (v)); const auto f = jlook::ui (size, 2); lk::words (g, name, r.reduced (14, 0), f, onWell()); lk::words (g, t, r.reduced (14, 0), jlook::ui (size, 1), onWell().withAlpha (0.8f), juce::Justification::centredRight);
 }
 void Strip::set (float x) { par()->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, x / juce::jmax (1, getWidth()))); repaint(); }
@@ -82,7 +83,7 @@ void Strip::mouseDoubleClick (const juce::MouseEvent&) { par()->setValueNotifyin
 // ================================================================= pagina
 Editor::Editor (Processor& p) : AudioProcessorEditor (&p), proc (p)
 {
-    skin::init ("lockstep", { 0xff9ec9ff, 0xffffb8a0, 0xffd9e58a, 0xffc7b4ff }, 0xff4f8dff); jkit::C::sync(); setLookAndFeel (&lnf); addAndMakeVisible (board); addAndMakeVisible (sizeChip); v = proc.view();
+    skin::init ("lockstep", { 0xff9ec9ff, 0xffffb8a0, 0xffd9e58a, 0xffc7b4ff }, 0xff4f8dff); while (skin::cur() == 8) skin::cycle(); jkit::C::sync(); setLookAndFeel (&lnf); addAndMakeVisible (board); addAndMakeVisible (sizeChip); v = proc.view();
     auto add = [this] (const char* id, const char* n, std::function<juce::String (float)> w, float fs) { strips.push_back (std::make_unique<Strip> (*this, id, U (n), std::move (w), fs)); addAndMakeVisible (*strips.back()); };
     auto pc = [] (float x) { return juce::String (juce::roundToInt (x * 100)) + " %"; };
     add ("align", "Quanto sta attaccata", [pc] (float x) { return x < 0.01f ? U ("com'è stata cantata") : x > 0.995f ? U ("incollata") : pc (x); }, 18);
@@ -118,7 +119,7 @@ void Editor::paint (juce::Graphics& g)
 void Editor::mouseMove (const juce::MouseEvent& e) { const auto q = e.position / scaler.s; const int h = roleR.contains (q) ? 0 : groupR.contains (q) ? 1 : beforeR.contains (q) ? 2 : forgetR.contains (q) ? 3 : -1; setMouseCursor (h >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor); if (h != hot) { hot = h; repaint(); } }
 void Editor::mouseDown (const juce::MouseEvent& e)
 {
-    const auto q = e.position / scaler.s; if (themeR.contains (q)) { skin::cycle(); jkit::C::sync(); layoutRole(); for (auto* c : getChildren()) c->repaint(); return; } juce::Component::SafePointer<Editor> sp (this); auto at = [this] (juce::Rectangle<float> r) { return localAreaToGlobal ((r * scaler.s).toNearestInt()); };
+    const auto q = e.position / scaler.s; if (themeR.contains (q)) { do skin::cycle(); while (skin::cur() == 8); jkit::C::sync(); layoutRole(); for (auto* c : getChildren()) c->repaint(); return; } juce::Component::SafePointer<Editor> sp (this); auto at = [this] (juce::Rectangle<float> r) { return localAreaToGlobal ((r * scaler.s).toNearestInt()); };
     if (roleR.contains (q)) { juce::PopupMenu m; m.setLookAndFeel (&lnf); m.addItem (1, U ("Segue la principale  (doppie, cori, ad-lib)"), true, role == FOLLOW); m.addItem (2, U ("È la principale"), true, role == LEAD); m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (at (roleR)), [sp] (int r) { if (sp && r > 0) { sp->proc.undo.beginNewTransaction(); sp->proc.setRole (r - 1); sp->layoutRole(); } }); }
     else if (groupR.contains (q)) { juce::PopupMenu m; m.setLookAndFeel (&lnf); for (int i = 0; i < 8; ++i) m.addItem (i + 1, "Gruppo " + juce::String (i + 1), true, proc.vi ("group") == i); m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (at (groupR)), [sp] (int r) { if (sp && r > 0) { sp->proc.setP ("group", (float) (r - 1)); sp->repaint(); } }); }
     else if (beforeR.contains (q)) { proc.setP ("before", proc.value ("before") > 0.5f ? 0.0f : 1.0f); board.repaint(); repaint(); } else if (forgetR.contains (q)) { proc.forget(); board.fitted = false; repaint(); }

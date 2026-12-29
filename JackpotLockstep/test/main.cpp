@@ -34,7 +34,7 @@ int main (int argc, char** argv)
     { const int m0 = F.view()->m.matched; F.toggleSkip (0); settle ({ &F }); const int m1 = F.view()->m.matched; F.toggleSkip (0); settle ({ &F }); ok (m1 == m0 - 1 && F.view()->m.matched == m0, "una frase si puo' lasciare stare e riprendere"); }
     ok (L.mates().size() == 1 && F.mates()[0].role == LEAD, "le istanze si vedono");
     if (argc > 3)
-        for (int th : { 1, 9, 3, 4, 10, 6 }) for (int st = 0; st < (th == 1 ? 4 : th == 9 ? 2 : 1); ++st)
+        for (int th : { 1, 9, 3, 4, 10, 2 }) for (int st = 0; st < (th == 1 ? 4 : th == 9 ? 2 : 1); ++st)
         {
             skin::cur() = th; Processor E; E.setP ("group", 5); auto& P = st == 1 ? L : st == 2 ? E : F; P.setP ("before", st == 3 ? 1.0f : 0.0f); skin::save ("lockstep", th); Editor e (P); skin::cur() = th; neo::K::theme = -1; skin::apply(); e.setSize (Editor::W, Editor::H); for (int i = 0; i < 12; ++i) e.timerCallback(); if (st != 2) { e.board.a = 17.2; e.board.b = 25; } auto im = e.createComponentSnapshot (e.getLocalBounds(), true, 1.0f); P.setP ("before", 0); auto f = juce::File (argv[3]).getChildFile ("lk" + juce::String (th) + "_" + juce::String (st) + ".png"); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (im, os);
         }
