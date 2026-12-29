@@ -21,6 +21,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "mgrain", 1 }, "Grana mosh", NormalisableRange<float> (0, 1), 0.35f));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "mchaos", 1 }, "Caos mosh", NormalisableRange<float> (0, 1), 0.5f));
     l.add (std::make_unique<AudioParameterInt> (ParameterID { "mseed", 1 }, "Combinazione mosh", 0, 9999, 1));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "ion", 1 }, "Idea segue Ableton", false));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "istyle", 1 }, "Rimescola", StringArray { "SIMILI", "ACCORDI", "FOLLE" }, 0));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "iamt", 1 }, "Quanto cambia", NormalisableRange<float> (0.05f, 1), 0.45f));
     return l;
 }
 Processor::Processor()
@@ -67,7 +70,7 @@ void Processor::rechop()
         });
         return;
     }
-    auto an = analysis(); auto old = kit(); if (an == nullptr || old == nullptr) return;
+    auto an = analysis(); auto old = kit(); if (an == nullptr || old == nullptr) return; freshIdea();
     auto k = std::make_shared<Kit>(); k->audio.makeCopyOf (*raw); k->sr = rawSr; k->name = old->name;
     k->starts = chop (*an, juce::roundToInt (v ("chop")), juce::roundToInt (v ("count")), variant.load(), *raw);
     publish (std::shared_ptr<const Kit> (k));
@@ -75,6 +78,27 @@ void Processor::rechop()
 void Processor::halveBpm() { auto a = analysis(); if (a == nullptr) return; auto c = std::make_shared<Analysis> (*a); c->bpm *= 0.5f; std::atomic_store (&anPtr, std::shared_ptr<const Analysis> (c)); rechop(); }
 void Processor::doubleBpm() { auto a = analysis(); if (a == nullptr) return; auto c = std::make_shared<Analysis> (*a); c->bpm *= 2.0f; std::atomic_store (&anPtr, std::shared_ptr<const Analysis> (c)); rechop(); }
 
+// ------------------------------------------------------------------------------------------------ rimescola
+void Processor::freshIdea()
+{   // sample nuovo o tempo cambiato: fila nuova, nell'ordine giusto; quella salvata nel progetto si rimette al suo posto
+    auto a = analysis(); if (a == nullptr) return; auto I = makeIdea (*a); auto o = idea(); if (o != nullptr && o->n == I.n && std::abs (o->d - I.d) < 1e-6 && std::abs (o->first - I.first) < 1e-6 && wantIdea.isEmpty()) return;
+    if (wantIdea.isNotEmpty()) { ideaFrom (I, wantIdea); wantIdea = {}; } past.clear(); publishIdea (std::move (I));
+}
+void Processor::newIdea()
+{
+    auto a = analysis(); auto o = idea(); if (a == nullptr || o == nullptr || o->n == 0) return; past.push_back (ideaText (*o)); if (past.size() > 40) past.erase (past.begin()); const auto before = ideaText (*o);
+    for (int tr = 0; tr < 12; ++tr) { Idea I = *o; shuffle (I, *a, juce::roundToInt (v ("istyle")), v ("iamt"), juce::Random::getSystemRandom().nextInt (1 << 30)); if (tr < 11 && (ideaText (I) == before || I.changed() == 0)) continue; publishIdea (std::move (I)); return; }
+}
+void Processor::backIdea() { auto o = idea(); if (past.empty() || o == nullptr) return; Idea I = *o; if (ideaFrom (I, past.back())) publishIdea (std::move (I)); past.pop_back(); }
+void Processor::clearIdea() { auto o = idea(); if (o == nullptr || o->n == 0) return; past.push_back (ideaText (*o)); Idea I = *o; for (int i = 0; i < I.n; ++i) I.t[(size_t) i] = { i, FX_NONE, false }; publishIdea (std::move (I)); }
+void Processor::toggleLock (int i) { auto o = idea(); if (o == nullptr || ! juce::isPositiveAndBelow (i, o->n)) return; Idea I = *o; I.t[(size_t) i].lock = ! I.t[(size_t) i].lock; publishIdea (std::move (I)); }
+juce::File Processor::writeLoop()
+{
+    auto k = kit(); auto I = idea(); if (k == nullptr || I == nullptr || I->n == 0) return {}; const int n = (int) std::llround (I->n * I->d * k->sr); juce::AudioBuffer<float> b (2, n); b.clear(); const Src S { { k->audio.getReadPointer (0), k->audio.getReadPointer (juce::jmin (1, k->audio.getNumChannels() - 1)) }, k->audio.getNumSamples(), k->sr };
+    for (int i = 0; i < n; ++i) { const double t = i / k->sr; const int st = juce::jmin (I->n - 1, (int) (t / I->d)); float l = 0, r = 0; playTile (*I, S, st, t - st * I->d, I->d, l, r); b.setSample (0, i, l); b.setSample (1, i, r); }
+    auto dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot").getChildFile ("Sample DNA").getChildFile ("Idee"); dir.createDirectory(); auto f = dir.getNonexistentChildFile (juce::File::createLegalFileName (k->name.substring (0, 40) + " idea " + juce::String (I->bpm, 1).replace (".0", "") + " bpm"), ".wav", false);
+    juce::WavAudioFormat w; auto os = std::make_unique<juce::FileOutputStream> (f); if (os->failedToOpen()) return {}; std::unique_ptr<juce::AudioFormatWriter> wr (w.createWriterFor (os.get(), k->sr, 2, 24, {}, 0)); if (wr == nullptr) return {}; os.release(); wr->writeFromAudioSampleBuffer (b, 0, n); return f;
+}
 juce::File Processor::writeMidi()
 {
     auto k = kit(); auto a = analysis(); if (k == nullptr || a == nullptr || k->starts.empty()) return {};
@@ -180,13 +204,23 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
         }
         L[i] = l; R[i] = r;
     }
+    {   // l'idea: a tempo con Ableton (SEGUE ABLETON) o da sola al suo tempo (SUONA)
+        aIdea = idea(); const Idea* I = aIdea.get(); double ppq = 0, bpm = I != nullptr ? I->bpm : 120; bool on = false; if (I != nullptr && I->n > 0)
+        {
+            if (v ("ion") > 0.5f) if (auto* ph = getPlayHead()) if (auto p = ph->getPosition()) if (p->getIsPlaying()) if (auto q = p->getPpqPosition()) { on = true; ppq = *q; if (auto b = p->getBpm()) bpm = *b; }
+            const bool own = ! on && ideaPlay.load(); if (own) ppq = ideaPos; const bool run = on || own; const float st = 1.0f / (float) (0.004 * sr); const Src S { { aL, aR }, len, k->sr }; const double inc = bpm / 60.0 / sr, D = 60.0 / bpm / I->div;
+            if (run) ideaListen = false; if (run || ideaMix > 0) for (int i = 0; i < N; ++i) { ideaMix = run ? juce::jmin (1.0f, ideaMix + st) : juce::jmax (0.0f, ideaMix - st); const double x = (run ? ppq + i * inc : ideaPos + i * inc) * I->div; const double fl = std::floor (x + 1e-9); const int s = (int) (((juce::int64) fl % I->n + I->n) % I->n); float l = 0, r = 0; playTile (*I, S, s, juce::jmax (0.0, x - fl) * D, D, l, r); L[i] += l * gainS * ideaMix; R[i] += r * gainS * ideaMix; if (i == 0) ideaStep = s; }
+            ideaPos = (run ? ppq : ideaPos) + N * inc; if (own && ideaPos * I->div >= I->n * 64.0) ideaPos -= I->n * 64.0 / I->div; if (! run) { ideaStep = -1; if (ideaMix <= 0) ideaPos = 0; }
+            const int tl = tileListen.exchange (-1); if (tl >= 0 && tl < I->n && ! run) { listenTile = tl; listenPos = 0; ideaListen = true; } if (ideaListen && listenTile < I->n) { for (int i = 0; i < N && listenPos < I->d; ++i, listenPos += 1.0 / sr) { float l = 0, r = 0; playTile (*I, S, listenTile, listenPos, I->d, l, r); L[i] += l * gainS; R[i] += r * gainS; } if (listenPos >= I->d) ideaListen = false; else ideaStep = listenTile; }
+        }
+    }
     for (int s = 0; s < 32; ++s) playing[s] = 0;
     float pp = -1; for (auto& vv : voices) if (vv.on) { if (vv.slice < 32) playing[vv.slice] = 1; pp = (float) vv.pos; }
     playPos = pp;
 }
 void Processor::getStateInformation (juce::MemoryBlock& d)
 {
-    auto s = apvts.copyState(); s.setProperty ("path", path, nullptr); s.setProperty ("variant", variant.load(), nullptr);
+    auto s = apvts.copyState(); s.setProperty ("path", path, nullptr); s.setProperty ("variant", variant.load(), nullptr); if (auto I = idea()) s.setProperty ("idea", ideaText (*I), nullptr);
     if (auto x = s.createXml()) copyXmlToBinary (*x, d);
 }
 void Processor::setStateInformation (const void* data, int size)
@@ -196,7 +230,7 @@ void Processor::setStateInformation (const void* data, int size)
         auto t = juce::ValueTree::fromXml (*x); if (! t.isValid()) return;
         apvts.replaceState (t);
         const juce::String p = t.getProperty ("path", "").toString(); const int var = (int) t.getProperty ("variant", 0);
-        if (p.isNotEmpty() && juce::File (p).existsAsFile()) { loadFile (juce::File (p)); variant = var; }
+        if (p.isNotEmpty() && juce::File (p).existsAsFile()) { wantIdea = t.getProperty ("idea", "").toString(); loadFile (juce::File (p)); variant = var; }
     }
 }
 juce::AudioProcessorEditor* Processor::createEditor() { return new Editor (*this); }

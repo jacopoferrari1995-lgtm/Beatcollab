@@ -131,7 +131,7 @@ void PadView::mouseDown (const juce::MouseEvent& e)
 Editor::Editor (Processor& p) : AudioProcessorEditor (p), proc (p)
 {
     skin::init ("sampledna", { 0xffe58aa0, 0xffb9a6e0, 0xffe9a260, 0xffa8bea0 }, 0xff3ee8ff);
-    addAndMakeVisible (wave); addAndMakeVisible (pads);
+    addAndMakeVisible (wave); addAndMakeVisible (pads); addAndMakeVisible (ideas);
     auto add = [&] (const char* id, const char* lab, juce::Colour a, juce::Colour b2, std::function<juce::String (float)> fm, const char* tip)
     {
         auto* prm = proc.apvts.getParameter (id); auto* k = knobs.add (new neo::Knob (prm, lab, a, b2));
@@ -153,19 +153,20 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (p), proc (p)
 void Editor::resized()
 {
     const float s = scaler.update();
-    wave.setBounds (24, 76, 1052, 206); pads.setBounds (380, 390, 448, 318);
+    wave.setBounds (24, 76, 1052, 206); ideas.setBounds (40, 344, 1020, 66); pads.setBounds (380, 390 + DY, 448, 318);
     const int S = 50, w = S + 24;
-    { const int s2 = 36, w2 = s2 + 24; for (int j = 0; j < 3; ++j) knobs[6 + j]->setBounds (juce::Rectangle<int> (560 + j * 92, 292, w2, s2 + 38).expanded (Knob::pad)); }
-    moshR = { 860, 312, 196, 30 };
-    knobs[0]->setBounds (juce::Rectangle<int> (60, 560, w, S + 38).expanded (Knob::pad)); knobs[1]->setBounds (juce::Rectangle<int> (200, 560, w, S + 38).expanded (Knob::pad));
-    knobs[2]->setBounds (juce::Rectangle<int> (858, 420, w, S + 38).expanded (Knob::pad)); knobs[3]->setBounds (juce::Rectangle<int> (970, 420, w, S + 38).expanded (Knob::pad));
-    knobs[4]->setBounds (juce::Rectangle<int> (858, 524, w, S + 38).expanded (Knob::pad)); knobs[5]->setBounds (juce::Rectangle<int> (970, 524, w, S + 38).expanded (Knob::pad));
+    { const int s2 = 36, w2 = s2 + 24; for (int j = 0; j < 3; ++j) knobs[6 + j]->setBounds (juce::Rectangle<int> (560 + j * 92, 292 + DY, w2, s2 + 38).expanded (Knob::pad)); }
+    moshR = { 860, 312 + DY, 196, 30 };
+    knobs[0]->setBounds (juce::Rectangle<int> (60, 560 + DY, w, S + 38).expanded (Knob::pad)); knobs[1]->setBounds (juce::Rectangle<int> (200, 560 + DY, w, S + 38).expanded (Knob::pad));
+    knobs[2]->setBounds (juce::Rectangle<int> (858, 420 + DY, w, S + 38).expanded (Knob::pad)); knobs[3]->setBounds (juce::Rectangle<int> (970, 420 + DY, w, S + 38).expanded (Knob::pad));
+    knobs[4]->setBounds (juce::Rectangle<int> (858, 524 + DY, w, S + 38).expanded (Knob::pad)); knobs[5]->setBounds (juce::Rectangle<int> (970, 524 + DY, w, S + 38).expanded (Knob::pad));
     loadR = { 330, 20, 110, 32 }; themeR = { 1006, 22, 76, 28 }; halfR = { 640, 22, 30, 28 }; dblR = { 674, 22, 30, 28 };
-    for (int m = 0; m < kModes; ++m) modeR[m] = { 40.0f + (m % 2) * 160, 430.0f + (m / 2) * 36, 152, 30 };
-    varR = { 40, 664, 312, 32 };
-    playR[0] = { 852, 628, 108, 26 }; playR[1] = { 964, 628, 100, 26 }; chokeR = { 852, 658, 212, 22 };
-    midiR = { 852, 684 - 4, 212, 26 };
+    for (int m = 0; m < kModes; ++m) modeR[m] = { 40.0f + (m % 2) * 160, 430.0f + DY + (m / 2) * 36, 152, 30 };
+    varR = { 40, 664 + DY, 312, 32 };
+    playR[0] = { 852, 628 + DY, 108, 26 }; playR[1] = { 964, 628 + DY, 100, 26 }; chokeR = { 852, 658 + DY, 212, 22 };
+    midiR = { 852, 684 - 4 + DY, 212, 26 };
     sizeChip.setBounds (W - 76, H - 18, 58, 15);
+    for (int m = 0; m < 3; ++m) iStyleR[m] = { 40.0f + m * 92, 418, 88, 30 }; iAmtR = { 324, 418, 190, 30 }; iNewR = { 526, 418, 128, 30 }; iBackR = { 658, 418, 34, 30 }; iResetR = { 696, 418, 74, 30 }; iPlayR = { 782, 418, 70, 30 }; iFollowR = { 856, 418, 92, 30 }; iDragR = { 952, 418, 108, 30 };
     bg = {};
     jlook::scaleChildren (*this, s);
 }
@@ -182,18 +183,19 @@ void Editor::paintStatic (juce::Graphics& g)
     g.setFont (cap (7.5f)); g.setColour (K::faint); g.drawText (U ("CAPISCE IL SAMPLE E LO TAGLIA CON SENSO"), juce::Rectangle<float> (60, 38, 300, 12), juce::Justification::centredLeft);
     }
     panel (g, { 24, 76, 1052, 206 }, K::cyan, true);
-    panel (g, { 24, 290, 1052, 86 }, K::pink);
-    title (g, { 24, 290, 1052, 86 }, "DATAMOSH", K::pink);
+    panel (g, { 24, 290 + DY, 1052, 86 }, K::pink);
+    title (g, { 24, 290 + DY, 1052, 86 }, "DATAMOSH", K::pink);
     g.setFont (f (10.0f)); g.setColour (K::sub);
     g.drawFittedText (U ("Rompe le slice come un video in datamosh: una slice suona con il movimento di se stessa ma con il suono di un'altra, e ogni tanto si incanta. La stessa slice si rompe sempre nello stesso modo finche' non chiedi un NUOVO MOSH."),
-                      juce::Rectangle<int> (40, 316, 500, 52), juce::Justification::topLeft, 3);
-    panel (g, { 24, 390, 344, 318 }, K::cyan);
-    panel (g, { 380, 390, 448, 318 }, K::violet);
-    panel (g, { 840, 390, 236, 318 }, K::amber);
+                      juce::Rectangle<int> (40, 316 + DY, 500, 52), juce::Justification::topLeft, 3);
+    panel (g, { 24, 390 + DY, 344, 318 }, K::cyan);
+    panel (g, { 380, 390 + DY, 448, 318 }, K::violet);
+    panel (g, { 840, 390 + DY, 236, 318 }, K::amber);
+    panel (g, { 24, 290, 1052, 170 }, K::mint, true); title (g, { 24, 290, 1052, 170 }, "RIMESCOLA", K::mint);
     title (g, { 24, 76, 1052, 206 }, "IL SAMPLE", K::cyan);
-    title (g, { 24, 390, 344, 318 }, "COME TAGLIARE", K::cyan);
-    title (g, { 380, 390, 448, 318 }, "SLICE SUI PAD  (DA C1 IN SU)", K::violet);
-    title (g, { 840, 390, 236, 318 }, "SUONA", K::amber);
+    title (g, { 24, 390 + DY, 344, 318 }, "COME TAGLIARE", K::cyan);
+    title (g, { 380, 390 + DY, 448, 318 }, "SLICE SUI PAD  (DA C1 IN SU)", K::violet);
+    title (g, { 840, 390 + DY, 236, 318 }, "SUONA", K::amber);
 }
 void Editor::paint (juce::Graphics& g)
 {
@@ -222,14 +224,23 @@ void Editor::paint (juce::Graphics& g)
                                         "Taglia dove cambia l'accordo. Per sample melodici, soul, piano." };
     const int md = juce::roundToInt (proc.v ("chop"));
     for (int m = 0; m < kModes; ++m) chip (g, modeR[m], modeName (m), md == m, K::cyan, 9.0f);
-    g.setFont (f (10.0f)); g.setColour (K::sub); g.drawFittedText (U (desc[md]), juce::Rectangle<int> (40, 504, 312, 44), juce::Justification::topLeft, 3);
+    g.setFont (f (10.0f)); g.setColour (K::sub); g.drawFittedText (U (desc[md]), juce::Rectangle<int> (40, 504 + DY, 312, 44), juce::Justification::topLeft, 3);
     chip (g, varR, "ALTRA PROPOSTA  (" + juce::String (proc.variant.load() + 1) + ")", false, K::amber, 9.5f);
-    if (k != nullptr) { g.setFont (num (9.0f)); g.setColour (K::faint); g.drawText (juce::String ((int) k->starts.size()) + " slice trovate", juce::Rectangle<float> (40, 648, 312, 12), juce::Justification::centredLeft); }
+    if (k != nullptr) { g.setFont (num (9.0f)); g.setColour (K::faint); g.drawText (juce::String ((int) k->starts.size()) + " slice trovate", juce::Rectangle<float> (40, 648 + DY, 312, 12), juce::Justification::centredLeft); }
     // suona
     chip (g, playR[0], "ONE SHOT", proc.v ("play") < 0.5f, K::amber, 8.5f); chip (g, playR[1], "TIENI", proc.v ("play") > 0.5f, K::amber, 8.5f);
     chip (g, chokeR, proc.v ("choke") > 0.5f ? "CHOKE: UNA ALLA VOLTA" : "CHOKE: SI SOVRAPPONGONO", proc.v ("choke") > 0.5f, K::amber, 8.0f);
     chip (g, midiR, U ("TRASCINA IL MIDI >"), dragging, K::mint, 8.5f);
     chip (g, moshR, "NUOVO MOSH  #" + juce::String (juce::roundToInt (proc.v ("mseed"))), false, K::pink, 9.0f);
+    {   // rimescola
+        auto I = proc.idea(); const int n = I != nullptr ? I->n : 0, st = juce::roundToInt (proc.v ("istyle")); static const char* nm[3] = { "SIMILI", "ACCORDI", "FOLLE" }; static const char* ds[3] = { "Scambia pezzi che si somigliano, nello stesso punto del tempo: il giro resta quello, ma suona nuovo.", "Sposta mezze battute intere: cambia il giro d'accordi, la ritmica resta.", "Tutto si sposta, con pezzi al contrario, ripetuti o abbassati di un'ottava." };
+        juce::String t; if (n == 0) t = k == nullptr ? U ("Carica un loop: lo divido in pezzi uguali e lo rimonto in un'idea nuova.") : U ("Per rimescolare mi serve un loop di almeno due battiti."); else { int lk = 0; for (auto& x : I->t) lk += x.lock; const int c = I->changed(); t = c == 0 ? U (ds[st]) : juce::String (c) + " pezzi su " + juce::String (n) + U (" non sono piu' al loro posto") + (lk ? ", " + juce::String (lk) + (lk == 1 ? " bloccato" : " bloccati") : juce::String()) + U (". Clic su un pezzo per tenerlo, alt-clic per sentirlo."); }
+        g.setFont (f (11.0f)); g.setColour (K::ink.withAlpha (0.85f)); g.drawFittedText (t, juce::Rectangle<int> (40, 320, 1020, 18), juce::Justification::centredLeft, 1);
+        for (int m = 0; m < 3; ++m) chip (g, iStyleR[m], nm[m], st == m, K::mint, 9.0f);
+        const float a = (proc.v ("iamt") - 0.05f) / 0.95f; g.setColour (K::lo.withAlpha (0.4f)); g.fillRect (iAmtR); g.setColour (K::mint.withAlpha (0.35f)); g.fillRect (iAmtR.withWidth (iAmtR.getWidth() * a)); g.setColour (K::mint); g.fillRect (iAmtR.getX() + iAmtR.getWidth() * a - 1, iAmtR.getY(), 2.0f, iAmtR.getHeight()); g.setFont (f (10.5f, 1)); g.setColour (K::ink); g.drawText ("Quanto", iAmtR.reduced (10, 0), juce::Justification::centredLeft); g.drawText (a < 0.25f ? "poco" : a < 0.6f ? "medio" : a < 0.9f ? "tanto" : "tutto", iAmtR.reduced (10, 0), juce::Justification::centredRight);
+        const auto dim = n > 0 ? K::mint : K::faint; chip (g, iNewR, "NUOVA IDEA", n > 0, dim, 10.0f); chip (g, iBackR, U ("\xe2\x86\xb6"), false, proc.canBack() ? K::mint : K::faint, 12.0f); chip (g, iResetR, "ORIGINALE", false, dim, 8.0f);
+        const bool pl = proc.ideaPlay.load(); chip (g, iPlayR, pl ? "FERMA" : "SUONA", pl, K::mint, 9.0f); chip (g, iFollowR, "SEGUE ABLETON", proc.v ("ion") > 0.5f, K::amber, 7.5f); chip (g, iDragR, "TRASCINA WAV >", dragging, K::mint, 8.0f);
+    }
 }
 void Editor::mouseDown (const juce::MouseEvent& e)
 {
@@ -242,6 +253,13 @@ void Editor::mouseDown (const juce::MouseEvent& e)
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [sp] (const juce::FileChooser& c) { if (sp != nullptr && c.getResult().existsAsFile()) { sp->proc.loadFile (c.getResult()); sp->repaint(); } });
         return;
     }
+    for (int m = 0; m < 3; ++m) if (iStyleR[m].contains (p)) { proc.setV ("istyle", (float) m); repaint(); return; }
+    if (iAmtR.contains (p)) { dragAmt = true; setAmt (p.x); return; }
+    if (iNewR.contains (p)) { proc.newIdea(); repaint(); return; }
+    if (iBackR.contains (p)) { proc.backIdea(); repaint(); return; }
+    if (iResetR.contains (p)) { proc.clearIdea(); repaint(); return; }
+    if (iPlayR.contains (p)) { proc.ideaPlay = ! proc.ideaPlay.load(); repaint(); return; }
+    if (iFollowR.contains (p)) { proc.setV ("ion", proc.v ("ion") > 0.5f ? 0.0f : 1.0f); repaint(); return; }
     if (halfR.contains (p)) { proc.halveBpm(); repaint(); return; }
     if (dblR.contains (p)) { proc.doubleBpm(); repaint(); return; }
     for (int m = 0; m < kModes; ++m) if (modeR[m].contains (p)) { proc.setV ("chop", (float) m); proc.variant = 0; repaint(); return; }
@@ -253,12 +271,33 @@ void Editor::mouseDown (const juce::MouseEvent& e)
 }
 void Editor::mouseDrag (const juce::MouseEvent& e)
 {
-    const auto p = e.getMouseDownPosition().toFloat() / scaler.s;
-    if (! midiR.contains (p) || dragging || e.getDistanceFromDragStart() < 6) return;
-    auto f = proc.writeMidi(); if (! f.existsAsFile()) return;
+    if (dragAmt) { setAmt (e.position.x / scaler.s); return; }
+    const auto p = e.getMouseDownPosition().toFloat() / scaler.s; const bool lp = iDragR.contains (p);
+    if ((! midiR.contains (p) && ! lp) || dragging || e.getDistanceFromDragStart() < 6) return;
+    auto f = lp ? proc.writeLoop() : proc.writeMidi(); if (! f.existsAsFile()) return;
     dragging = true; repaint();
     juce::Component::SafePointer<Editor> sp (this);
     performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this, [sp] { if (sp != nullptr) { sp->dragging = false; sp->repaint(); } });
+}
+void Editor::setAmt (float x) { proc.setV ("iamt", 0.05f + 0.95f * juce::jlimit (0.0f, 1.0f, (x - iAmtR.getX()) / iAmtR.getWidth())); repaint(); }
+// ======================================================================= la fila dei pezzi
+juce::Rectangle<float> IdeaView::cell (int i, int n) const { const float w = (float) getWidth() / juce::jmax (1, n); return { i * w, 0, w, (float) getHeight() }; }
+int IdeaView::at (juce::Point<float> p) const { auto I = ed.proc.idea(); return I == nullptr || I->n == 0 ? -1 : juce::jlimit (0, I->n - 1, (int) (p.x / getWidth() * I->n)); }
+void IdeaView::mouseDown (const juce::MouseEvent& e) { const int i = at (e.position); if (i < 0) return; if (e.mods.isAltDown() || e.getNumberOfClicks() > 1) { if (e.getNumberOfClicks() == 2) ed.proc.toggleLock (i); ed.proc.tileListen = i; } else ed.proc.toggleLock (i); ed.repaint(); }
+void IdeaView::paint (juce::Graphics& g)
+{
+    auto I = ed.proc.idea(); auto k = ed.proc.kit(); auto a = ed.proc.analysis(); g.setColour (K::lo.withAlpha (0.35f)); g.fillRoundedRectangle (getLocalBounds().toFloat(), 5); if (I == nullptr || k == nullptr || a == nullptr || I->n == 0) return;
+    const int n = I->n, step = ed.proc.ideaStep.load(); const float* d = k->audio.getReadPointer (0); const int len = k->audio.getNumSamples(); float mx = 1e-5f; for (int s = 0; s < len; s += 97) mx = juce::jmax (mx, std::abs (d[s]));
+    for (int i = 0; i < n; ++i)
+    {
+        const auto& t = I->t[(size_t) i]; auto r = cell (i, n); const bool jn = I->joined (i), moved = t.src != i || t.fx != FX_NONE; const int s0 = (int) ((I->first + t.src * I->d) * k->sr), s1 = (int) (s0 + I->d * k->sr); const auto c = ed.pcCol (dominantPc (*a, s0, s1));
+        if (i % (I->div * 4) == 0 && i > 0) { g.setColour (K::hi.withAlpha (0.35f)); g.fillRect (r.getX() - 0.5f, 0.0f, 1.0f, r.getHeight()); } auto q = r.withTrimmedLeft (jn ? 0.0f : 1.5f);
+        g.setColour (c.withAlpha (i == step ? 0.6f : moved ? 0.34f : 0.12f)); g.fillRect (q); if (i == hov) { g.setColour (K::hi.withAlpha (0.12f)); g.fillRect (q); }
+        const int nx = juce::jmax (2, (int) (q.getWidth() / 1.5f)); const float my = r.getHeight() * 0.44f, hh = r.getHeight() * 0.36f; g.setColour (K::ink.withAlpha (moved ? 0.95f : 0.45f)); const int rep = t.fx == FX_X2 ? 2 : t.fx == FX_X3 ? 3 : t.fx == FX_X4 ? 4 : 1;
+        if (t.fx != FX_MUTE) for (int x = 0; x < nx; ++x) { double u = (double) x / nx; if (rep > 1) u = std::fmod (u * rep, 1.0) / rep; if (t.fx == FX_REV) u = 1 - u; if (t.fx == FX_LOW) u *= 0.5; const int p = juce::jlimit (0, len - 1, s0 + (int) (u * (s1 - s0))); float m = 0; for (int s = p; s < juce::jmin (len, p + juce::jmax (1, (s1 - s0) / nx)); s += 5) m = juce::jmax (m, std::abs (d[s])); const float v = juce::jmax (0.6f, m / mx * hh); g.fillRect (q.getX() + x * 1.5f, my - v, 1.0f, v * 2); }
+        const auto w = q.getWidth(); g.setFont (num (8.5f)); g.setColour (moved ? K::ink : K::faint); static const char* fx[] = { "", "<", "x2", "x3", "x4", "-8", "" }; const auto lb = moved ? juce::String (t.src + 1) : juce::String(); if (w > 20 || t.fx == FX_NONE) g.drawText (lb, q.withTop (r.getBottom() - 13).withTrimmedLeft (3), juce::Justification::centredLeft); if (t.fx != FX_NONE) { g.setColour (K::pink); g.drawText (fx[t.fx], q.withTop (r.getBottom() - 13).withTrimmedRight (3), w > 20 ? juce::Justification::centredRight : juce::Justification::centred); }
+        if (t.lock) { g.setColour (K::amber); g.drawRect (q.reduced (0.5f), 1.6f); g.fillRect (q.withHeight (4)); }
+    }
 }
 void Editor::timerCallback()
 {
@@ -267,6 +306,6 @@ void Editor::timerCallback()
     static juce::uint32 last = 0; auto k = proc.kit(); auto a = proc.analysis();
     const juce::uint32 sig = (juce::uint32) (k != nullptr ? k->starts.size() * 31 + (size_t) k->audio.getNumSamples() : 0) ^ (juce::uint32) (a != nullptr ? (int) (a->bpm * 10) : 0) ^ (proc.busy.load() ? 77u : 0u);
     if (sig != last) { last = sig; repaint(); }
-    wave.repaint(); pads.repaint();
+    wave.repaint(); pads.repaint(); ideas.repaint();
 }
 }
