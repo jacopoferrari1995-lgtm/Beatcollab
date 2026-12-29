@@ -31,16 +31,17 @@ struct Settings
     float size = 0.5f, tone = 0.5f, smooth = 0.5f, thr = -60, low = 150;
     float fade = 0, pan = 0, gate = 1, pitch = 0, filt = 0;
     bool ch = false, ph = false, bv = false; float chDepth = 0.4f, chMix = 0.5f, phTone = 0.5f, phMix = 1, bvSize = 0.4f, bvMix = 0.5f;
-    int dRep = 6, dRate = 1; float dFb = 0.78f, dDark = 0.3f, dPing = 0.5f, dLow = 150; bool dRev = false;
+    bool sAft = false, dAft = true; int dRep = 6, dRate = 1; float dFb = 0.78f, dDark = 0.3f, dPing = 0.5f, dLow = 150; bool dRev = false;
     bool tr = false; int trRate = 3; float trDepth = 0.8f;
-    bool after = false; float out = 0; Curve env;
-    auto tieFx() const { return std::tie (mode, len, rep, rate, panMode, bpm, num, selA, selB, gen, size, tone, smooth, thr, low, fade, pan, gate, pitch, filt, ch, ph, bv, chDepth, chMix, phTone, phMix, bvSize, bvMix, dRep, dRate, dFb, dDark, dPing, dLow, dRev, tr, trRate, trDepth); }
-    auto tie() const { return std::tuple_cat (tieFx(), std::tie (after, env)); }
+    float out = 0; Curve env;
+    auto tieFx() const { return std::tie (mode, len, rep, rate, panMode, bpm, num, selA, selB, gen, size, tone, smooth, thr, low, fade, pan, gate, pitch, filt, ch, ph, bv, chDepth, chMix, phTone, phMix, bvSize, bvMix, dRep, dRate, dFb, dDark, dPing, dLow, dRev, tr, trRate, trDepth, sAft, dAft); }
+    auto tie() const { return std::tuple_cat (tieFx(), std::tie (env)); }
     bool operator== (const Settings& o) const { return tie() == o.tie() && out == o.out; }
     bool operator!= (const Settings& o) const { return ! (*this == o); }
+    bool aft() const { return mode == STUTTER ? sAft : mode == DELAY && dAft; }   // l'effetto viene dopo la parola invece che prima
     double beats() const { return mode == REVERSE ? lenBars (len) * num : mode == DELAY ? dRep * rateBeats (dRate) : rep * rateBeats (rate); }   // quanto dura l'effetto prima della voce
 };
-struct Clip { Buf b; double sr = 48000; int anchor = 0; Settings s; };   // anchor: il campione in cui entra la voce
+struct Clip { Buf b; double sr = 48000; int anchor = 0, body = 0; Settings s; double from (double selA) const { return selA - anchor / sr; } double secs() const { return b.getNumSamples() / sr; } };   // anchor: il campione in cui entra la parola (negativo se l'effetto parte dopo); body: quanto e' lungo l'effetto senza la sfumata finale
 
 inline float cubic (const float* s, int n, double pos)
 {
@@ -117,30 +118,33 @@ inline void toneShape (Buf& b, double sr, float tone, float low)
 inline void reverseBuf (Buf& b) { for (int c = 0; c < b.getNumChannels(); ++c) std::reverse (b.getWritePointer (c), b.getWritePointer (c) + b.getNumSamples()); }
 
 // ----------------------------------------------------------------------------------------------- REVERSE
+constexpr double kPost = 0.07;   // l'effetto non si tronca sull'attacco della parola: sfuma sotto di lei in 70 ms (prima il taglio netto si sentiva come un colpo)
+inline void lastFade (Buf& b, int n) { n = juce::jmin (n, b.getNumSamples()); const int N = b.getNumSamples(); for (int c = 0; c < b.getNumChannels(); ++c) { float* d = b.getWritePointer (c) + N - n; for (int i = 0; i < n; ++i) { const float x = 0.5f + 0.5f * std::cos (juce::MathConstants<float>::pi * (i + 1) / n); d[i] *= x * x; } } }
 inline Buf swell (Buf sel, double sr, int L, const Settings& S)
 {
+    const int P = (int) (kPost * sr);
     const float ref = loudRms (sel, sr);
     gateBelow (sel, sr, S.thr);
     const int feed = juce::jmin (sel.getNumSamples(), (int) (4.0 * sr)); Buf x (2, feed); for (int c = 0; c < 2; ++c) x.copyFrom (c, 0, sel, c, 0, feed);
     fadeEdges (x, 8, (int) (0.02 * sr)); reverseBuf (x);
     const double Ls = L / sr, rt = juce::jmax (0.12, Ls * 0.55 * std::pow (8.2, (double) S.size));   // SIZE e' relativa alla durata: ogni valore riempie bene la misura
-    Buf o (2, L); o.clear();
+    Buf o (2, L + P); o.clear();
     for (int c = 0; c < 2; ++c)
     {
         const auto h = verbIR (sr, rt, juce::jmin (feed + L, (int) (rt * 1.7 * sr)), c); const auto y = convolve (x.getReadPointer (c), feed, h);
-        for (int i = 0; i < L && feed + i < (int) y.size(); ++i) o.setSample (c, L - 1 - i, y[(size_t) (feed + i)]);   // solo la coda, girata: finisce dove entra la voce
+        for (int i = -juce::jmin (P, feed - 1); i < L && feed + i < (int) y.size(); ++i) o.setSample (c, L - 1 - i, y[(size_t) (feed + i)]);   // la coda, girata: arriva dove entra la voce e ci sfuma sotto
     }
     toneShape (o, sr, S.tone, S.low);
     if (S.smooth > 0.001f)
     {   // SMOOTH: la salita segue una curva regolare invece delle sillabe
-        const int hop = juce::jmax (1, (int) (0.01 * sr)), K = L / hop + 2, W = 6; std::vector<float> e ((size_t) K, 0.0f), s ((size_t) K), g ((size_t) K, 1.0f);
-        for (int k = 0; k < K; ++k) { const int a = k * hop; if (a >= L) { e[(size_t) k] = e[(size_t) k - 1]; continue; } const int m = juce::jmin (hop, L - a); const float l = o.getRMSLevel (0, a, m), r = o.getRMSLevel (1, a, m); e[(size_t) k] = l * l + r * r; }
+        const int hop = juce::jmax (1, (int) (0.01 * sr)), LL = L + P, K = LL / hop + 2, W = 6; std::vector<float> e ((size_t) K, 0.0f), s ((size_t) K), g ((size_t) K, 1.0f);
+        for (int k = 0; k < K; ++k) { const int a = k * hop; if (a >= LL) { e[(size_t) k] = e[(size_t) k - 1]; continue; } const int m = juce::jmin (hop, LL - a); const float l = o.getRMSLevel (0, a, m), r = o.getRMSLevel (1, a, m); e[(size_t) k] = l * l + r * r; }
         float mx = 1e-9f; for (int k = 0; k < K; ++k) { float t = 0; int q = 0; for (int j = -W; j <= W; ++j) if (k + j >= 0 && k + j < K) { t += e[(size_t) (k + j)]; ++q; } s[(size_t) k] = std::sqrt (t / q); mx = juce::jmax (mx, s[(size_t) k]); }
         for (int k = 0; k < K; ++k) { const double left = juce::jmax (0.0, Ls - k * 0.01); const float want = mx * (float) std::pow (10.0, -3.0 * left / rt * 0.8); g[(size_t) k] = juce::jlimit (0.03f, 6.0f, std::pow (want / juce::jmax (s[(size_t) k], mx * 1e-4f), S.smooth)); }
-        for (int c = 0; c < 2; ++c) { float* d = o.getWritePointer (c); for (int i = 0; i < L; ++i) { const float p = (float) i / hop; const int k = (int) p; d[i] *= g[(size_t) k] + (p - k) * (g[(size_t) juce::jmin (K - 1, k + 1)] - g[(size_t) k]); } }
+        for (int c = 0; c < 2; ++c) { float* d = o.getWritePointer (c); for (int i = 0; i < LL; ++i) { const float p = (float) i / hop; const int k = (int) p; d[i] *= g[(size_t) k] + (p - k) * (g[(size_t) juce::jmin (K - 1, k + 1)] - g[(size_t) k]); } }
     }
     const float now = loudRms (o, sr); if (now > 1e-6f) o.applyGain (juce::jmin (200.0f, ref * 0.8f / now));   // arriva al livello della voce, poi decide OUTPUT
-    fadeEdges (o, (int) (L * 0.04), (int) (0.006 * sr));
+    fadeEdges (o, (int) (L * 0.04), 0); lastFade (o, P);
     return o;
 }
 // riverbero al contrario sopra una sequenza, senza cambiarne la durata
@@ -172,11 +176,11 @@ inline void chorus (Buf& b, double sr, float depth, float mix)
 // ----------------------------------------------------------------------------------------------- STUTTER
 inline Buf stutter (const Buf& sel, double sr, const Settings& S)
 {
-    const double step = rateBeats (S.rate) * 60.0 / S.bpm * sr; const int R = juce::jmax (1, S.rep), L = juce::jmax (32, (int) std::lround (step * R)); Buf o (2, L); o.clear();
+    const double step = rateBeats (S.rate) * 60.0 / S.bpm * sr; const int R = juce::jmax (1, S.rep), L0 = juce::jmax (32, (int) std::lround (step * R)), P = S.sAft ? juce::jlimit ((int) (kPost * sr), (int) sr, sel.getNumSamples() - (int) step) : (int) (kPost * sr), L = L0 + P; Buf o (2, L); o.clear();   // l'ultimo colpo non si tronca: sfuma sotto la parola, o finisce di dirla se viene dopo
     for (int k = 0; k < R; ++k)
     {
-        const float t = R > 1 ? (float) k / (R - 1) : 1.0f; const int at = (int) std::lround (k * step), slot = juce::jmin (L, (int) std::lround ((k + 1) * step)) - at;
-        const double ratio = std::pow (2.0, S.pitch * t / 12.0); const int want = juce::jmax (24, (int) (slot * juce::jlimit (0.05f, 1.0f, S.gate))), need = juce::jmin (sel.getNumSamples(), (int) (want * ratio) + 8);
+        const float t = R > 1 ? (float) k / (R - 1) : 1.0f; const int at = (int) std::lround (k * step), slot = juce::jmin (L0, (int) std::lround ((k + 1) * step)) - at;
+        const double ratio = std::pow (2.0, S.pitch * t / 12.0); const int want = juce::jmax (24, (int) (slot * juce::jlimit (0.05f, 1.0f, S.gate))) + (k == R - 1 && S.gate > 0.98f ? P : 0), need = juce::jmin (sel.getNumSamples(), (int) (want * ratio) + 8);
         Buf p (2, need); for (int c = 0; c < 2; ++c) p.copyFrom (c, 0, sel, c, 0, need);
         p = resample (p, ratio); const int m = juce::jmin (want, p.getNumSamples()); Buf q (2, m); for (int c = 0; c < 2; ++c) q.copyFrom (c, 0, p, c, 0, m);
         if (std::abs (S.filt) > 0.01f)
@@ -193,18 +197,18 @@ inline Buf stutter (const Buf& sel, double sr, const Settings& S)
     if (S.ph) phone (o, sr, S.phTone, S.phMix);
     if (S.ch) chorus (o, sr, S.chDepth, S.chMix);
     if (S.bv) backVerb (o, sr, S.bvSize, S.bvMix);
-    fadeEdges (o, 16, (int) (0.003 * sr));
+    fadeEdges (o, 16, 0); lastFade (o, S.sAft ? (int) (0.05 * sr) : P);
     return o;
 }
 // ----------------------------------------------------------------------------------------------- DELAY al contrario
 // gli echi arrivano PRIMA della parola: il piu' lontano e' il piu' piano e scuro, l'ultimo tocca l'attacco
 inline Buf runUp (const Buf& sel, double sr, const Settings& S)
 {
-    const double step = rateBeats (S.dRate) * 60.0 / S.bpm * sr; const int R = juce::jmax (1, S.dRep), L = juce::jmax (32, (int) std::lround (step * R)); Buf o (2, L); o.clear(); const float ref = loudRms (sel, sr);
+    const double step = rateBeats (S.dRate) * 60.0 / S.bpm * sr; const int R = juce::jmax (1, S.dRep), L0 = juce::jmax (32, (int) std::lround (step * R)), P = (int) (kPost * sr), L = L0 + P; Buf o (2, L); o.clear(); const float ref = loudRms (sel, sr);
     const int W = juce::jmin (sel.getNumSamples(), (int) (4.0 * sr));
     for (int k = R; k >= 1; --k)
     {
-        const int at = L - (int) std::lround (k * step), m = juce::jmin (W, L - at); if (m < 16) continue; Buf q (2, m);
+        const int at = L0 - (int) std::lround (k * step), m = juce::jmin (W, L - at); if (m < 16) continue; Buf q (2, m);
         for (int c = 0; c < 2; ++c) q.copyFrom (c, 0, sel, c, 0, m); if (S.dRev) reverseBuf (q);
         const double cut = 17000 * std::pow (0.45, S.dDark * (k - 1) * 0.9); if (cut < 16000) for (int c = 0; c < 2; ++c) { jkit::Bq a, b; a.lp (sr, juce::jmax (350.0, cut), 0.6); b.lp (sr, juce::jmax (350.0, cut), 1.0); float* d = q.getWritePointer (c); for (int i = 0; i < m; ++i) d[i] = b.p (a.p (d[i])); }
         fadeEdges (q, (int) (0.0015 * sr), juce::jmin (m / 3, (int) (0.02 * sr)));
@@ -213,12 +217,27 @@ inline Buf runUp (const Buf& sel, double sr, const Settings& S)
     }
     toneShape (o, sr, 0.5f, S.dLow); const float now = loudRms (o, sr); if (now > ref * 1.05f) o.applyGain (ref * 1.05f / now);
     if (S.ph) phone (o, sr, S.phTone, S.phMix); if (S.ch) chorus (o, sr, S.chDepth, S.chMix); if (S.bv) backVerb (o, sr, S.bvSize, S.bvMix);
-    fadeEdges (o, 16, (int) (0.006 * sr)); return o;
+    fadeEdges (o, 16, 0); lastFade (o, P); return o;
 }
-inline void tremolo (Buf& b, double sr, const Settings& S)   // conta all'indietro dalla voce: l'ultimo battito e' sempre pieno
+// DELAY normale: la parola si ripete a tempo DOPO, sempre piu' piano e scura
+inline Buf throwOut (const Buf& sel, double sr, const Settings& S)
+{
+    const double step = rateBeats (S.dRate) * 60.0 / S.bpm * sr; const int R = juce::jmax (1, S.dRep), W = juce::jmin (sel.getNumSamples(), (int) (4.0 * sr)), L = (int) std::lround (step * R) + W + 32; Buf o (2, L); o.clear(); const float ref = loudRms (sel, sr);
+    Buf q (2, W); for (int c = 0; c < 2; ++c) q.copyFrom (c, 0, sel, c, 0, W); if (S.dRev) reverseBuf (q); fadeEdges (q, (int) (0.0015 * sr), juce::jmin (W / 3, (int) (0.03 * sr)));
+    for (int k = 1; k <= R; ++k)
+    {
+        Buf e; e.makeCopyOf (q); const double cut = 17000 * std::pow (0.45, S.dDark * (k - 1) * 0.9); if (cut < 16000) for (int c = 0; c < 2; ++c) { jkit::Bq a, b; a.lp (sr, juce::jmax (350.0, cut), 0.6); b.lp (sr, juce::jmax (350.0, cut), 1.0); float* d = e.getWritePointer (c); for (int i = 0; i < W; ++i) d[i] = b.p (a.p (d[i])); }
+        const int at = (int) std::lround (k * step), m = juce::jmin (W, L - at); const float g = 0.75f * std::pow (S.dFb, (float) (k - 1)), pn = k & 1 ? -S.dPing : S.dPing, a = (pn + 1) * juce::MathConstants<float>::pi / 4, gl = g * juce::jmin (1.0f, std::cos (a) * 1.41421f), gr = g * juce::jmin (1.0f, std::sin (a) * 1.41421f);
+        o.addFrom (0, at, e, 0, 0, m, gl); o.addFrom (1, at, e, 1, 0, m, gr);
+    }
+    toneShape (o, sr, 0.5f, S.dLow); const float now = loudRms (o, sr); if (now > ref) o.applyGain (ref / now);
+    if (S.ph) phone (o, sr, S.phTone, S.phMix); if (S.ch) chorus (o, sr, S.chDepth, S.chMix); if (S.bv) backVerb (o, sr, S.bvSize, S.bvMix);
+    fadeEdges (o, 16, (int) (0.02 * sr)); return o;
+}
+inline void tremolo (Buf& b, double sr, const Settings& S, int body)   // conta all'indietro dalla voce: l'ultimo battito e' sempre pieno
 {
     const int n = b.getNumSamples(); const double per = rateBeats (S.trRate) * 60.0 / S.bpm * sr;
-    for (int i = 0; i < n; ++i) { const float p = (float) (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * ((n - i) / per + 0.18))), g = 1.0f - S.trDepth * (1.0f - p * p * (3 - 2 * p)); for (int c = 0; c < 2; ++c) b.getWritePointer (c)[i] *= g; }
+    for (int i = 0; i < n; ++i) { const float p = (float) (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * ((body - i) / per + 0.18))), g = 1.0f - S.trDepth * (1.0f - p * p * (3 - 2 * p)); for (int c = 0; c < 2; ++c) b.getWritePointer (c)[i] *= g; }
 }
 struct FxCache { bool ok = false; double sr = 0; Settings key; Buf fx, sel; };   // cosi' curva, output e voce attaccata si muovono senza rifare il riverbero
 inline Clip render (const Buf& src, double srcRate, double sr, const Settings& S, FxCache* cache = nullptr)
@@ -233,19 +252,15 @@ inline Clip render (const Buf& src, double srcRate, double sr, const Settings& S
         sel = resample (sel, srcRate / sr);
         if (S.mode == REVERSE)
         {
-            fx = swell (sel, sr, juce::jmax (64, (int) std::lround (S.beats() * 60.0 / S.bpm * sr)), S); if (S.ph) phone (fx, sr, S.phTone, S.phMix); if (S.ch) chorus (fx, sr, S.chDepth, S.chMix); if (S.tr) tremolo (fx, sr, S); if (S.ph || S.ch) fadeEdges (fx, 16, (int) (0.006 * sr));
+            fx = swell (sel, sr, juce::jmax (64, (int) std::lround (S.beats() * 60.0 / S.bpm * sr)), S); if (S.ph) phone (fx, sr, S.phTone, S.phMix); if (S.ch) chorus (fx, sr, S.chDepth, S.chMix); if (S.ph || S.ch) { fadeEdges (fx, 16, 0); lastFade (fx, (int) (kPost * sr)); }
         }
-        else fx = S.mode == DELAY ? runUp (sel, sr, S) : stutter (sel, sr, S);
+        else fx = S.mode == DELAY ? (S.dAft ? throwOut (sel, sr, S) : runUp (sel, sr, S)) : stutter (sel, sr, S);
+        if (S.tr) tremolo (fx, sr, S, S.aft() ? 0 : juce::jmax (64, (int) std::lround (S.beats() * 60.0 / S.bpm * sr)));
         if (cache != nullptr) { cache->ok = true; cache->sr = sr; cache->key = S; cache->fx.makeCopyOf (fx); cache->sel.makeCopyOf (sel); }
     }
-    if (! S.env.empty()) { const int n = fx.getNumSamples(); float g = curveGain (curveAt (S.env, 0)); const float k = 1.0f - std::exp (-1.0f / (0.002f * (float) sr)); for (int i = 0; i < n; ++i) { g += k * (curveGain (curveAt (S.env, (float) i / n)) - g); for (int c = 0; c < 2; ++c) fx.getWritePointer (c)[i] *= g; } }
-    C.anchor = fx.getNumSamples();
-    if (S.after)
-    {   // la voce vera attaccata in fondo
-        fadeEdges (sel, juce::jmin (24, sel.getNumSamples() / 8), (int) (0.008 * sr)); C.b.setSize (2, C.anchor + sel.getNumSamples());
-        for (int c = 0; c < 2; ++c) { C.b.copyFrom (c, 0, fx, c, 0, C.anchor); C.b.copyFrom (c, C.anchor, sel, c, 0, sel.getNumSamples()); }
-    }
-    else C.b = std::move (fx);
+    const int pre = juce::jmin (fx.getNumSamples(), juce::jmax (32, (int) std::lround (S.beats() * 60.0 / S.bpm * sr))); C.body = S.aft() ? fx.getNumSamples() : pre; C.anchor = ! S.aft() ? pre : S.mode == STUTTER ? -sel.getNumSamples() : 0;
+    if (! S.env.empty()) { const int n = fx.getNumSamples(); float g = curveGain (curveAt (S.env, 0)); const float k = 1.0f - std::exp (-1.0f / (0.002f * (float) sr)); for (int i = 0; i < n; ++i) { g += k * (curveGain (curveAt (S.env, juce::jmin (1.0f, (float) i / C.body))) - g); for (int c = 0; c < 2; ++c) fx.getWritePointer (c)[i] *= g; } }
+    C.b = std::move (fx);
     C.b.applyGain (juce::Decibels::decibelsToGain (S.out));
     const float pk = C.b.getMagnitude (0, C.b.getNumSamples()); if (pk > 0.98f) C.b.applyGain (0.98f / pk);   // il WAV non clippa mai
     return C;
