@@ -60,10 +60,10 @@ void Editor::resized()
     prevR = { 372, 14, 30, 34 }; presetR = { 406, 14, 300, 34 }; nextR = { 710, 14, 30, 34 }; saveR = { 750, 14, 62, 34 }; diceR = { 818, 14, 62, 34 }; initR = { 886, 14, 50, 34 };
     inR = { 960, 8, 44, 48 }; mixR = { 1018, 8, 44, 48 }; outR = { 1076, 8, 44, 48 };
     onR = { 560, 86, 70, 26 }; sDiceR = { 636, 86, 70, 26 }; changeR = { 712, 86, 70, 26 }; dupR = { 636, 118, 70, 24 }; removeR = { 712, 118, 70, 24 };
-    slotMixR = { 92, 158, 300, 10 }; chaosR = { 452, 158, 170, 10 }; chaosRateR = { 632, 150, 60, 24 };
+    slotMixR = { 92, 150, 350, 26 }; chaosR = { 456, 150, 200, 26 }; chaosRateR = { 662, 150, 60, 26 };
     padR = { 830, 98, 330, 322 }; xSelR = { 830, 432, 160, 24 }; ySelR = { 1000, 432, 160, 24 };
-    for (int m = 0; m < kMacros; ++m) { macroR[m] = { 34.0f + m * 186, 668, 70, 92 }; macroNameR[m] = { 110.0f + m * 186, 690, 100, 48 }; }
-    for (int i = 0; i < 8; ++i) quickR[i] = { 802.0f + (i % 4) * 95, 690.0f + (i / 4) * 38, 89, 32 };
+    for (int m = 0; m < kMacros; ++m) { macroR[m] = { 28.0f + m * 190, 676, 66, 90 }; macroNameR[m] = { 98.0f + m * 190, 680, 114, 76 }; }
+    for (int i = 0; i < 8; ++i) quickR[i] = { 802.0f + (i % 4) * 95, 694.0f + (i / 4) * 37, 89, 32 };
     for (int c = 0; c < kCats; ++c) catR[c] = { 34, 104.0f + c * 42, 170, 36 };
     closeR = { 1100, 80, 70, 24 };
     sizeChip.setBounds (W - 76, H - 18, 58, 15);
@@ -99,8 +99,8 @@ void Editor::paintStatic (juce::Graphics& g)
     g.setFont (fL (8.0f)); g.setColour (col::sub);
     g.drawText ("CATENA", juce::Rectangle<float> (32, 486, 200, 14), juce::Justification::centredLeft);
     g.drawText ("XY", juce::Rectangle<float> (830, 80, 100, 14), juce::Justification::centredLeft);
-    g.drawText ("MACRO", juce::Rectangle<float> (32, 658, 200, 12), juce::Justification::centredLeft);
-    g.drawText ("CATENE RAPIDE", juce::Rectangle<float> (802, 668, 300, 14), juce::Justification::centredLeft);
+    g.drawText ("MACRO: una manopola muove i comandi scritti accanto", juce::Rectangle<float> (32, 659, 500, 12), juce::Justification::centredLeft);
+    g.drawText ("CATENE PRONTE: un clic cambia tutta la catena qui sopra", juce::Rectangle<float> (802, 668, 372, 14), juce::Justification::centredLeft);
     g.setColour (col::line); g.fillRect (786.0f, 668.0f, 1.0f, 92.0f);
 }
 // ------------------------------------------------------------------------------------------------ manopola
@@ -144,15 +144,15 @@ void Editor::paintCard (juce::Graphics& g, int k)
         g.setColour (juce::Colours::white.withAlpha (0.05f + lv * 0.15f)); g.fillRoundedRectangle (r.withHeight (r.getHeight() * 0.45f), 12);
         glyph (g, mod (t).cat, { r.getRight() - 64, r.getY() + 22, 52, 52 }, juce::Colours::black.withAlpha (0.28f), 3.0f);
         g.setFont (fL (7.5f)); g.setColour (juce::Colours::black.withAlpha (0.7f)); g.drawText (juce::String (k + 1) + "  " + catName (mod (t).cat), r.withTrimmedLeft (10).withTrimmedTop (9).withHeight (12), juce::Justification::centredLeft);
-        g.setFont (fW (11.5f)); g.setColour (on ? juce::Colours::black : col::ink.withAlpha (0.6f)); g.drawFittedText (mod (t).name, juce::Rectangle<int> ((int) r.getX() + 10, (int) r.getY() + 74, (int) r.getWidth() - 20, 26), juce::Justification::bottomLeft, 2, 0.75f);
+        g.setFont (fW (11.5f)); g.setColour (on ? juce::Colours::black : col::ink.withAlpha (0.6f)); g.drawFittedText (mod (t).name, juce::Rectangle<int> ((int) r.getX() + 10, (int) r.getY() + 68, (int) r.getWidth() - 20, 28), juce::Justification::bottomLeft, 2, 0.75f);
         // spia acceso
         const auto lr = lampR[k]; g.setColour (juce::Colours::black.withAlpha (0.45f)); g.fillEllipse (lr);
         g.setColour (on ? juce::Colours::white : col::faint); g.fillEllipse (lr.reduced (5));
         // mix
-        auto mb = juce::Rectangle<float> (r.getX() + 10, r.getBottom() - 16, r.getWidth() - 20, 5);
-        g.setColour (juce::Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (mb, 2.5f);
-        g.setColour (juce::Colours::white.withAlpha (on ? 0.9f : 0.4f)); g.fillRoundedRectangle (mb.withWidth (juce::jmax (5.0f, mb.getWidth() * proc.effective (k, -1))), 2.5f);
-        if (proc.slots[k].chaos.load() > 0.001f) { g.setFont (fL (7.0f)); g.setColour (juce::Colours::black.withAlpha (0.75f)); g.drawText (U ("CAOS"), juce::Rectangle<float> (r.getRight() - 50, r.getBottom() - 30, 40, 10), juce::Justification::centredRight); }
+        const auto mb = cardMixR (k); const float me = juce::jlimit (0.0f, 1.0f, proc.effective (k, -1)); g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (mb, 4);
+        { juce::Graphics::ScopedSaveState ss (g); juce::Path cp; cp.addRoundedRectangle (mb, 4); g.reduceClipRegion (cp); g.setColour (juce::Colours::white.withAlpha (on ? 0.38f : 0.15f)); g.fillRect (mb.withWidth (mb.getWidth() * me)); g.setColour (juce::Colours::white.withAlpha (on ? 1.0f : 0.5f)); g.fillRect (juce::jlimit (mb.getX(), mb.getRight() - 2, mb.getX() + mb.getWidth() * me - 1), mb.getY(), 2.0f, mb.getHeight()); }
+        g.setFont (fL (7.5f)); g.setColour (juce::Colours::white); g.drawText ("MIX", mb.reduced (7, 0), juce::Justification::centredLeft); g.drawText (juce::String (juce::roundToInt (me * 100)) + "%", mb.reduced (7, 0), juce::Justification::centredRight);
+        if (proc.slots[k].chaos.load() > 0.001f) { g.setFont (fL (7.0f)); g.setColour (juce::Colours::black.withAlpha (0.75f)); g.drawText (U ("CAOS"), juce::Rectangle<float> (r.getRight() - 50, r.getY() + 34, 40, 10), juce::Justification::centredRight); }
     }
     // collegamento con la precedente: serie (freccia) o parallelo (staffa)
     if (k > 0)
@@ -191,14 +191,14 @@ void Editor::paintFace (juce::Graphics& g)
     btn (g, onR, S.on.load() ? U ("ACCESO") : U ("SPENTO"), S.on.load(), c); btn (g, sDiceR, U ("DADO"), false, c); btn (g, changeR, U ("CAMBIA"), false, c);
     btn (g, dupR, U ("DUPLICA"), false, c, 8.0f); btn (g, removeR, U ("TOGLI"), false, c, 8.0f);
     {   // MIX e CAOS
-        const float me = proc.effective (sel, -1);
-        g.setFont (fL (7.5f)); g.setColour (col::sub); g.drawText (d.send ? U ("QUANTO EFFETTO") : U ("MIX"), juce::Rectangle<float> (92, 144, 160, 11), juce::Justification::centredLeft);
-        g.setFont (fN (9.5f)); g.setColour (col::ink); g.drawText (juce::String (juce::roundToInt (me * 100)) + "%", juce::Rectangle<float> (292, 144, 100, 11), juce::Justification::centredRight);
-        bar (g, slotMixR, me, c, S.mix.load());
+        auto strip = [&] (juce::Rectangle<float> r, float v, const juce::String& a, const juce::String& b, juce::Colour cc)
+        {
+            g.setColour (col::bg0); g.fillRoundedRectangle (r, 6); { juce::Graphics::ScopedSaveState ss (g); juce::Path cp; cp.addRoundedRectangle (r, 6); g.reduceClipRegion (cp); g.setColour (cc.withAlpha (0.38f)); g.fillRect (r.withWidth (r.getWidth() * v)); g.setColour (cc); g.fillRect (juce::jlimit (r.getX(), r.getRight() - 3, r.getX() + r.getWidth() * v - 1.5f), r.getY(), 3.0f, r.getHeight()); }
+            g.setColour (col::line.brighter (0.3f)); g.drawRoundedRectangle (r.reduced (0.5f), 6, 1.0f); g.setFont (fL (9.0f)); g.setColour (col::ink); g.drawText (a, r.reduced (12, 0), juce::Justification::centredLeft); g.setFont (fN (11.5f)); g.drawText (b, r.reduced (12, 0), juce::Justification::centredRight);
+        };
+        const float me = juce::jlimit (0.0f, 1.0f, proc.effective (sel, -1)); const int mm = proc.macroOf (sel, -1); strip (slotMixR, me, (d.send ? U ("QUANTO EFFETTO") : U ("MIX")) + (mm >= 0 ? U ("   si muove con M") + juce::String (mm + 1) : juce::String()), juce::String (juce::roundToInt (me * 100)) + "%", c);
         const float ch = S.chaos.load(); static const char* rates[] = { "1/16", "1/8", "1/4", "1/2", "1 BAT" };
-        g.setFont (fL (7.5f)); g.setColour (col::sub); g.drawText (U ("CAOS"), juce::Rectangle<float> (452, 144, 100, 11), juce::Justification::centredLeft);
-        g.setFont (fN (9.5f)); g.setColour (col::ink); g.drawText (juce::String (juce::roundToInt (ch * 100)) + "%", juce::Rectangle<float> (522, 144, 100, 11), juce::Justification::centredRight);
-        bar (g, chaosR, ch, col::gold); btn (g, chaosRateR, rates[juce::jlimit (0, 4, S.chaosRate.load())], false, col::gold, 8.0f);
+        strip (chaosR, ch, U ("CAOS"), juce::String (juce::roundToInt (ch * 100)) + "%", col::gold); btn (g, chaosRateR, rates[juce::jlimit (0, 4, S.chaosRate.load())], false, col::gold, 8.0f);
     }
     g.setColour (col::line); g.fillRect (32.0f, 182.0f, 752.0f, 1.0f);
     // comandi
@@ -285,15 +285,39 @@ void Editor::paintBrowser (juce::Graphics& g)
     }
 }
 // ------------------------------------------------------------------------------------------------ macro e catene rapide
+juce::String Editor::linkText (int m) const
+{
+    const auto& M = proc.macros[m]; if (M.n == 0) return U ("Tasto destro su una manopola o sul MIX per darle qualcosa da muovere"); juce::StringArray a;
+    for (int i = 0; i < juce::jmin (2, M.n); ++i) { const auto& L = M.links[i]; const int t = proc.slots[L.slot].type.load(); if (t <= 0) continue; auto v = [&] (float x) { return L.param < 0 ? juce::String (juce::roundToInt (x * 100)) + "%" : paramText (t, L.param, x); }; a.add ((L.param < 0 ? juce::String ("MIX") : juce::String::fromUTF8 (mod (t).spec[(size_t) L.param].label)) + " di " + mod (t).name + ": " + v (L.from) + U (" \xe2\x86\x92 ") + v (L.to)); }
+    if (M.n > 2) a.add ("e altri " + juce::String (M.n - 2)); return a.joinIntoString ("\n");
+}
+// una riga in basso che dice cosa fa la cosa sotto il mouse
+juce::String Editor::helpAt (juce::Point<float> p) const
+{
+    if (presetR.contains (p) || prevR.contains (p) || nextR.contains (p)) return U ("Preset: catene gia' pronte, divise per strumento."); if (saveR.contains (p)) return U ("Salva la catena di adesso fra i tuoi preset."); if (diceR.contains (p)) return U ("Dado: inventa una catena nuova da zero. Cambia tutte le carte."); if (initR.contains (p)) return U ("Init: toglie tutto, il suono passa intatto.");
+    if (inR.contains (p)) return U ("Volume in entrata. Trascina su e giu', doppio clic = 0."); if (mixR.contains (p)) return U ("Mix generale: 0% = suono originale, 100% = tutta la catena. Trascina su e giu'."); if (outR.contains (p)) return U ("Volume in uscita. Trascina su e giu', doppio clic = 0.");
+    for (int k = 1; k < kSlots; ++k) if (parR[k].contains (p)) return proc.slots[k].par.load() ? U ("In parallelo: questa carta riceve lo stesso suono di quella prima e si sommano. Clic = torna in fila.") : U ("In fila: il suono esce dalla carta prima ed entra in questa. Clic = in parallelo.");
+    for (int k = 0; k < kSlots; ++k) if (cardR[k].contains (p)) { const int t = proc.slots[k].type.load(); if (t <= 0) return U ("Posto libero: clic per scegliere un effetto."); if (lampR[k].contains (p)) return U ("Accende e spegne ") + mod (t).name + "."; if (cardMixR (k).contains (p)) return U ("Mix di ") + mod (t).name + U (": trascina a destra e a sinistra. Doppio clic = valore iniziale."); return mod (t).name + ": " + mod (t).desc + U ("  Trascinala per spostarla."); }
+    for (int i = 0; i < 8 && i < (int) Processor::quickChains().size(); ++i) if (quickR[i].contains (p)) { const auto& q = presets()[(size_t) Processor::quickChains()[(size_t) i]]; return U ("Catena pronta ") + U (q.name) + ": " + U (q.desc) + U ("  Un clic sostituisce le carte che ci sono."); }
+    for (int m = 0; m < kMacros; ++m) { if (macroR[m].contains (p)) return proc.macros[m].n > 0 ? U ("Macro ") + juce::String (m + 1) + U (": girala e si muovono insieme i comandi scritti accanto. In Ableton la puoi automatizzare.") : U ("Macro libera: tasto destro su una manopola o sul MIX, poi Collega alla macro ") + juce::String (m + 1) + "."; if (macroNameR[m].contains (p)) return U ("Cosa muove la macro ") + juce::String (m + 1) + U (": clic per vedere o togliere i collegamenti."); }
+    if (showBrowser || proc.slots[sel].type.load() <= 0) return {};
+    if (onR.contains (p)) return U ("Accende e spegne solo questo effetto."); if (sDiceR.contains (p)) return U ("Dado: cambia a caso le manopole di questo effetto."); if (changeR.contains (p)) return U ("Mette un altro effetto in questa carta."); if (dupR.contains (p)) return U ("Aggiunge una copia di questo effetto subito dopo."); if (removeR.contains (p)) return U ("Toglie questo effetto dalla catena.");
+    if (slotMixR.contains (p)) { const int m = proc.macroOf (sel, -1); return U ("Quanto si sente questo effetto: trascina. Doppio clic = valore iniziale, tasto destro = collega a una macro.") + (m >= 0 ? U (" Adesso si muove insieme alla macro ") + juce::String (m + 1) + "." : juce::String()); }
+    if (chaosR.contains (p)) return U ("Caos: le manopole di questo effetto si spostano da sole a tempo. 0% = ferme."); if (chaosRateR.contains (p)) return U ("Ogni quanto il caos cambia: clic per scegliere.");
+    if (padR.contains (p)) return U ("Pad: trascina il punto e muovi due comandi insieme (sceglili qui sotto)."); if (xSelR.contains (p) || ySelR.contains (p)) return U ("Quale comando muove questo lato del pad.");
+    for (auto& k : knobHits) if (k.r.contains (p)) return U ("Trascina su e giu' (Shift = piano), doppio clic = valore iniziale, tasto destro = macro o pad."); return {};
+}
+void Editor::doMix (int k, float x) { proc.setEff (k, -1, x); repaint(); }
 void Editor::paintBottom (juce::Graphics& g)
 {
+    g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillRect (0.0f, 778.0f, (float) W, 34.0f); g.setFont (fB (12.0f)); g.setColour (help.isEmpty() ? col::faint : col::ink); g.drawFittedText (help.isEmpty() ? U ("Passa il mouse su qualsiasi cosa: qui leggi cosa fa.") : help, juce::Rectangle<int> (24, 778, W - 120, 32), juce::Justification::centredLeft, 1, 0.75f);
     for (int m = 0; m < kMacros; ++m)
     {
         const char* id = m == 0 ? "m1" : m == 1 ? "m2" : m == 2 ? "m3" : "m4";
         knob (g, macroR[m], pv01 (proc, id), juce::String ("M") + juce::String (m + 1), juce::String (juce::roundToInt (pv01 (proc, id) * 100)) + "%", col::gold, false);
         auto nr = macroNameR[m];
-        g.setFont (fW (10.0f)); g.setColour (proc.macros[m].n > 0 ? col::ink : col::faint); g.drawFittedText (proc.macros[m].name, nr.withHeight (24).toNearestInt(), juce::Justification::centredLeft, 2, 0.7f);
-        g.setFont (fL (7.5f)); g.setColour (col::sub); g.drawText (juce::String (proc.macros[m].n) + U (" LEGAMI  \xe2\x96\xbe"), nr.withTrimmedTop (28).withHeight (12), juce::Justification::centredLeft);
+        g.setFont (fW (10.0f)); g.setColour (proc.macros[m].n > 0 ? col::ink : col::faint); g.drawFittedText (proc.macros[m].n > 0 ? proc.macros[m].name : U ("LIBERA"), nr.withHeight (20).toNearestInt(), juce::Justification::centredLeft, 1, 0.7f);
+        g.setFont (fB (9.5f)); g.setColour (col::sub); g.drawFittedText (linkText (m), nr.withTrimmedTop (21).withHeight (52).toNearestInt(), juce::Justification::topLeft, 4, 0.85f);
     }
     const auto& Q = Processor::quickChains();
     for (int i = 0; i < 8 && i < (int) Q.size(); ++i)
@@ -386,12 +410,13 @@ void Editor::knobMenu (int param)
     {
         if (r >= 1 && r <= kMacros)
         {
-            const float cur = param < 0 ? proc.slots[s].mix.load() : proc.slots[s].p[param].load();
-            proc.addLink (r - 1, s, param, cur, cur < 0.5f ? juce::jmin (1.0f, cur + 0.6f) : juce::jmax (0.0f, cur - 0.6f));
+            const float cur = proc.effective (s, param);
+            proc.addLink (r - 1, s, param, cur, cur < 0.5f ? juce::jmin (1.0f, cur + 0.6f) : juce::jmax (0.0f, cur - 0.6f)); if (proc.macros[r - 1].n == 1) if (auto* q = proc.apvts.getParameter ("m" + juce::String (r))) q->setValueNotifyingHost (0.0f);   // parte da dove sta il comando
+            if (proc.macros[r - 1].n > 1) proc.setEff (s, param, cur);
             if (proc.macros[r - 1].name.startsWith ("MACRO")) proc.macros[r - 1].name = param < 0 ? mod (proc.slots[s].type.load()).name : juce::String::fromUTF8 (mod (proc.slots[s].type.load()).spec[(size_t) param].label);
         }
         else if (r == 9) { for (int q = 0; q < kMacros; ++q) for (int i = proc.macros[q].n - 1; i >= 0; --i) if (proc.macros[q].links[i].slot == s && proc.macros[q].links[i].param == param) proc.removeLink (q, i); }
-        else if (r == 10 && param >= 0) { const auto& sp = mod (proc.slots[s].type.load()).spec[(size_t) param]; proc.setParam (s, param, jpre::specNorm (sp, sp.def)); }
+        else if (r == 10 && param >= 0) { const auto& sp = mod (proc.slots[s].type.load()).spec[(size_t) param]; proc.setEff (s, param, jpre::specNorm (sp, sp.def)); }
         else if (r == 11) proc.slots[s].xP = param; else if (r == 12) proc.slots[s].yP = param;
         trail.clear(); repaint();
     });
@@ -419,7 +444,7 @@ void Editor::linksMenu (int mi)
 void Editor::setPad (juce::Point<float> p)
 {
     const int xi = proc.slots[sel].xP.load(), yi = proc.slots[sel].yP.load(); if (xi < 0 || yi < 0) return;
-    proc.setParam (sel, xi, (p.x - padR.getX()) / padR.getWidth()); proc.setParam (sel, yi, (padR.getBottom() - p.y) / padR.getHeight());
+    proc.setEff (sel, xi, (p.x - padR.getX()) / padR.getWidth()); proc.setEff (sel, yi, (padR.getBottom() - p.y) / padR.getHeight());
 }
 // ------------------------------------------------------------------------------------------------ mouse
 void Editor::mouseDown (const juce::MouseEvent& e)
@@ -443,6 +468,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
             sel = k; proc.scopeSlot = k; trail.clear();
             if (right) { cardMenu (k); return; }
             if (proc.slots[k].type.load() <= 0) { browserFor = k; showBrowser = true; }
+            else if (cardMixR (k).expanded (6, 3).contains (p)) { showBrowser = false; drag = D_CARDMIX; dragFrom = k; const auto mr = cardMixR (k); doMix (k, (p.x - mr.getX()) / mr.getWidth()); }
             else { showBrowser = false; drag = D_CARD; dragFrom = k; dropAt = k; }
             repaint(); return;
         }
@@ -469,12 +495,12 @@ void Editor::mouseDown (const juce::MouseEvent& e)
         if (dupR.contains (p)) { proc.duplicateSlot (sel); repaint(); return; }
         if (removeR.contains (p)) { proc.clearSlot (sel); repaint(); return; }
         if (chaosRateR.contains (p)) { S.chaosRate = (S.chaosRate.load() + 1) % 5; repaint(); return; }
-        if (slotMixR.expanded (0, 8).contains (p)) { if (right) { knobMenu (-1); return; } drag = D_SLOTMIX; S.mix = juce::jlimit (0.0f, 1.0f, (p.x - slotMixR.getX()) / slotMixR.getWidth()); repaint(); return; }
-        if (chaosR.expanded (0, 8).contains (p)) { drag = D_CHAOS; S.chaos = juce::jlimit (0.0f, 1.0f, (p.x - chaosR.getX()) / chaosR.getWidth()); repaint(); return; }
+        if (slotMixR.expanded (6, 5).contains (p)) { if (right) { knobMenu (-1); return; } drag = D_SLOTMIX; doMix (sel, (p.x - slotMixR.getX()) / slotMixR.getWidth()); return; }
+        if (chaosR.expanded (3, 5).contains (p)) { drag = D_CHAOS; S.chaos = juce::jlimit (0.0f, 1.0f, (p.x - chaosR.getX()) / chaosR.getWidth()); repaint(); return; }
         if (xSelR.contains (p)) { axisMenu (true); return; }
         if (ySelR.contains (p)) { axisMenu (false); return; }
         if (padR.contains (p)) { drag = D_PAD; setPad (p); repaint(); return; }
-        for (auto& k : knobHits) if (k.r.contains (p)) { if (right) { knobMenu (k.param); return; } drag = D_KNOB; dragParam = k.param; dragStart = S.p[k.param].load(); return; }
+        for (auto& k : knobHits) if (k.r.contains (p)) { if (right) { knobMenu (k.param); return; } drag = D_KNOB; dragParam = k.param; dragStart = proc.effective (sel, k.param); return; }
     }
 }
 void Editor::mouseDrag (const juce::MouseEvent& e)
@@ -485,8 +511,9 @@ void Editor::mouseDrag (const juce::MouseEvent& e)
     auto& S = proc.slots[sel];
     switch (drag)
     {
-        case D_KNOB: proc.setParam (sel, dragParam, dragStart + dy); break;
-        case D_SLOTMIX: S.mix = juce::jlimit (0.0f, 1.0f, (p.x - slotMixR.getX()) / slotMixR.getWidth()); break;
+        case D_KNOB: if (dragMoved) proc.setEff (sel, dragParam, dragStart + dy); break;
+        case D_SLOTMIX: doMix (sel, (p.x - slotMixR.getX()) / slotMixR.getWidth()); break;
+        case D_CARDMIX: { const auto m = cardMixR (dragFrom); doMix (dragFrom, (p.x - m.getX()) / m.getWidth()); break; }
         case D_CHAOS: S.chaos = juce::jlimit (0.0f, 1.0f, (p.x - chaosR.getX()) / chaosR.getWidth()); break;
         case D_PAD: setPad (p); break;
         case D_MACRO: setHost (dragParam == 0 ? "m1" : dragParam == 1 ? "m2" : dragParam == 2 ? "m3" : "m4"); break;
@@ -505,7 +532,9 @@ void Editor::mouseDoubleClick (const juce::MouseEvent& e)
 {
     const auto p = e.position / scaler.s;
     if (! showBrowser && proc.slots[sel].type.load() > 0)
-        for (auto& k : knobHits) if (k.r.contains (p)) { const auto& sp = mod (proc.slots[sel].type.load()).spec[(size_t) k.param]; proc.setParam (sel, k.param, jpre::specNorm (sp, sp.def)); repaint(); return; }
+        for (auto& k : knobHits) if (k.r.contains (p)) { const auto& sp = mod (proc.slots[sel].type.load()).spec[(size_t) k.param]; proc.setEff (sel, k.param, jpre::specNorm (sp, sp.def)); repaint(); return; }
+    for (int k = 0; k < kSlots; ++k) if (proc.slots[k].type.load() > 0 && (cardMixR (k).contains (p) || (k == sel && ! showBrowser && slotMixR.contains (p)))) { doMix (k, mod (proc.slots[k].type.load()).defMix); return; }
+    if (! showBrowser && proc.slots[sel].type.load() > 0 && chaosR.contains (p)) { proc.slots[sel].chaos = 0; repaint(); return; }
     if (inR.contains (p)) proc.apvts.getParameter ("in")->setValueNotifyingHost (0.5f);
     if (outR.contains (p)) proc.apvts.getParameter ("out")->setValueNotifyingHost (0.5f);
     if (mixR.contains (p)) proc.apvts.getParameter ("mix")->setValueNotifyingHost (1.0f);
@@ -513,7 +542,9 @@ void Editor::mouseDoubleClick (const juce::MouseEvent& e)
 void Editor::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
     const auto p = e.position / scaler.s; const float d = w.deltaY * (e.mods.isShiftDown() ? 0.02f : 0.08f);
-    if (! showBrowser && proc.slots[sel].type.load() > 0) for (auto& k : knobHits) if (k.r.contains (p)) { proc.setParam (sel, k.param, proc.slots[sel].p[k.param].load() + d); repaint(); return; }
+    if (! showBrowser && proc.slots[sel].type.load() > 0) for (auto& k : knobHits) if (k.r.contains (p)) { proc.setEff (sel, k.param, proc.effective (sel, k.param) + d); repaint(); return; }
+    if (! showBrowser && proc.slots[sel].type.load() > 0 && slotMixR.contains (p)) { doMix (sel, proc.effective (sel, -1) + d); return; } for (int k = 0; k < kSlots; ++k) if (proc.slots[k].type.load() > 0 && cardMixR (k).contains (p)) { doMix (k, proc.effective (k, -1) + d); return; }
+    if (mixR.contains (p)) { auto* q = proc.apvts.getParameter ("mix"); q->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, q->getValue() + d)); repaint(); return; }
     for (int m = 0; m < kMacros; ++m) if (macroR[m].contains (p)) { auto* q = proc.apvts.getParameter ("m" + juce::String (m + 1)); q->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, q->getValue() + d)); repaint(); return; }
 }
 void Editor::mouseMove (const juce::MouseEvent& e)
@@ -525,6 +556,7 @@ void Editor::mouseMove (const juce::MouseEvent& e)
     bool hand = presetR.contains (p) || prevR.contains (p) || nextR.contains (p) || diceR.contains (p) || initR.contains (p) || saveR.contains (p) || h > 0 || hc >= 0 || padR.contains (p);
     for (auto& r : macroR) hand |= r.contains (p); for (auto& r : macroNameR) hand |= r.contains (p); for (auto& r : quickR) hand |= r.contains (p);
     for (auto& k : knobHits) hand |= k.r.contains (p);
+    { const auto h2 = helpAt (p); if (h2 != help) { help = h2; repaint(); } } bool bar1 = ! showBrowser && proc.slots[sel].type.load() > 0 && (slotMixR.contains (p) || chaosR.contains (p)); for (int k = 0; k < kSlots; ++k) bar1 |= proc.slots[k].type.load() > 0 && cardMixR (k).contains (p); if (bar1) { setMouseCursor (juce::MouseCursor::LeftRightResizeCursor); return; }
     setMouseCursor (hand ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
 }
 void Editor::timerCallback() { phase += 1.0f / 30; repaint(); }

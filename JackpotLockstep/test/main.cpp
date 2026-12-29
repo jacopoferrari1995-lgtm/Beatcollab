@@ -1,3 +1,4 @@
+#include <thread>
 #include "../Source/LockProcessor.h"
 #include "../Source/LockEditor.h"
 using namespace lk; using Buf = juce::AudioBuffer<float>;
@@ -9,6 +10,17 @@ static double corrLag (const Buf& a, const Buf& b, int from, int n, double sr, d
 int main (int argc, char** argv)
 {   // principale.wav doppia_stessa_voce.wav [cartella png]
     juce::ScopedJuceInitialiser_GUI gui; double sr; auto A = rd (argv[1], sr); double s2; auto B0 = rd (argv[2], s2); const int B = 512, off = 5 * B; const int n = (juce::jmin (A.getNumSamples(), B0.getNumSamples()) / B - 1) * B;
+    if (argc > 3 && juce::String (argv[3]) == "stress")
+    {   // audio che gira in loop con buffer a caso mentre si toccano i comandi, si aprono finestre, si salvano e si buttano istanze
+        auto L = std::make_unique<Processor>(), F = std::make_unique<Processor>(), G2 = std::make_unique<Processor>(); Head h; for (auto* p : { L.get(), F.get(), G2.get() }) { p->setPlayConfigDetails (2, 2, sr, 2048); p->setPlayHead (&h); p->prepareToPlay (sr, 2048); } L->setRole (LEAD); std::atomic<bool> stop { false }; std::atomic<int> nb { 0 }; std::atomic<float> pk { 0 }; juce::CriticalSection cb;
+        std::thread au ([&] { juce::Random q (1); juce::int64 pos = 0; juce::MidiBuffer m; int edit = 0; while (! stop) { const int bl = 1 + q.nextInt (1500); Buf b (2, bl); h.on = q.nextInt (400) != 0; h.p = pos; { const juce::ScopedLock l (cb); int w = 0; for (auto* p : { L.get(), F.get(), G2.get() }) { if (p == nullptr) { ++w; continue; } for (int c = 0; c < 2; ++c) for (int i = 0; i < bl; ++i) { const int k = (int) (pos + i - w * 900 - (edit % 3) * 400 * (w == 1)); b.setSample (c, i, k >= 0 && k < n ? (w ? B0 : A).getSample (c, k) : 0.0f); } p->processBlock (b, m); pk = juce::jmax (pk.load(), b.getMagnitude (0, bl)); ++w; } } pos += bl; if (pos > (juce::int64) (sr * 12)) { pos = 0; ++edit; } if (++nb % 16 == 0) std::this_thread::sleep_for (std::chrono::milliseconds (1)); } });
+        juce::Random q (2); const double t0 = juce::Time::getMillisecondCounterHiRes(); int k = 0; juce::MemoryBlock mb; while (juce::Time::getMillisecondCounterHiRes() - t0 < 25000)
+        {
+            auto* p = q.nextBool() ? F.get() : L.get(); switch (q.nextInt (9)) { case 0: p->setP ("align", q.nextFloat()); break; case 1: p->setP ("gap", q.nextFloat()); break; case 2: p->setP ("max", 40.0f + q.nextFloat() * 300); break; case 3: p->getStateInformation (mb); break; case 4: if (mb.getSize() && q.nextInt (4) == 0) p->setStateInformation (mb.getData(), (int) mb.getSize()); break; case 5: { Editor e (*p); e.setSize (Editor::W, Editor::H); for (int i = 0; i < 3; ++i) { e.timerCallback(); e.createComponentSnapshot (e.getLocalBounds(), true, 0.5f); } break; } case 6: p->toggleSkip (q.nextInt (6)); break; case 7: if (q.nextInt (5) == 0) p->forget(); break; default: if (q.nextInt (4) == 0) { std::unique_ptr<Processor> old, nw = std::make_unique<Processor>(); nw->setPlayConfigDetails (2, 2, sr, 2048); nw->setPlayHead (&h); nw->prepareToPlay (sr, 2048); { const juce::ScopedLock l (cb); old = std::move (G2); G2 = std::move (nw); } } }
+            ++k; juce::Thread::sleep (q.nextInt (60));
+        }
+        stop = true; au.join(); std::printf ("stress: %d mosse, %d blocchi, picco %.2f  ok\n", k, nb.load(), pk.load()); return 0;
+    }
     // la doppia: un'altra nota, un altro timbro, sillabe a spasso di +-70 ms, un respiro finto prima di una frase e fondo
     juce::Random r (4); Buf D (2, n); D.clear(); { Take P; for (int i = 0; i < n; ++i) { const int c = i >> CB; if (! P.at (c)) P.put (c, new Chunk()); for (int h = 0; h < 2; ++h) P.at (c)->d[h][i & (CS - 1)] = B0.getSample (0, i) * 0.6f; } Heard h; h.sr = sr; TimeMap W; double o = -0.5, s = o, d = 0; while (o < n / sr + 1) { const double g = 0.25 + r.nextFloat() * 0.3; o += g; d = 0.6 * d + 0.075 * (r.nextFloat() * 2 - 1); s = juce::jmax (s + g * 0.6, juce::jmin (s + g * 1.6, o + d)); W.p.push_back ({ o, s }); } auto m = lk::move (P, h, W, {}); for (int i = 0; i < n; ++i) for (int c = 0; c < 2; ++c) D.setSample (c, i, m->get (i, c)); }
     for (int i = 0; i < 2; ++i) { A.applyGain (i, (int) (sr * 20), (int) (sr * 2), 0.0f); D.applyGain (i, (int) (sr * 20), (int) (sr * 2), 0.0f); }

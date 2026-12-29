@@ -98,6 +98,32 @@ float Processor::effective (int s, int i) const
     }
     return v;
 }
+void Processor::settleMacros()
+{   // le macro partono dal punto in cui il preset suona come e' stato scritto (prima partivano da zero e spegnevano i MIX)
+    for (int m = 0; m < kMacros; ++m)
+    {
+        const auto M = macros[m]; if (M.n == 0) continue; float a = 0; int c = 0; std::vector<float> want; for (int j = 0; j < M.n; ++j) { const auto& L = M.links[j]; const float b = L.param < 0 ? slots[L.slot].mix.load() : slots[L.slot].p[L.param].load(); want.push_back (b); if (std::abs (L.to - L.from) > 0.002f) { a += juce::jlimit (0.0f, 1.0f, (b - L.from) / (L.to - L.from)); ++c; } }
+        if (c) apvts.getParameter ("m" + juce::String (m + 1))->setValueNotifyingHost (a / c); for (int j = 0; j < M.n; ++j) if (macroOf (M.links[j].slot, M.links[j].param) == m) setEff (M.links[j].slot, M.links[j].param, want[(size_t) j]);
+    }
+}
+void Processor::setEff (int s, int i, float x)
+{
+    x = juce::jlimit (0.0f, 1.0f, x); if (i < 0) slots[s].mix = x; else slots[s].p[i] = x; dirty = true; const int m = macroOf (s, i); if (m < 0) return;
+    auto* P = apvts.getParameter ("m" + juce::String (m + 1)); float mv = P->getValue(); bool move = false;
+    {
+        const juce::SpinLock::ScopedLockType l (macroLock); auto& M = macros[m]; int j = -1; for (int q = 0; q < M.n; ++q) if (M.links[q].slot == s && M.links[q].param == i) j = q; if (j < 0) return; auto& L = M.links[j];
+        if (M.n == 1)
+        {   // la macro guida solo questo comando: si muovono insieme; se si esce dalla sua corsa, la corsa si allunga
+            const bool up = L.to >= L.from; if (up ? x < L.from : x > L.from) L.from = x; if (up ? x > L.to : x < L.to) L.to = x;
+            if (std::abs (L.to - L.from) < 0.002f) L.from = L.to = x; else { mv = juce::jlimit (0.0f, 1.0f, (x - L.from) / (L.to - L.from)); move = true; }
+        }
+        else
+        {   // la macro guida anche altro: si sposta solo la corsa di questo comando
+            auto a = [&] { if (mv < 0.999f) L.from = juce::jlimit (0.0f, 1.0f, (x - L.to * mv) / (1 - mv)); }; auto b = [&] { if (mv > 0.001f) L.to = juce::jlimit (0.0f, 1.0f, (x - L.from * (1 - mv)) / mv); }; if (mv < 0.5f) { a(); b(); } else { b(); a(); }
+        }
+    }
+    if (move) P->setValueNotifyingHost (mv);
+}
 void Processor::addLink (int m, int s, int param, float from, float to)
 {
     const juce::SpinLock::ScopedLockType l (macroLock); auto& M = macros[m];
@@ -150,7 +176,7 @@ void Processor::randomChain()
     // due macro gia' pronte: lo spazio e il carattere del primo elemento creativo
     addLink (0, k - 1, -1, slots[k - 1].mix.load(), juce::jmin (1.0f, slots[k - 1].mix.load() + 0.45f)); macros[0].name = "SPAZIO";
     { const auto vis = visibleParams (slots[1].type.load()); if (! vis.empty()) { const int i = vis[0]; const float b = slots[1].p[i].load(); addLink (1, 1, i, b, b > 0.5f ? b - 0.5f : b + 0.5f); macros[1].name = juce::String::fromUTF8 (mod (slots[1].type.load()).spec[(size_t) i].label); } }
-    addLink (2, 0, -1, 0.0f, 1.0f); macros[2].name = "FUOCO";
+    addLink (2, 0, -1, 0.0f, 1.0f); macros[2].name = "FUOCO"; settleMacros();
     presetName = juce::String::fromUTF8 ("DADO"); presetIndex = -1; dirty = true;
 }
 
@@ -177,6 +203,7 @@ void Processor::loadPreset (int i)
             else { const int idx = paramIndex (t, lb); if (idx >= 0) addLink (m, L.slot, idx, jpre::specNorm (mod (t).spec[(size_t) idx], L.from), jpre::specNorm (mod (t).spec[(size_t) idx], L.to)); }
         }
     }
+    settleMacros();
     presetName = juce::String::fromUTF8 (pr.name); presetIndex = i; dirty = true;
 }
 

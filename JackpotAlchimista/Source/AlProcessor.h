@@ -67,6 +67,8 @@ public:
     float effective (int s, int i) const;   // valore con le macro applicate (per la grafica)
     // ---- macro
     juce::SpinLock macroLock; Macro macros[kMacros];
+    void setEff (int s, int i, float x);   // porta un comando (i = -1: MIX) proprio a x, anche se lo guida una macro: la macro si muove con lui
+    int macroOf (int s, int i) const { int r = -1; for (int m = 0; m < kMacros; ++m) for (int j = 0; j < macros[m].n; ++j) if (macros[m].links[j].slot == s && macros[m].links[j].param == i) r = m; return r; }
     void addLink (int m, int s, int param, float from, float to);
     void removeLink (int m, int idx);
     void removeLinksOf (int s);
@@ -79,7 +81,7 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
     void timerCallback() override;
-    void rebuildEngine (int s);
+    void rebuildEngine (int s); void settleMacros();
     double sr = 48000; int maxB = 512;
     juce::SpinLock engLock[kSlots]; std::unique_ptr<Fx> eng[kSlots]; int engType[kSlots] {}; std::vector<std::unique_ptr<Fx>> trash;
     std::atomic<bool> needReset[kSlots];

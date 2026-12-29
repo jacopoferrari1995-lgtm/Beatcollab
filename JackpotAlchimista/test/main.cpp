@@ -41,6 +41,14 @@ int main (int argc, char** argv)
         for (auto& m : pr.macros) for (auto& L : m.links) { if (L.slot >= (int) pr.slots.size()) { std::printf ("!! %s: macro slot %d\n", pr.name, L.slot); ++miss; continue; } const int t = findMod (pr.slots[(size_t) L.slot].id); if (juce::String (L.label) != "MIX" && paramIndex (t, juce::String::fromUTF8 (L.label)) < 0) { std::printf ("!! %s: macro %s.%s\n", pr.name, pr.slots[(size_t) L.slot].id, L.label); ++miss; } }
     }
     std::printf ("nomi mancanti: %d\n", miss);
+    {   // MIX e manopole vanno dove li porti, anche se li guida una macro; i preset partono come sono scritti
+        Processor p; int stuck = 0, tot = 0, off = 0; juce::Random r (3); for (int i = 0; i < (int) presets().size(); ++i)
+        {
+            const auto& pr = presets()[(size_t) i]; p.loadPreset (i); for (int k = 0; k < (int) pr.slots.size(); ++k) { const int t = p.slots[k].type.load(); if (t <= 0) continue; const float want = pr.slots[(size_t) k].mix >= 0 ? pr.slots[(size_t) k].mix : mod (t).defMix; if (std::abs (p.effective (k, -1) - want) > 0.01f) { ++off; std::printf ("!! %s: carta %d mix %.2f invece di %.2f\n", pr.name, k + 1, p.effective (k, -1), want); }
+                for (int q = -1; q < (int) visibleParams (t).size(); ++q) for (int z = 0; z < 5; ++z) { const int pi = q < 0 ? -1 : visibleParams (t)[(size_t) q]; const float x = z == 0 ? 0.0f : z == 1 ? 1.0f : r.nextFloat(); p.setEff (k, pi, x); ++tot; if (std::abs (p.effective (k, pi) - x) > 0.004f) { if (++stuck < 5) std::printf ("!! %s carta %d comando %d: chiesto %.3f, sta a %.3f\n", pr.name, k + 1, pi, x, p.effective (k, pi)); } } }
+        }
+        std::printf ("comandi trascinati: %d, bloccati %d; preset che partono diversi da come sono scritti: %d\n", tot, stuck, off);
+    }
     // ogni elemento da solo: niente NaN, livello sensato, macro a fondo corsa
     Processor p; PH ph; p.setPlayHead (&ph); p.prepareToPlay (sr, B);
     bool dry = false; const float ref = runFor (p, ph, sr, B, 1.0, dry);

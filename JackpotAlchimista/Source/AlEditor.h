@@ -19,7 +19,7 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void parentHierarchyChanged() override { jlook::preferFastRenderer (*this); }
-    static constexpr int W = 1200, H = 780;
+    static constexpr int W = 1200, H = 812;
     juce::SharedResourcePointer<jlook::Resources> keepLook; neo::KeepFonts keepFonts;
     Processor& proc;
     jlook::Scaler scaler { *this, "alchimista", W, H };
@@ -30,12 +30,13 @@ public:
                            macroR[kMacros], macroNameR[kMacros], onR, sDiceR, changeR, removeR, dupR, slotMixR, chaosR, chaosRateR, padR, xSelR, ySelR, quickR[8], catR[kCats], closeR;
     struct KnobHit { juce::Rectangle<float> r; int param; }; std::vector<KnobHit> knobHits;
     struct ModHit { juce::Rectangle<float> r; int type; }; std::vector<ModHit> modHits;
-    enum Drag { D_NONE, D_KNOB, D_SLOTMIX, D_CHAOS, D_MACRO, D_IN, D_OUT, D_MIX, D_CARD, D_PAD } drag = D_NONE;
+    enum Drag { D_NONE, D_KNOB, D_SLOTMIX, D_CHAOS, D_MACRO, D_IN, D_OUT, D_MIX, D_CARD, D_PAD, D_CARDMIX } drag = D_NONE;
     int dragParam = -1, dragFrom = -1, dropAt = -1; float dragStart = 0, dragY = 0, dragX = 0; bool dragMoved = false;
     float phase = 0; std::vector<juce::Point<float>> trail;
     juce::Image bg; float bgScale = 0;
 private:
     void timerCallback() override;
+    juce::Rectangle<float> cardMixR (int k) const { return { cardR[k].getX() + 8, cardR[k].getBottom() - 24, cardR[k].getWidth() - 16, 18 }; } juce::String helpAt (juce::Point<float>) const, help, linkText (int m) const; void doMix (int k, float x01);
     void paintStatic (juce::Graphics&);
     void paintCard (juce::Graphics&, int k);
     void paintFace (juce::Graphics&);
