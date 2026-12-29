@@ -37,6 +37,21 @@ const std::vector<Preset>& presets()
         s ("EFFETTO | Fantasma", "Stutter dentro un riverbero al contrario.", 8, 3, { { "bvOn", 1 }, { "bvSize", 0.55f }, { "bvMix", 0.8f }, { "fade", 0.35f } });
         s ("EFFETTO | Drop", "Ottavi, coro, riverbero al contrario: entrata larga.", 8, 3, { { "chOn", 1 }, { "chDepth", 0.4f }, { "chMix", 0.5f }, { "bvOn", 1 }, { "bvSize", 0.45f }, { "bvMix", 0.5f }, { "fade", 0.4f }, { "pan", 0.5f } });
         s ("EFFETTO | Segnale perso", "Telefono che si spezza e gira ai lati.", 12, 5, { { "phOn", 1 }, { "phTone", 0.35f }, { "phMix", 1 }, { "pan", 0.7f }, { "gate", 0.55f }, { "pitch", -3 } });
+        auto x2 = [&] (const char* n, const char* t, int mode, PV x, const char* env = "") { PV q { { "mode", (float) mode } }; q.insert (q.end(), x.begin(), x.end()); v.push_back ({ n, t, q, env }); };
+        x2 ("DELAY | Rincorsa", "Sei ottavi che arrivano sulla parola.", 2, {});
+        x2 ("DELAY | Sedicesimi stretti", "Otto echi veloci, dal fondo in faccia.", 2, { { "dRep", 8 }, { "dRate", 3 }, { "dDark", 0.4f } });
+        x2 ("DELAY | Terzina che rimbalza", "Terzine tutte ai lati.", 2, { { "dRep", 6 }, { "dRate", 2 }, { "dPing", 0.95f } });
+        x2 ("DELAY | Puntato largo", "Ottavi puntati, il giro del dub al contrario.", 2, { { "dRep", 5 }, { "dRate", 10 }, { "dPing", 0.7f }, { "dDark", 0.5f }, { "bvOn", 1 }, { "bvSize", 0.4f }, { "bvMix", 0.35f } });
+        x2 ("DELAY | Parole al contrario", "Ogni eco e' la parola girata.", 2, { { "dRev", 1 }, { "dRep", 4 }, { "dRate", 1 } });
+        x2 ("DELAY | Dal telefono", "Gli echi arrivano da una chiamata, la voce e' vera.", 2, { { "phOn", 1 }, { "phTone", 0.45f }, { "phMix", 1 }, { "dRep", 4 }, { "dRate", 0 }, { "dDark", 0 }, { "after", 1 } });
+        x2 ("DELAY | Sciame", "Sedici echi fitti dentro un riverbero al contrario.", 2, { { "dRep", 16 }, { "dRate", 5 }, { "dFb", 0.9f }, { "bvOn", 1 }, { "bvSize", 0.6f }, { "bvMix", 0.6f }, { "chOn", 1 }, { "chMix", 0.4f } });
+        x2 ("DELAY | Due e basta", "Due richiami da un quarto prima della frase.", 2, { { "dRep", 2 }, { "dRate", 0 }, { "dFb", 0.6f }, { "dPing", 0 } });
+        x2 ("REVERSE | Tremolo a sedicesimi", "La salita batte a tempo.", 0, { { "len", 2 }, { "size", 0.6f }, { "smooth", 0.8f }, { "thr", -45 }, { "low", 200 }, { "trOn", 1 }, { "trRate", 3 }, { "trDepth", 0.9f } });
+        x2 ("REVERSE | Elicottero", "Terzine profonde su due battute.", 0, { { "len", 3 }, { "size", 0.75f }, { "smooth", 1 }, { "thr", -45 }, { "low", 180 }, { "trOn", 1 }, { "trRate", 4 }, { "trDepth", 1 } });
+        x2 ("REVERSE | Segnale lontano", "Riverbero al contrario passato dal telefono.", 0, { { "len", 2 }, { "size", 0.55f }, { "phOn", 1 }, { "phTone", 0.4f }, { "phMix", 1 }, { "low", 200 } });
+        x2 ("REVERSE | Largo col coro", "Riempie i lati e lascia il centro alla voce.", 0, { { "len", 2 }, { "size", 0.6f }, { "smooth", 0.6f }, { "low", 300 }, { "chOn", 1 }, { "chDepth", 0.7f }, { "chMix", 0.8f } });
+        x2 ("REVERSE | Sale e si ferma", "Cresce, poi un vuoto di un sedicesimo prima della parola.", 0, { { "len", 2 }, { "size", 0.65f }, { "smooth", 0.8f }, { "low", 180 } }, "0:1;0.93:1;0.94:0;1:0");
+        x2 ("STUTTER | Onda", "Si allontana a meta' e torna.", 1, { { "rep", 16 }, { "rate", 3 }, { "gate", 0.8f } }, "0:1;0.5:0.25;1:1");
         return v; }();
     return P;
 }
@@ -47,20 +62,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
     auto in = [&] (const char* id, const char* n, int d, int a, int b) { l.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID (id, 1), n, a, b, d)); };
     auto ch = [&] (const char* id, const char* n, juce::StringArray c, int d) { l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID (id, 1), n, c, d)); };
     auto bo = [&] (const char* id, const char* n, bool d) { l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID (id, 1), n, d)); };
-    ch ("mode", "Modo", { "REVERSE", "STUTTER" }, 0);
+    ch ("mode", "Modo", { "REVERSE", "STUTTER", "DELAY" }, 0); juce::StringArray rt; for (int i = 0; i < kRates; ++i) rt.add (rateName (i));
     { juce::StringArray a; for (int i = 0; i < kLens; ++i) a.add (lenName (i)); ch ("len", "Reverse: durata", a, 2); }
     fl ("size", "Reverse: size", 0.5f); fl ("tone", "Reverse: tono", 0.5f); fl ("smooth", "Reverse: smooth", 0.5f); fl ("thr", "Reverse: threshold", -60, -60, 0); fl ("low", "Reverse: low cut", 150, 20, 1500, 220);
-    in ("rep", "Stutter: ripetizioni", 4, 1, 32); { juce::StringArray a; for (int i = 0; i < kRates; ++i) a.add (rateName (i)); ch ("rate", "Stutter: rate", a, 3); }
+    in ("rep", "Stutter: ripetizioni", 4, 1, 32); ch ("rate", "Stutter: rate", rt, 3);
     fl ("fade", "Stutter: fade in", 0); fl ("pan", "Stutter: pan", 0, -1, 1); ch ("panMode", "Stutter: tipo di pan", { "ALTERNA", "VIAGGIA", "FISSO" }, 0); fl ("gate", "Stutter: gate", 1, 0.1f, 1); fl ("pitch", "Stutter: pitch", 0, -12, 12); fl ("filt", "Stutter: filtro", 0, -1, 1);
     bo ("chOn", "Coro", false); fl ("chDepth", "Coro: depth", 0.4f); fl ("chMix", "Coro: mix", 0.5f);
     bo ("phOn", "Telefono", false); fl ("phTone", "Telefono: tono", 0.5f); fl ("phMix", "Telefono: mix", 1);
     bo ("bvOn", "Reverse verb", false); fl ("bvSize", "Reverse verb: size", 0.4f); fl ("bvMix", "Reverse verb: mix", 0.5f);
+    in ("dRep", "Delay: ripetizioni", 6, 1, 16); ch ("dRate", "Delay: rate", rt, 1); fl ("dFb", "Delay: feedback", 0.78f, 0.3f, 1); fl ("dDark", "Delay: scurisce", 0.3f); fl ("dPing", "Delay: ping pong", 0.5f); fl ("dLow", "Delay: low cut", 150, 20, 1500, 220); bo ("dRev", "Delay: echi al contrario", false);
+    bo ("trOn", "Tremolo", false); ch ("trRate", "Tremolo: rate", rt, 3); fl ("trDepth", "Tremolo: depth", 0.8f);
     bo ("after", "Voce attaccata", false); bo ("inplace", "Ascolta nel pezzo", false); bo ("align", "Allinea alla battuta", true); bo ("loop", "Anteprima in loop", false); fl ("out", "Output", 0, -24, 12);
     return l;
 }
 Processor::Processor() : AudioProcessor (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo(), true).withOutput ("Output", juce::AudioChannelSet::stereo(), true)), juce::Thread ("JackpotGrab"), apvts (*this, &undo, "GRAB", layout())
-{ recBuf.setSize (2, (int) (48000 * kMaxRec)); startThread (juce::Thread::Priority::low); }
-Processor::~Processor() { signalThreadShouldExit(); notify(); stopThread (4000); }
+{ recBuf.setSize (2, (int) (48000 * kMaxRec)); apvts.state.addListener (this); startThread (juce::Thread::Priority::low); }
+Processor::~Processor() { apvts.state.removeListener (this); signalThreadShouldExit(); notify(); stopThread (4000); }
 bool Processor::isBusesLayoutSupported (const BusesLayout& l) const { const auto o = l.getMainOutputChannelSet(), i = l.getMainInputChannelSet(); return i == o && (o == juce::AudioChannelSet::stereo() || o == juce::AudioChannelSet::mono()); }
 void Processor::prepareToPlay (double s, int) { if (std::abs (s - sr) > 1) { rec = 0; recPos = 0; } sr = s; if (recBuf.getNumSamples() < (int) (s * kMaxRec)) recBuf.setSize (2, (int) (s * kMaxRec)); pl = 0; pg = 0; placeG = 0; lastPlace = -1; }
 
@@ -69,11 +86,20 @@ Settings Processor::settings() const
     Settings S; S.mode = vi ("mode"); S.len = vi ("len"); S.size = value ("size"); S.tone = value ("tone"); S.smooth = value ("smooth"); S.thr = value ("thr"); S.low = value ("low");
     S.rep = vi ("rep"); S.rate = vi ("rate"); S.fade = value ("fade"); S.pan = value ("pan"); S.panMode = vi ("panMode"); S.gate = value ("gate"); S.pitch = value ("pitch"); S.filt = value ("filt");
     S.ch = vi ("chOn") > 0; S.chDepth = value ("chDepth"); S.chMix = value ("chMix"); S.ph = vi ("phOn") > 0; S.phTone = value ("phTone"); S.phMix = value ("phMix"); S.bv = vi ("bvOn") > 0; S.bvSize = value ("bvSize"); S.bvMix = value ("bvMix");
-    S.after = vi ("after") > 0; S.out = value ("out"); S.bpm = std::round (hostBpm.load() * 100) / 100; S.num = hostNum.load(); S.selA = selA.load(); S.selB = selB.load(); S.gen = srcGen.load(); return S;
+    S.after = vi ("after") > 0; S.out = value ("out"); S.bpm = std::round (hostBpm.load() * 100) / 100; S.num = hostNum.load(); S.selA = selA.load(); S.selB = selB.load(); S.gen = srcGen.load();
+    S.dRep = vi ("dRep"); S.dRate = vi ("dRate"); S.dFb = value ("dFb"); S.dDark = value ("dDark"); S.dPing = value ("dPing"); S.dLow = value ("dLow"); S.dRev = vi ("dRev") > 0; S.tr = vi ("trOn") > 0; S.trRate = vi ("trRate"); S.trDepth = value ("trDepth"); S.env = curve (S.mode); return S;
 }
+Curve Processor::parseCurve (const juce::String& t)
+{
+    Curve c; for (auto& k : juce::StringArray::fromTokens (t, ";", "")) if (k.containsChar (':')) c.push_back ({ juce::jlimit (0.0f, 1.0f, k.upToFirstOccurrenceOf (":", false, false).getFloatValue()), juce::jlimit (0.0f, 1.0f, k.fromFirstOccurrenceOf (":", false, false).getFloatValue()) });
+    std::stable_sort (c.begin(), c.end(), [] (auto& a, auto& b) { return a.first < b.first; }); if (c.size() < 2 || std::all_of (c.begin(), c.end(), [] (auto& p) { return p.second > 0.999f; })) c.clear(); return c;
+}
+juce::String Processor::writeCurve (const Curve& c) { juce::String s; for (auto& p : c) s << juce::String (p.first, 4) << ":" << juce::String (p.second, 4) << ";"; return s; }
+void Processor::setCurve (int m, const Curve& c) { apvts.state.setProperty ("env" + juce::String (m), writeCurve (c), &undo); }
+void Processor::syncCurves() { for (int m = 0; m < 3; ++m) { auto c = parseCurve (apvts.state.getProperty ("env" + juce::String (m), "").toString()); const juce::SpinLock::ScopedLockType l (cvLock); cv[m].swap (c); } notify(); }
 void Processor::renderNow()
 {
-    const juce::ScopedLock rl (renderLock); const auto S = settings(); auto s = source(); auto c = std::make_shared<Clip>(); if (s != nullptr) *c = render (s->b, s->sr, sr, S);
+    const juce::ScopedLock rl (renderLock); const auto S = settings(); auto s = source(); auto c = std::make_shared<Clip>(); if (s != nullptr) *c = render (s->b, s->sr, sr, S, &cache);
     { const juce::ScopedLock k (keepLock); keepC.push_back (c); } { const juce::SpinLock::ScopedLockType l (lock); cl = c; } done = S; rendered = true; gen.fetch_add (1); prune();
 }
 void Processor::prune()
@@ -205,7 +231,7 @@ juce::File Processor::exportClip()
 {
     if (source() == nullptr) return {}; if (! rendered || settings() != done) renderNow(); auto c = clip(); if (c == nullptr || c->b.getNumSamples() == 0) return {};
     const auto pl2 = place (*c); const bool al = vi ("align") > 0 && pl2.ok; const Buf b = exportBuffer (*c);
-    juce::String nm; if (c->s.mode == REVERSE) nm << "Reverse " << juce::String (lenName (c->s.len)).replace ("/", "-") << " batt"; else nm << "Stutter " << c->s.rep << "x" << juce::String (rateName (c->s.rate)).replace ("/", "-");
+    juce::String nm; if (c->s.mode == REVERSE) nm << "Reverse " << juce::String (lenName (c->s.len)).replace ("/", "-") << " batt"; else if (c->s.mode == DELAY) nm << "Delay " << c->s.dRep << "x" << juce::String (rateName (c->s.dRate)).replace ("/", "-"); else nm << "Stutter " << c->s.rep << "x" << juce::String (rateName (c->s.rate)).replace ("/", "-");
     nm << " " << juce::String (c->s.bpm, 1) << " bpm"; if (al) nm << " da batt " << pl2.bar; nm << " " << juce::Time::getCurrentTime().formatted ("%H.%M.%S");
     auto f = folder().getNonexistentChildFile (nm, ".wav"); juce::WavAudioFormat wav; std::unique_ptr<juce::OutputStream> os (f.createOutputStream()); if (os == nullptr) return {};
     std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (os.get(), c->sr, 2, 24, {}, 0)); if (w == nullptr) return {}; os.release(); w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()); w.reset(); lastFile = f; return f;
@@ -216,13 +242,13 @@ void Processor::loadPreset (int i)
 {
     if (! juce::isPositiveAndBelow (i, (int) presets().size())) return; undo.beginNewTransaction();
     for (auto* p : getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (p)) if (! keepIds().contains (r->paramID)) r->setValueNotifyingHost (r->getDefaultValue());
-    for (auto& kv : presets()[(size_t) i].v) setP (kv.first, kv.second); preset = i; const juce::String n (presets()[(size_t) i].name); presetName = n.contains (" | ") ? n.fromFirstOccurrenceOf (" | ", false, false) : n;
+    for (auto& kv : presets()[(size_t) i].v) setP (kv.first, kv.second); for (int m = 0; m < 3; ++m) setCurve (m, m == vi ("mode") ? parseCurve (presets()[(size_t) i].env) : Curve()); preset = i; const juce::String n (presets()[(size_t) i].name); presetName = n.contains (" | ") ? n.fromFirstOccurrenceOf (" | ", false, false) : n;
 }
-bool Processor::savePresetFile (const juce::File& f) { juce::XmlElement x ("GRABPRESET"); for (auto* p : getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (p)) if (! keepIds().contains (r->paramID)) x.setAttribute (r->paramID, r->convertFrom0to1 (r->getValue())); const bool ok = x.writeTo (f); if (ok) { presetName = f.getFileNameWithoutExtension(); preset = -1; } return ok; }
+bool Processor::savePresetFile (const juce::File& f) { juce::XmlElement x ("GRABPRESET"); for (auto* p : getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (p)) if (! keepIds().contains (r->paramID)) x.setAttribute (r->paramID, r->convertFrom0to1 (r->getValue())); for (int m = 0; m < 3; ++m) x.setAttribute ("env" + juce::String (m), writeCurve (curve (m))); const bool ok = x.writeTo (f); if (ok) { presetName = f.getFileNameWithoutExtension(); preset = -1; } return ok; }
 bool Processor::loadPresetFile (const juce::File& f)
 {
     auto x = juce::XmlDocument::parse (f); if (x == nullptr || ! x->hasTagName ("GRABPRESET")) return false; undo.beginNewTransaction();
-    for (auto* p : getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (p)) if (x->hasAttribute (r->paramID) && ! keepIds().contains (r->paramID)) r->setValueNotifyingHost (r->convertTo0to1 ((float) x->getDoubleAttribute (r->paramID)));
+    for (auto* p : getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (p)) if (x->hasAttribute (r->paramID) && ! keepIds().contains (r->paramID)) r->setValueNotifyingHost (r->convertTo0to1 ((float) x->getDoubleAttribute (r->paramID))); for (int m = 0; m < 3; ++m) setCurve (m, parseCurve (x->getStringAttribute ("env" + juce::String (m))));
     presetName = f.getFileNameWithoutExtension(); preset = -1; return true;
 }
 juce::String Processor::encode (const Source& s, int)
@@ -251,7 +277,7 @@ void Processor::setStateInformation (const void* data, int size)
         if (std::unique_ptr<juce::AudioFormatReader> r { fl.createReaderFor (new juce::MemoryInputStream (mb, true), true) }) { const int n = (int) r->lengthInSamples; b.setSize (2, n); r->read (&b, 0, n, 0, true, true); if (r->numChannels == 1) b.copyFrom (1, 0, b, 0, 0, n); }
         x->removeChildElement (e, true);
     }
-    preset = x->getIntAttribute ("preset", 0); presetName = x->getStringAttribute ("presetName", "Init"); hostBpm = x->getDoubleAttribute ("bpm", 120); apvts.replaceState (juce::ValueTree::fromXml (*x)); undo.clearUndoHistory();
+    preset = x->getIntAttribute ("preset", 0); presetName = x->getStringAttribute ("presetName", "Init"); hostBpm = x->getDoubleAttribute ("bpm", 120); apvts.replaceState (juce::ValueTree::fromXml (*x)); syncCurves(); undo.clearUndoHistory();
     if (b.getNumSamples() > 0) { setSource (std::move (b), rate, timed, ppq, bp, num); selA = x->getDoubleAttribute ("selA"); selB = x->getDoubleAttribute ("selB"); viewA = x->getDoubleAttribute ("viewA"); viewB = x->getDoubleAttribute ("viewB"); renderNow(); }
 }
 juce::AudioProcessorEditor* Processor::createEditor() { return new Editor (*this); }

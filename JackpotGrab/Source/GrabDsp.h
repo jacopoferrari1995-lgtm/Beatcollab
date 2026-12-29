@@ -9,12 +9,21 @@
 namespace jgrab
 {
 using Buf = juce::AudioBuffer<float>;
-enum Mode { REVERSE, STUTTER };
-constexpr int kLens = 6, kRates = 8;
+enum Mode { REVERSE, STUTTER, DELAY };
+constexpr int kLens = 6, kRates = 12;
 inline const char* lenName (int i) { static const char* n[] = { "1/4", "1/2", "1", "2", "3", "4" }; return n[juce::jlimit (0, kLens - 1, i)]; }
 inline double lenBars (int i) { static const double v[] = { 0.25, 0.5, 1, 2, 3, 4 }; return v[juce::jlimit (0, kLens - 1, i)]; }
-inline const char* rateName (int i) { static const char* n[] = { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T", "1/64" }; return n[juce::jlimit (0, kRates - 1, i)]; }
-inline double rateBeats (int i) { static const double v[] = { 1, 0.5, 1.0 / 3, 0.25, 1.0 / 6, 0.125, 1.0 / 12, 0.0625 }; return v[juce::jlimit (0, kRates - 1, i)]; }
+inline const char* rateName (int i) { static const char* n[] = { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T", "1/64", "1/2", "1/4.", "1/8.", "1/16." }; return n[juce::jlimit (0, kRates - 1, i)]; }
+inline double rateBeats (int i) { static const double v[] = { 1, 0.5, 1.0 / 3, 0.25, 1.0 / 6, 0.125, 1.0 / 12, 0.0625, 2, 1.5, 0.75, 0.375 }; return v[juce::jlimit (0, kRates - 1, i)]; }
+
+using Curve = std::vector<std::pair<float, float>>;   // curva del volume: x lungo l'effetto (0..1), y altezza (0..1). Vuota = piatta
+inline float curveAt (const Curve& c, float x)
+{
+    if (c.empty()) return 1.0f; if (x <= c.front().first) return c.front().second;
+    for (size_t i = 1; i < c.size(); ++i) if (x <= c[i].first) { const float w = c[i].first - c[i - 1].first; return w < 1e-5f ? c[i].second : c[i - 1].second + (c[i].second - c[i - 1].second) * (x - c[i - 1].first) / w; }
+    return c.back().second;
+}
+inline float curveGain (float y) { return y * y; }   // a meta' altezza -12 dB: la mano sente una scala regolare
 
 struct Settings
 {
@@ -22,11 +31,14 @@ struct Settings
     float size = 0.5f, tone = 0.5f, smooth = 0.5f, thr = -60, low = 150;
     float fade = 0, pan = 0, gate = 1, pitch = 0, filt = 0;
     bool ch = false, ph = false, bv = false; float chDepth = 0.4f, chMix = 0.5f, phTone = 0.5f, phMix = 1, bvSize = 0.4f, bvMix = 0.5f;
-    bool after = false; float out = 0;
-    auto tie() const { return std::tie (mode, len, rep, rate, panMode, bpm, num, selA, selB, gen, size, tone, smooth, thr, low, fade, pan, gate, pitch, filt, ch, ph, bv, chDepth, chMix, phTone, phMix, bvSize, bvMix, after); }
+    int dRep = 6, dRate = 1; float dFb = 0.78f, dDark = 0.3f, dPing = 0.5f, dLow = 150; bool dRev = false;
+    bool tr = false; int trRate = 3; float trDepth = 0.8f;
+    bool after = false; float out = 0; Curve env;
+    auto tieFx() const { return std::tie (mode, len, rep, rate, panMode, bpm, num, selA, selB, gen, size, tone, smooth, thr, low, fade, pan, gate, pitch, filt, ch, ph, bv, chDepth, chMix, phTone, phMix, bvSize, bvMix, dRep, dRate, dFb, dDark, dPing, dLow, dRev, tr, trRate, trDepth); }
+    auto tie() const { return std::tuple_cat (tieFx(), std::tie (after, env)); }
     bool operator== (const Settings& o) const { return tie() == o.tie() && out == o.out; }
     bool operator!= (const Settings& o) const { return ! (*this == o); }
-    double beats() const { return mode == REVERSE ? lenBars (len) * num : rep * rateBeats (rate); }   // quanto dura l'effetto prima della voce
+    double beats() const { return mode == REVERSE ? lenBars (len) * num : mode == DELAY ? dRep * rateBeats (dRate) : rep * rateBeats (rate); }   // quanto dura l'effetto prima della voce
 };
 struct Clip { Buf b; double sr = 48000; int anchor = 0; Settings s; };   // anchor: il campione in cui entra la voce
 
@@ -184,13 +196,49 @@ inline Buf stutter (const Buf& sel, double sr, const Settings& S)
     fadeEdges (o, 16, (int) (0.003 * sr));
     return o;
 }
-inline Clip render (const Buf& src, double srcRate, double sr, const Settings& S)
+// ----------------------------------------------------------------------------------------------- DELAY al contrario
+// gli echi arrivano PRIMA della parola: il piu' lontano e' il piu' piano e scuro, l'ultimo tocca l'attacco
+inline Buf runUp (const Buf& sel, double sr, const Settings& S)
+{
+    const double step = rateBeats (S.dRate) * 60.0 / S.bpm * sr; const int R = juce::jmax (1, S.dRep), L = juce::jmax (32, (int) std::lround (step * R)); Buf o (2, L); o.clear(); const float ref = loudRms (sel, sr);
+    const int W = juce::jmin (sel.getNumSamples(), (int) (4.0 * sr));
+    for (int k = R; k >= 1; --k)
+    {
+        const int at = L - (int) std::lround (k * step), m = juce::jmin (W, L - at); if (m < 16) continue; Buf q (2, m);
+        for (int c = 0; c < 2; ++c) q.copyFrom (c, 0, sel, c, 0, m); if (S.dRev) reverseBuf (q);
+        const double cut = 17000 * std::pow (0.45, S.dDark * (k - 1) * 0.9); if (cut < 16000) for (int c = 0; c < 2; ++c) { jkit::Bq a, b; a.lp (sr, juce::jmax (350.0, cut), 0.6); b.lp (sr, juce::jmax (350.0, cut), 1.0); float* d = q.getWritePointer (c); for (int i = 0; i < m; ++i) d[i] = b.p (a.p (d[i])); }
+        fadeEdges (q, (int) (0.0015 * sr), juce::jmin (m / 3, (int) (0.02 * sr)));
+        const float g = 0.9f * std::pow (S.dFb, (float) (k - 1)), pn = k & 1 ? S.dPing : -S.dPing, a = (pn + 1) * juce::MathConstants<float>::pi / 4, gl = g * juce::jmin (1.0f, std::cos (a) * 1.41421f), gr = g * juce::jmin (1.0f, std::sin (a) * 1.41421f);
+        o.addFrom (0, at, q, 0, 0, m, gl); o.addFrom (1, at, q, 1, 0, m, gr);
+    }
+    toneShape (o, sr, 0.5f, S.dLow); const float now = loudRms (o, sr); if (now > ref * 1.05f) o.applyGain (ref * 1.05f / now);
+    if (S.ph) phone (o, sr, S.phTone, S.phMix); if (S.ch) chorus (o, sr, S.chDepth, S.chMix); if (S.bv) backVerb (o, sr, S.bvSize, S.bvMix);
+    fadeEdges (o, 16, (int) (0.006 * sr)); return o;
+}
+inline void tremolo (Buf& b, double sr, const Settings& S)   // conta all'indietro dalla voce: l'ultimo battito e' sempre pieno
+{
+    const int n = b.getNumSamples(); const double per = rateBeats (S.trRate) * 60.0 / S.bpm * sr;
+    for (int i = 0; i < n; ++i) { const float p = (float) (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * ((n - i) / per + 0.18))), g = 1.0f - S.trDepth * (1.0f - p * p * (3 - 2 * p)); for (int c = 0; c < 2; ++c) b.getWritePointer (c)[i] *= g; }
+}
+struct FxCache { bool ok = false; double sr = 0; Settings key; Buf fx, sel; };   // cosi' curva, output e voce attaccata si muovono senza rifare il riverbero
+inline Clip render (const Buf& src, double srcRate, double sr, const Settings& S, FxCache* cache = nullptr)
 {
     Clip C; C.sr = sr; C.s = S; const int a = juce::jlimit (0, src.getNumSamples(), (int) std::lround (S.selA * srcRate)), z = juce::jlimit (0, src.getNumSamples(), (int) std::lround (S.selB * srcRate));
     if (z - a < (int) (0.004 * srcRate)) return C;
-    Buf sel (2, z - a); for (int c = 0; c < 2; ++c) sel.copyFrom (c, 0, src, juce::jmin (c, src.getNumChannels() - 1), a, z - a);
-    sel = resample (sel, srcRate / sr);
-    Buf fx = S.mode == REVERSE ? swell (sel, sr, juce::jmax (64, (int) std::lround (S.beats() * 60.0 / S.bpm * sr)), S) : stutter (sel, sr, S);
+    Buf sel, fx;
+    if (cache != nullptr && cache->ok && cache->sr == sr && cache->key.tieFx() == S.tieFx()) { sel.makeCopyOf (cache->sel); fx.makeCopyOf (cache->fx); }
+    else
+    {
+        sel.setSize (2, z - a); for (int c = 0; c < 2; ++c) sel.copyFrom (c, 0, src, juce::jmin (c, src.getNumChannels() - 1), a, z - a);
+        sel = resample (sel, srcRate / sr);
+        if (S.mode == REVERSE)
+        {
+            fx = swell (sel, sr, juce::jmax (64, (int) std::lround (S.beats() * 60.0 / S.bpm * sr)), S); if (S.ph) phone (fx, sr, S.phTone, S.phMix); if (S.ch) chorus (fx, sr, S.chDepth, S.chMix); if (S.tr) tremolo (fx, sr, S); if (S.ph || S.ch) fadeEdges (fx, 16, (int) (0.006 * sr));
+        }
+        else fx = S.mode == DELAY ? runUp (sel, sr, S) : stutter (sel, sr, S);
+        if (cache != nullptr) { cache->ok = true; cache->sr = sr; cache->key = S; cache->fx.makeCopyOf (fx); cache->sel.makeCopyOf (sel); }
+    }
+    if (! S.env.empty()) { const int n = fx.getNumSamples(); float g = curveGain (curveAt (S.env, 0)); const float k = 1.0f - std::exp (-1.0f / (0.002f * (float) sr)); for (int i = 0; i < n; ++i) { g += k * (curveGain (curveAt (S.env, (float) i / n)) - g); for (int c = 0; c < 2; ++c) fx.getWritePointer (c)[i] *= g; } }
     C.anchor = fx.getNumSamples();
     if (S.after)
     {   // la voce vera attaccata in fondo
