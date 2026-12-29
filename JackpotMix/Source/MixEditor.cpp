@@ -1196,6 +1196,7 @@ void GainChip::paint (juce::Graphics& g)
 }
 
 // ======================================================================= editor
+#include "MixEasyView.inl"
 Editor::Editor (Processor& p) : AudioProcessorEditor (&p), proc (p)
 {
     undoMark.p = &p; addMouseListener (&undoMark, true); setWantsKeyboardFocus (true);
@@ -1210,14 +1211,16 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (&p), proc (p)
     inChip = std::make_unique<GainChip> (P ("in"), "INPUT"); outChip = std::make_unique<GainChip> (P ("out"), "OUTPUT");
     addAndMakeVisible (*inChip); addAndMakeVisible (*outChip);
     addAndMakeVisible (sizeChip);
+    addChildComponent (easy); addChildComponent (backBtn);
     setupBrowser(); addChildComponent (modBrowser); modBrowser.accent = juce::Colour (0xffd9a441);
+    { const bool ez = proc.easy(); easy.setVisible (ez); for (auto* c : std::initializer_list<juce::Component*> { &rackView, &nav, &loud, &imager, &backBtn }) c->setVisible (! ez); }
     scaler.setup();
     startTimerHz (60);
 }
 void Editor::resized()
 {
     scaler.update();
-    nav.setBounds (10, 58, 1130, 28);
+    nav.setBounds (10, 58, 1012, 28); backBtn.setBounds (1028, 59, 112, 26); easy.setBounds (10, 58, 1380, 794);
     rackView.setBounds (10, 88, 1130, 762);
     rack.signature.clear(); rack.setSize (rack.getWidth(), 762 - 14); rack.rebuild();
     graph.setBounds (10, 58, 1130, 792); graph.setVisible (eqOpen); graph.toFront (false);
@@ -1293,7 +1296,7 @@ void Editor::setupBrowser()
     browser.load = [this, userFiles] (const jbrowse::Entry& e)
     {
         if (e.user) proc.loadUserPreset (Processor::userPresetDir().getChildFile (e.name + ".xml")); else proc.loadPreset (e.id);
-        graph.sel = graph.popBand = -1; graph.updatePop(); chainChanged(); repaint();
+        graph.sel = graph.popBand = -1; graph.updatePop(); chainChanged(); if (easy.isVisible()) easy.restart(); repaint();
     };
     browser.save = [this]
     {
@@ -1485,7 +1488,7 @@ void Editor::mouseDown (const juce::MouseEvent& e0)
 {
     const auto e = e0.withNewPosition (e0.position / scaler.s);
     const int n = (int) factoryPresets().size();
-    auto after = [this] { graph.sel = graph.popBand = -1; graph.updatePop(); chainChanged(); };
+    auto after = [this] { graph.sel = graph.popBand = -1; graph.updatePop(); chainChanged(); if (easy.isVisible()) easy.restart(); };
     if (prevR.contains (e.position)) { proc.loadPreset ((proc.preset + n - 1) % n); after(); return; }
     if (nextR.contains (e.position)) { proc.loadPreset ((proc.preset + 1) % n); after(); return; }
     if (presetR.contains (e.position)) { presetMenu(); return; }
@@ -1521,7 +1524,7 @@ void Editor::doUndo (bool redo)
     proc.undo.beginNewTransaction();
     if (redo ? proc.undo.redo() : proc.undo.undo())
     {
-        proc.clearListen(); graph.sel = graph.popBand = -1; graph.updatePop();
+        proc.clearListen(); graph.sel = graph.popBand = -1; graph.updatePop(); if (easy.isVisible()) easy.restart();
         rack.signature.clear(); rack.rebuild();
         std::function<void (juce::Component*)> all = [&all] (juce::Component* c) { c->repaint(); for (auto* q : c->getChildren()) all (q); };
         all (this);
@@ -1533,6 +1536,8 @@ void Editor::timerCallback()
     if (resizeHold > 0 && --resizeHold == 0) repaint();   // zoom finito: tutto ridisegnato nitido alla nuova misura
     if (browser.isVisible() || modBrowser.isVisible()) return;
     ++tick;
+    if (easy.isVisible() != proc.easy()) setEasyMode (proc.easy());   // progetto ricaricato con l'altra vista
+    if (easy.isVisible()) { if (tick % 2 == 0) easy.tick(); if (tick % 30 == 0) repaint (scaler.map ({ 200, 0, 1200, 54 })); return; }
     const int vx = rackView.getViewPositionX(); rackView.step();
     if (rackView.getViewPositionX() != vx || tick % 8 == 0) nav.repaint();
     if (eqOpen) graph.tick();   // 60 fotogrammi al secondo, solo quando l'EQ e' aperto

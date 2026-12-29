@@ -2,6 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "MixModules.h"
 #include "MixEq.h"
+#include "MixEasy.h"
 #include "JackpotLook.h"
 #include "MasterDSP.h"
 
@@ -82,6 +83,13 @@ public:
     Engine* engine (int s) { return eng[s].get(); }
     void forceRebuild() { timerCallback(); }
 
+    // FACILE (MixEasyProc.cpp)
+    bool easy() const { return (bool) apvts.state.getProperty ("easy", false); } void setEasy (bool b) { apvts.state.setProperty ("easy", b, nullptr); if (b) ana.requestReset(); }
+    vx::Analyzer ana; vx::Report listen() { return ana.analyse (juce::roundToInt (value ("ezStyle")), -1); }
+    std::vector<FixRec> fixes() const; FixPlan planFix (const vx::Advice&, const vx::Report&) const; bool applyFix (const vx::Advice&, const vx::Report&); void removeFix (int); FixPlan planVolume (float lufs, float peak) const; bool applyVolume (float lufs, float peak); juce::String fixText (const FixRec&) const;
+    void tickForTest() { easyTick(); }
+    int findSlot (const char* moduleName) const; float modReal (int slot, const char* label) const; void setModReal (int slot, const char* label, float); bool calibrating() const { return calOn; }
+
     juce::UndoManager undo { 4000000, 80 };   // ANNULLA / RIPETI: ogni gesto e' un passo
     juce::AudioProcessorValueTreeState apvts;
     // ascolto del singolo modulo: SOLO (solo lui nella catena) o DELTA (solo quello che aggiunge o toglie); -1 = spento, non si salva
@@ -99,6 +107,7 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
     void timerCallback() override;
     void rebuild (int s);
+    void setFixes (const std::vector<FixRec>&); void easyTick(); bool calOn = false; int calT = 0; float calPk = 0; float amtS = 1; std::atomic<bool> easy_ { true };
     void moveRaw (int from, int to);
     double sr = 44100; int maxBlock = 512, lat = -1;
     std::shared_ptr<Engine> eng[kSlots]; juce::SpinLock engLock[kSlots];

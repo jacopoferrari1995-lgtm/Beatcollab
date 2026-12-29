@@ -57,6 +57,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
         B (bid (b, "dyn"), n + " dinamica", false); F (bid (b, "thr"), n + " soglia", { -80, 0, 0.1f }, -30); F (bid (b, "range"), n + " range", { -30, 30, 0.01f }, -6);
         B (bid (b, "spec"), n + " spettrale", false); B (bid (b, "solo"), n + " solo", false);
     }
+    F ("amt", "Quanto", { 0, 1 }, 1); C ("ezStyle", "Facile: tipo di voce", { "Rap", "Trap melodica", "Drill", "R&B / Pop", "Boom bap", "Parlato" }, 0); F ("ezCap", "Facile: correzione massima", { 1, 4, 0.5f }, 2);
     return l;
 }
 Processor::Processor()
@@ -69,7 +70,7 @@ Processor::Processor()
         sp[s][0] = apvts.getRawParameterValue (sid (s, "type")); sp[s][1] = apvts.getRawParameterValue (sid (s, "byp")); sp[s][2] = apvts.getRawParameterValue (sid (s, "mix"));
         for (int i = 0; i < kP; ++i) sp[s][3 + i] = apvts.getRawParameterValue (sid (s, ("p" + juce::String (i + 1)).toRawUTF8()));
     }
-    startTimerHz (20);
+    apvts.state.setProperty ("easy", true, nullptr); startTimerHz (20);   // un'istanza nuova si apre in FACILE; i progetti gia' fatti restano sul rack
 }
 bool Processor::isBusesLayoutSupported (const BusesLayout& l) const
 {
@@ -97,12 +98,13 @@ void Processor::prepareToPlay (double s, int mb)
     cmpD.prepare (1 << 17);
     dryL.assign ((size_t) maxBlock, 0); dryR = dryL; scL = dryL; scR = dryL; dL = dryL; dR = dryL; eqTL = dryL; eqTR = dryL;
     deltaD.prepare (1 << 17); dX = 0; dCur = -1; eqA = 1;
-    eq.prepare (s, maxBlock);
+    eq.prepare (s, maxBlock); ana.setRate (s); amtS = value ("amt");
     loudOut.prepare (s); loudIn.prepare (s); for (auto& t : tpc) t.reset();
     lat = -1;
 }
 void Processor::timerCallback()
 {
+    easyTick();
     // un modulo che cambia si sostituisce solo dopo che il vecchio e' sfumato via (o se l'audio e' fermo)
     const double now = juce::Time::getMillisecondCounterHiRes();
     const bool audioIdle = now - lastAudioMs.load() > 250;
@@ -241,6 +243,10 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
         vPh += (unsigned) m;
         const float og = juce::Decibels::decibelsToGain (value ("out"));
         if (outSm != 1.0f || og != 1.0f) for (int i = 0; i < m; ++i) { outSm += (og - outSm) * kS; if (std::abs (og - outSm) < 1e-6f) outSm = og; l[i] *= outSm; r[i] *= outSm; }
+        {   // QUANTO: dosa tutto il lavoro contro il suono originale, in fase (il pulito e' ritardato come la catena)
+            const float aT2 = value ("amt"); if (amtS < 1.0f || aT2 < 1.0f) for (int i = 0; i < m; ++i) { amtS += (aT2 - amtS) * kS; if (std::abs (aT2 - amtS) < 1e-5f) amtS = aT2; l[i] = dryL[(size_t) i] + (l[i] - dryL[(size_t) i]) * amtS; r[i] = dryR[(size_t) i] + (r[i] - dryR[(size_t) i]) * amtS; }
+        }
+        if (easy_.load (std::memory_order_relaxed) && ! cmp && cmpX <= 0 && solo < 0 && dCur < 0) { vx::Analyzer::Stamp st; st.playing = false; ana.push (l, r, m, st); }   // l'orecchio di FACILE sente quello che esce
         // confronto a pari volume: si sente il segnale originale portato allo stesso loudness (entra ed esce sfumando)
         if (cmp || cmpX > 0.0f)
         {
@@ -350,8 +356,8 @@ void Processor::loadPreset (int i)
     clearListen();
     if (! juce::isPositiveAndBelow (i, (int) factoryPresets().size())) return;
     const auto& P = factoryPresets()[(size_t) i]; preset = i; presetName = P.cat + " | " + P.name;
-    for (auto* pp : getParameters()) if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (pp)) if (rp->paramID != "in" && rp->paramID != "out" && rp->paramID != "live") rp->setValueNotifyingHost (rp->getDefaultValue());
-    for (auto& s : irPath) s = {};
+    for (auto* pp : getParameters()) if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (pp)) if (rp->paramID != "in" && rp->paramID != "out" && rp->paramID != "live" && rp->paramID != "amt" && rp->paramID != "ezStyle" && rp->paramID != "ezCap") rp->setValueNotifyingHost (rp->getDefaultValue());
+    for (auto& s : irPath) s = {}; setFixes ({}); calOn = false; ana.requestReset();
     setP ("target", (float) P.target);
     for (auto& [id, v] : P.v) setP (id, v);
     for (int s = 0; s < kSlots; ++s) rebuild (s);
@@ -366,7 +372,7 @@ void Processor::saveUserPreset (const juce::String& name)
 }
 void Processor::loadUserPreset (const juce::File& f)
 {
-    if (auto x = juce::XmlDocument::parse (f)) { juce::MemoryBlock mb; copyXmlToBinary (*x, mb); setStateInformation (mb.getData(), (int) mb.getSize()); presetName = "MIO | " + f.getFileNameWithoutExtension(); }
+    if (auto x = juce::XmlDocument::parse (f)) { juce::MemoryBlock mb; copyXmlToBinary (*x, mb); const bool ez = easy(); setStateInformation (mb.getData(), (int) mb.getSize()); setEasy (ez); presetName = "MIO | " + f.getFileNameWithoutExtension(); }
 }
 void Processor::getStateInformation (juce::MemoryBlock& d)
 {
@@ -381,7 +387,7 @@ void Processor::setStateInformation (const void* data, int size)
         auto t = juce::ValueTree::fromXml (*x); if (! t.isValid()) return;
         preset = t.getProperty ("preset", 0); presetName = t.getProperty ("presetName", "Init").toString();
         for (int k = 0; k < kSlots; ++k) irPath[k] = t.getProperty ("ir" + juce::String (k), "").toString();
-        apvts.replaceState (t); undo.clearUndoHistory(); clearListen();
+        if (! t.hasProperty ("easy")) t.setProperty ("easy", false, nullptr); apvts.replaceState (t); calOn = false; ana.requestReset(); undo.clearUndoHistory(); clearListen();
         for (int s = 0; s < kSlots; ++s) rebuild (s);
     }
 }

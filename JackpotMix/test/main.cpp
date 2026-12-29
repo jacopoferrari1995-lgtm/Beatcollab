@@ -1,3 +1,4 @@
+#include <juce_audio_formats/juce_audio_formats.h>
 #include "../Source/MixProcessor.h"
 #include "../Source/MixEditor.h"
 #include "TestLab.h"
@@ -18,6 +19,45 @@ static void pump (Processor& p) { p.forceRebuild(); }
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (argc > 1 && juce::String (argv[1]) == "easy")
+    {   // easy [wav voce] [cartella png]: FACILE sente i difetti messi apposta, li corregge, si annullano
+        int bad = 0; auto ok = [&bad] (bool c, const juce::String& t) { std::printf ("%s  %s\n", c ? "ok   " : "FALLITO", t.toRawUTF8()); if (! c) ++bad; };
+        double sr = 48000; juce::AudioBuffer<float> src;
+        if (argc > 2) { juce::AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (juce::File (argv[2]))); if (rd) { sr = rd->sampleRate; const int st = (int) (sr * 20), n = (int) juce::jmin ((juce::int64) (sr * 26), rd->lengthInSamples - st); src.setSize (2, n); rd->read (&src, 0, n, st, true, true); } }
+        if (src.getNumSamples() == 0) { src.setSize (2, (int) sr * 26); juce::Random r (3); double ph = 0; for (int i = 0; i < src.getNumSamples(); ++i) { const double t = i / sr; const float env = (float) juce::jmax (0.0, std::sin (t * 9)) * (float) (std::fmod (t, 3.0) < 2.2); ph += 2 * juce::MathConstants<double>::pi * (140 + 20 * std::sin (t)) / sr; float v = 0; for (int h = 1; h < 40; ++h) v += (float) std::sin (ph * h) / h; const float x = 0.2f * env * (v * 0.4f + (r.nextFloat() - 0.5f) * 0.3f); src.setSample (0, i, x); src.setSample (1, i, x); } }
+        auto worsen = [&] (double f, double g, double q, int type) { auto b = src; BQ q1; q1.design (type, sr, f, g, q); for (int c = 0; c < 2; ++c) for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (c, i, q1.run (b.getSample (c, i), c)); return b; };
+        auto run = [&] (Processor& p, const juce::AudioBuffer<float>& in, double sec) { juce::AudioBuffer<float> b (4, 512), out (2, (int) (sec * sr) / 512 * 512); juce::MidiBuffer m; for (int o = 0; o + 512 <= out.getNumSamples(); o += 512) { b.clear(); for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) b.setSample (c, i, in.getSample (c, (o + i) % in.getNumSamples())); juce::AudioBuffer<float> io (b.getArrayOfWritePointers(), 2, 512); p.processBlock (io, m); for (int c = 0; c < 2; ++c) out.copyFrom (c, o, io, c, 0, 512); if ((o / 512) % 4 == 0) p.tickForTest(); } return out; };
+        auto mk = [&] { auto p = std::make_unique<Processor>(); p->setPlayConfigDetails (2, 2, sr, 512); p->prepareToPlay (sr, 512); return p; };
+        {   auto p = mk(); ok (p->easy(), "un'istanza nuova si apre in FACILE"); auto o = run (*p, src, 6); double d = 0; const int L = p->getLatencySamples(); for (int i = L; i < o.getNumSamples(); ++i) d = juce::jmax (d, (double) std::abs (o.getSample (0, i) - src.getSample (0, i - L))); ok (d < 1e-4, "vuota passa intatta (differenza " + juce::String (d, 6) + ")"); }
+        {   auto p = mk(); p->loadPreset (1); pump (*p); p->setP ("amt", 0); p->prepareToPlay (sr, 512); auto o = run (*p, src, 6); double d = 0, e = 0; const int L = p->getLatencySamples(); for (int i = (int) sr; i < o.getNumSamples(); ++i) { d += std::pow (o.getSample (0, i) - src.getSample (0, i - L), 2); e += std::pow (o.getSample (0, i), 2); } ok (d <= e * 1e-7, "preset a 0 % = voce originale (" + juce::String (10 * std::log10 (d / e + 1e-20), 1) + " dB)"); }
+        struct C { const char* n; double f, g, q; int t, z; }; const C cs[] = { { "scatola +7 a 400", 400, 7, 1.2, BT_BELL, 2 }, { "nasale +8 a 1000", 1000, 8, 1.2, BT_BELL, 3 }, { "dura +15 a 2800", 2800, 15, 1.0, BT_BELL, 4 }, { "senza aria -12 a 9000", 9000, -12, 0.7, BT_HSHELF, 6 }, { "gonfia +9 a 160", 160, 9, 1.0, BT_BELL, 1 } };
+        auto show = [] (const vx::Report& R) { juce::String s; for (int z = 0; z < vx::NZ; ++z) s << juce::String (R.dev[z], 1) << " "; return s; };
+        for (auto& c : cs)
+        {
+            auto in = worsen (c.f, c.g, c.q, c.t); auto p = mk(); run (*p, in, 20); auto R = p->listen(); int k = -1; for (int i = 0; i < (int) R.advice.size(); ++i) if (R.advice[(size_t) i].zone == c.z && ! R.advice[(size_t) i].title.startsWith ("Sib")) k = i;
+            if (k < 0) { ok (false, juce::String (c.n) + ": non sentito  " + show (R)); continue; } const float d0 = R.dev[c.z]; const auto pl = p->planFix (R.advice[(size_t) k], R); ok (p->applyFix (R.advice[(size_t) k], R), juce::String (c.n) + ": " + pl.what);
+            run (*p, in, 20); auto R2 = p->listen(); ok (std::abs (R2.dev[c.z]) < std::abs (d0) - 0.5f, "   scarto " + juce::String (d0, 1) + " -> " + juce::String (R2.dev[c.z], 1) + " dB");
+            for (int j = 0; j < 6; ++j) for (auto& a : p->listen().advice) if (a.zone == c.z) p->applyFix (a, p->listen()); for (auto& f : p->fixes()) ok (std::abs (f.b) <= p->value ("ezCap") + 0.01f, "   mai oltre il massimo: " + p->fixText (f));
+            juce::MemoryBlock mb; p->getStateInformation (mb); auto q = mk(); q->setStateInformation (mb.getData(), (int) mb.getSize()); ok (q->fixes().size() == p->fixes().size() && q->easy(), "   salvata nel progetto"); while (! q->fixes().empty()) q->removeFix (0); bool any = false; for (int b = 0; b < kBands; ++b) any |= q->valueS (Processor::bid (b, "on")) > 0.5f; ok (! any, "   TOGLI riporta l'EQ com'era");
+        }
+        {   // S forti: de-esser
+            auto in = worsen (7000, 24, 0.6, BT_BELL); auto p = mk(); run (*p, in, 20); auto R = p->listen(); bool f = false; for (auto& a : R.advice) if (a.title.startsWith ("Sibilanti")) { f = true; ok (p->applyFix (a, R), "S forti: " + p->fixText (p->fixes().back())); break; } if (! f) std::printf ("       (S a %.1f dB: niente allarme)\n", R.sib); else { run (*p, in, 20); ok (p->listen().sib < R.sib - 0.5f, "   S da " + juce::String (R.sib, 1) + " a " + juce::String (p->listen().sib, 1)); p->removeFix (0); ok (p->chainLen() == 0, "   togli: il rack torna vuoto"); }
+        }
+        {   // compressore che si tara da solo, volume
+            auto p = mk(); vx::Report R; R.ready = true; vx::Advice a; a.title = "Poca compressione"; ok (p->applyFix (a, R), "compressore aggiunto"); run (*p, src, 25); const int s = p->findSlot ("OPTO 2A"); float mx = 0; std::vector<float> gg; for (int o = 0; o + 512 < src.getNumSamples(); o += 512) { juce::AudioBuffer<float> b (4, 512); b.clear(); for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, src, c, o, 512); juce::AudioBuffer<float> io (b.getArrayOfWritePointers(), 2, 512); juce::MidiBuffer m; p->processBlock (io, m); gg.push_back (std::abs (p->engine (s)->gr.load())); } std::sort (gg.begin(), gg.end()); mx = gg[gg.size() * 98 / 100]; ok (! p->calibrating() && mx > 1.5f && mx < 8, "   si tara da solo: circa " + juce::String (mx, 1) + " dB sui picchi");
+            auto quiet = src; quiet.applyGain (0.2f); auto q = mk(); run (*q, quiet, 20); const float l0 = q->lufsI; const auto pl = q->planVolume (q->lufsI, q->tpHold); q->applyVolume (q->lufsI, q->tpHold); run (*q, quiet, 20); ok (q->tpHold <= -0.8f, "volume " + juce::String (l0, 1) + " -> " + juce::String (q->lufsI.load(), 1) + " LUFS, picco " + juce::String (q->tpHold.load(), 1) + "  " + pl.what + pl.why);
+        }
+        if (argc > 3)
+        {
+            const juce::File dir (argv[3]); for (int th : { 1, 9, 10, 3, 4 }) for (int st = 0; st < (th == 1 ? 4 : 1); ++st)
+            {
+                auto p = mk(); if (st == 0 && th == 1) {} auto in = worsen (420, 7, 1.2, BT_BELL); if (st == 2) p->loadPreset (1), pump (*p); skin::cur() = th; Editor ed (*p); ed.setSize (Editor::W, Editor::H); auto t = [&] (int k) { for (int i = 0; i < k; ++i) ed.timerCallback(); };
+                if (st != 1) { run (*p, in, 14); t (62); } if (th == 9 || st == 2) { ed.easy.fix (0); t (4); } if (st == 3) { ed.setEasyMode (false); t (10); }
+                auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f); auto f = dir.getChildFile ("ez" + juce::String (th) + "_" + juce::String (st) + ".png"); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
+            }
+        }
+        std::printf ("%s\n", bad == 0 ? "TUTTO OK" : "CI SONO ERRORI"); return bad;
+    }
     if (argc > 1 && juce::String (argv[1]) == "listen")
     {   // SOLO e DELTA contro il calcolo a mano; ANNULLA/RIPETI su un comando e sul cambio preset
         const double sr = 48000; const int pr = std::getenv ("JPRESET") ? std::atoi (std::getenv ("JPRESET")) : 1;

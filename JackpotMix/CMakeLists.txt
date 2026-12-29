@@ -23,7 +23,7 @@ set_target_properties(JackpotMixArt PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
 set(MIX_INC ${CMAKE_SOURCE_DIR}/Common ${CMAKE_SOURCE_DIR}/JackpotButter/Source ${CMAKE_SOURCE_DIR}/JackpotComp/Source
   ${CMAKE_SOURCE_DIR}/JackpotClip/Source ${CMAKE_SOURCE_DIR}/JackpotTube/Source ${CMAKE_SOURCE_DIR}/JackpotAlter/Source
   ${CMAKE_SOURCE_DIR}/JackpotMotion/Source ${CMAKE_SOURCE_DIR}/JackpotMaster/Source)
-set(MIX_SRC Source/MixModules.cpp Source/MixProcessor.cpp Source/MixPresets.cpp Source/MixEditor.cpp)
+set(MIX_SRC Source/MixModules.cpp Source/MixProcessor.cpp Source/MixEasyProc.cpp Source/MixPresets.cpp Source/MixEditor.cpp)
 
 target_sources(JackpotMix PRIVATE ${MIX_SRC})
 target_include_directories(JackpotMix PRIVATE ${MIX_INC})

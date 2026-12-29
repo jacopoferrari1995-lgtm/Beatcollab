@@ -215,6 +215,24 @@ public:
     juce::RangedAudioParameter* param; juce::String label; float start = 0;
 };
 
+// --------------------------------------------------------------------- FACILE (MixEasyView.inl)
+class EasyView : public juce::Component
+{
+public:
+    explicit EasyView (Editor&);
+    void paint (juce::Graphics&) override; void mouseMove (const juce::MouseEvent&) override; void mouseExit (const juce::MouseEvent&) override; void mouseDown (const juce::MouseEvent&) override; void mouseDrag (const juce::MouseEvent&) override; void mouseUp (const juce::MouseEvent&) override; void mouseDoubleClick (const juce::MouseEvent&) override;
+    void tick(); void restart(); void collect(); void fix (int); void fixAll();
+    struct Issue { vx::Advice A; FixPlan plan; juce::String name, say; bool vol = false; };
+    std::vector<Issue> issues; vx::Report shown; float prog = 0, lu = -100, tpk = -100; juce::StringArray gone;
+    static constexpr float kNeed = 8.0f;   // secondi di ascolto prima di parlare
+    Editor& ed;
+private:
+    enum { H_STYLE = 100, H_SOUND, H_RACK, H_ALL, H_CAP = 110, H_FIX = 200, H_UNDO = 300 };
+    struct Hot { juce::Rectangle<float> r; int id; }; std::vector<Hot> hots; juce::Rectangle<float> graphR, amtR; int hover = -1, n = 0; bool dragAmt = false;
+    float xOf (float f) const; int hitAt (juce::Point<float>) const; void setAmt (float x);
+};
+class BackBtn : public juce::Component { public: explicit BackBtn (Editor& e) : ed (e) { setRepaintsOnMouseActivity (true); } void paint (juce::Graphics&) override; void mouseUp (const juce::MouseEvent&) override; Editor& ed; };
+
 // --------------------------------------------------------------------- editor
 class Editor : public juce::AudioProcessorEditor, public juce::DragAndDropContainer, private juce::Timer
 {
@@ -261,7 +279,7 @@ public:
     int resizeHold = 0, lastW = 0;   // durante lo zoom si stirano le immagini gia' pronte invece di rifarle a ogni passo
     EqGraph graph { *this };
     LoudPanel loud { *this }; ImagerPanel imager { *this };
-    std::unique_ptr<GainChip> inChip, outChip;
+    std::unique_ptr<GainChip> inChip, outChip; EasyView easy { *this }; BackBtn backBtn { *this }; void setEasyMode (bool);
     jlook::SizeChip sizeChip { scaler };
     int tick = 0;
     const juce::Rectangle<float> undoR { 206, 13, 58, 30 }, redoR { 268, 13, 58, 30 }, themeR { 1330, 3, 58, 17 }, presetR { 372, 11, 380, 34 }, prevR { 336, 13, 30, 30 }, nextR { 758, 13, 30, 30 }, abA { 808, 15, 26, 26 }, abB { 840, 15, 26, 26 },
