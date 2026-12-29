@@ -76,7 +76,7 @@ void Editor::resized()
     dragR = { 866, 344, 206, 56 }; fmtR = { 1076, 344, 62, 56 };
     for (int i = 0; i < 4; ++i) handR[i] = { 866.0f + i * 69, 404, 65, 22 };
     genR = { 866, 436, 88, 30 }; varR = { 958, 436, 88, 30 }; rndR = { 1050, 436, 88, 30 };
-    playR = { 866, 474, 134, 26 }; liveR = { 1004, 474, 134, 26 }; midiR = { 866, 506, 272, 26 };
+    playR = { 866, 474, 134, 26 }; liveR = { 1004, 474, 134, 26 }; midiR = { 866, 506, 272, 26 }; keysR = { 866, 624, 272, 22 };
     snapR = { 866, 540, 134, 24 }; resetEditR = { 1004, 540, 134, 24 };
     followR = { 866, 572, 272, 22 }; ear.earR = { 866, 598, 272, 22 }; ear.relR = { 866, 624, 134, 22 }; ear.linkR = { 1004, 624, 134, 22 };
     auto put = [this] (const char* id, int x, int y) { if (auto* k = knobById (knobs, id)) k->setBounds (x, y, 74, 100); };
@@ -334,6 +334,7 @@ void Editor::paint (juce::Graphics& g)
         { static const char* hl[4] = { "TUTTO", "SINISTRA", "DESTRA", "MELODIA" }; for (int i = 0; i < 4; ++i) chipBtn (g, handR[i], hl[i], proc.hand == i - 1, i == 1 ? C::violet : i == 2 ? C::amber : i == 3 ? C::red : C::text, 8.0f, hoverId == 240 + i); }
         chipBtn (g, genR, U ("GENERA GIRO"), false, C::yellow, 9.5f, hoverId == 231); chipBtn (g, varR, U ("VARIA"), false, C::yellow, 9.5f, hoverId == 232); chipBtn (g, rndR, U ("A CASO"), false, C::red, 9.5f, hoverId == 237);
         chipBtn (g, playR, proc.v ("play") > 0.5f ? U ("\xe2\x96\xa0 FERMA") : U ("\xe2\x96\xb6 PROVA"), proc.v ("play") > 0.5f, C::green, 10, hoverId == 233);
+        { auto KP = proc.part(); const bool kk = proc.v ("keys") > 0.5f; chipBtn (g, keysR, kk && KP != nullptr ? gtr::keyChordsText (*KP) : U ("TASTI = ACCORDI"), kk, C::amber, kk ? 9.5f : 10.0f, hoverId == 239); }
         chipBtn (g, liveR, U ("GIRO IN PLAY"), proc.v ("live") > 0.5f, C::green, 10, hoverId == 234);
         chipBtn (g, midiR, U ("MIDI OUT"), proc.v ("midiOut") > 0.5f, C::green, 10, hoverId == 235);
         { static const char* sn[4] = { "GRIGLIA 1/16", "GRIGLIA 1/8", "GRIGLIA TERZINE", "GRIGLIA LIBERA" }; chipBtn (g, snapR, sn[snapIdx], false, C::violet, 9, hoverId == 270); }
@@ -618,6 +619,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
     if (varR.contains (p)) { proc.varia(); repaint(); return; }
     if (playR.contains (p)) { tog ("play"); return; }
     if (liveR.contains (p)) { tog ("live"); return; }
+    if (keysR.contains (p)) { proc.setKeys (proc.v ("keys") < 0.5f); repaint(); return; }
     if (midiR.contains (p)) { tog ("midiOut"); return; }
     if (listenR.contains (p)) { tog ("listen"); return; }
     if (fmtR.contains (p)) { proc.fmtWav = ! proc.fmtWav; repaint(); return; }
@@ -764,7 +766,7 @@ void Editor::mouseMove (const juce::MouseEvent& e)
     chk (styleR, 280); chk (voiceR, 288); if (md != P_ACCORDI) { chk (secR, 281); chk (secDiceR, 282); } chk (ritR, 283); chk (ritDiceR, 284);
     if (md == P_ARPEGGIO) { chk (gridBtnR, 285); chk (rotR, 286); chk (writeR, 287); }
     chk (dragR, 230); chk (fmtR, 238); for (int i = 0; i < 4; ++i) chk (handR[i], 240 + i);
-    chk (genR, 231); chk (varR, 232); chk (playR, 233); chk (liveR, 234); chk (midiR, 235); chk (snapR, 270); chk (resetEditR, 271); chk (followR, 295); chk (listenR, 310); chk (themeR, 900);
+    chk (genR, 231); chk (varR, 232); chk (playR, 233); chk (liveR, 234); chk (keysR, 239); chk (midiR, 235); chk (snapR, 270); chk (resetEditR, 271); chk (followR, 295); chk (listenR, 310); chk (themeR, 900);
     for (int i = 0; i < kPSounds; ++i) chk (soundR[i], 320 + i);
     bool ech = false; const auto etip = ear.move (p, ech); if (ech) repaint();
     hs = stripCell (p); for (int i = 0; i < 6; ++i) chk (durR[i], 180 + i); chk (splitR, 186); chk (mergeR, 187); chk (delR, 188); chk (strumR, 189);
@@ -788,7 +790,7 @@ void Editor::mouseMove (const juce::MouseEvent& e)
         { 230, "Trascina nella traccia: il clip e' gia' in tempo." }, { 238, "MIDI: il clip per il tuo piano. WAV: il pianoforte interno registrato (24 bit)." },
         { 240, "Esporta tutte e due le mani." }, { 241, "Esporta solo la mano sinistra." }, { 242, "Esporta solo la mano destra (accordi o melodia)." },
         { 231, "Nuovo giro, nuovo stile adatto al genere, nuova suonata." }, { 237, "Tutto nuovo e a caso (genere, mood, stile, giro) tenendo tonalita', scala, lunghezza e suono." }, { 232, "Stesso giro e stesso stile, suonati in un altro modo." },
-        { 233, "Ascolta anche a trasporto fermo." }, { 234, "Acceso: la parte suona con il play. Spento: suona solo il MIDI che arriva." },
+        { 239, "Un tasto, un accordo: dal Do in su i tasti bianchi suonano gli accordi del giro a due mani, i neri rifanno l'ultimo arpeggiato. Accendendolo il GIRO IN PLAY si ferma." }, { 233, "Ascolta anche a trasporto fermo." }, { 234, "Acceso: la parte suona con il play. Spento: suona solo il MIDI che arriva." },
         { 235, "Manda le note fuori dal plugin, per suonare il tuo piano o un altro strumento." },
         { 270, "Griglia del piano roll." },
         { 295, "Acceso: tonalita', scala, genere, battute e accordi arrivano da Guitar e restano aggiornati. La parte la scrive Piano, con il suo stile." }, { 271, "Le modifiche a mano restano finche' non cambi il giro o le manopole. Qui le togli." },

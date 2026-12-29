@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "KeyChords.h"
 #include "GtrGen.h"
 #include "GtrSynth.h"
 #include "JpLink.h"
@@ -107,6 +108,9 @@ private:
     std::array<int, 128> inStr {};   // corda di ogni nota che arriva da fuori
     struct Act { int at; int type; Hit h; int ch; float bend; };   // 0 nota, 1 note-off, 2 bend
     std::vector<Act> acts;
-    juce::MidiBuffer out;
+    juce::MidiBuffer out; KeyQ kq;
+    void keyPress (const Part&, int note, float vel, int at, bool comp);
+public:
+    std::atomic<int> uiKeySlot { -1 }; void setKeys (bool on) { undo.beginNewTransaction(); setV ("keys", on ? 1.0f : 0.0f); setV ("live", on ? 0.0f : 1.0f); }
 };
 }

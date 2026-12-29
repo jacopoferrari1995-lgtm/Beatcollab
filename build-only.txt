@@ -1,1 +1,8 @@
 JackpotLockstep
+Jackpot808
+Jackpot808Synth
+JackpotVocalRadar
+JackpotSampleDNA
+JackpotGuitar
+JackpotPiano
+JackpotMeter

@@ -173,7 +173,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
     p.push_back (std::make_unique<AudioParameterInt> (ParameterID { "octave", 1 }, "Ottava", -2, 2, 0));
     ch ("body", "Suono", bd, NYLON); fl ("tone", "Tono", 0.5f); fl ("bodyAmt", "Corpo", 0.6f); fl ("drive", "Drive", 0.5f); fl ("space", "Spazio", 0.25f); fl ("width", "Larghezza", 0.3f);
     fl ("vol", "Volume", 0.0f, -36.0f, 6.0f);
-    bo ("listen", "Suono acceso", true); bo ("live", "Giro in play", true); bo ("midiOut", "MIDI out", true); bo ("chStr", "Canale per corda", false); bo ("play", "Prova", false);
+    bo ("listen", "Suono acceso", true); bo ("live", "Giro in play", true); bo ("midiOut", "MIDI out", true); bo ("chStr", "Canale per corda", false); bo ("play", "Prova", false); bo ("keys", "Tasti = accordi", false);
     return { p.begin(), p.end() };
 }
 
@@ -493,7 +493,7 @@ juce::File Processor::exportWav (int layer)
     Processor q; q.linkOut = false; q.duo.linkOut = false; q.setStateInformation (st.getData(), (int) st.getSize());
     std::atomic_store (&q.partPtr, part()); q.genBpm = uiBpm.load();
     const bool comp = vi ("mode") == COMPOSIZIONE; q.soloLayer = comp ? layer : -1;
-    for (auto id : { "listen", "live" }) if (auto* p = q.apvts.getParameter (id)) p->setValueNotifyingHost (1.0f);
+    for (auto id : { "listen", "live" }) if (auto* p = q.apvts.getParameter (id)) p->setValueNotifyingHost (1.0f); q.setV ("keys", 0);
     if (auto* p = q.apvts.getParameter ("midiOut")) p->setValueNotifyingHost (0.0f);
     const double wsr = 48000; const int blk = 1024; PH ph; ph.bpm = juce::jmax (40.0, uiBpm.load()); q.setPlayHead (&ph); q.prepareToPlay (wsr, blk);
     const double L = part()->len(); const int total = (int) (L * 60.0 / ph.bpm * wsr + wsr * 2.5);
@@ -518,6 +518,14 @@ juce::File Processor::exportWav (int layer)
     return f;
 }
 
+void Processor::keyPress (const Part& P, int note, float vel, int at, bool comp)
+{
+    KeyChords K; K.find (P); const bool black = KeyChords::white (note) < 0; int s = black ? kq.last : K.slotFor (note); if (black && s < 0 && K.n > 0) s = K.slot[0]; if (s < 0 || s >= (int) P.voic.size()) return;
+    kq.release (at); kq.held = note; kq.last = s; uiKeySlot = s; const auto& V = P.voic[(size_t) s]; const auto tun = tuning (vi ("tuning")); int st[kStr], m = 0; for (int i = 0; i < kStr; ++i) if (V.fret[(size_t) i] >= 0) st[m++] = i;
+    if (m == 0) return; const bool hiFirst = tun[(size_t) st[0]] > tun[(size_t) st[m - 1]]; if (hiFirst) std::reverse (st, st + m); if (black) { std::reverse (st, st + m); m = juce::jmin (m, 4); }   // giu': dal basso all'acuto; su': dall'acuto, solo le corde alte
+    const float ms = (7 + v ("strum") * 34) * (1.35f - 0.7f * vel) * (black ? 0.7f : 1.0f); juce::ignoreUnused (comp);
+    for (int i = 0; i < m; ++i) { const int nn = tun[(size_t) st[i]] + V.fret[(size_t) st[i]]; const float u = m > 1 ? (float) i / (m - 1) : 0.0f; const int in = at + (int) (ms * 0.001f * sr * u); kq.add (in, 0, nn, st[i], juce::jlimit (0.05f, 1.0f, vel * (black ? 0.8f : 1.0f) * (1.0f - 0.14f * u) + (((note * 7 + i * 13) % 9) - 4) * 0.006f)); if (kq.nr < (int) kq.ring.size()) { kq.ring[(size_t) kq.nr] = nn; kq.ringStr[(size_t) kq.nr++] = st[i]; } }
+}
 void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals nd;
@@ -534,13 +542,18 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     }
     const bool midiOn = v ("midiOut") > 0.5f, live = v ("live") > 0.5f, cs = v ("chStr") > 0.5f;
     const auto tun = tuning (vi ("tuning")); const int pos = vi ("pos");
-    acts.clear(); out.clear();
+    acts.clear(); out.clear(); const bool keys = v ("keys") > 0.5f; const int kl = comp ? 2 : 0; if (! keys && kq.nr > 0) { kq.release (0); kq.held = -1; uiKeySlot = -1; }
+    const auto kPart = keys ? part() : nullptr;
 
     // ingresso MIDI: la chitarra suona anche le note che arrivano (tastiera o il clip trascinato)
     for (const auto m : midi)
     {
         const auto& msg = m.getMessage(); const int at = juce::jlimit (0, N - 1, m.samplePosition), c = msg.getChannel();
-        if (msg.isNoteOn())
+        if (keys && kPart != nullptr && (msg.isNoteOnOrOff()))
+        {
+            if (msg.isNoteOn()) keyPress (*kPart, msg.getNoteNumber(), msg.getFloatVelocity(), at, comp); else if (msg.getNoteNumber() == kq.held) { kq.release (at); kq.held = -1; uiKeySlot = -1; }
+        }
+        else if (msg.isNoteOn())
         {
             const int s = ! comp && c >= 2 && c <= 7 ? c - 2 : syn[0].pickString (msg.getNoteNumber(), tun, pos);
             inStr[(size_t) msg.getNoteNumber()] = s; Hit h; h.str = s; h.note = msg.getNoteNumber(); h.vel = msg.getFloatVelocity();
@@ -551,6 +564,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
         else if (msg.isAllNotesOff() || msg.isAllSoundOff()) { Hit h; h.str = -1; acts.push_back ({ at, 3, h, 0, 0 }); }
     }
     midi.clear();
+    kq.run (N, [&] (KeyQ::E& x) { Hit h; h.str = x.str; h.note = x.note; h.vel = x.vel; acts.push_back ({ x.in, x.type, h, kl, 0 }); const int c = comp ? 3 : cs ? 2 + x.str : 1; if (x.type == 0) out.addEvent (juce::MidiMessage::noteOn (c, x.note, x.vel), x.in); else out.addEvent (juce::MidiMessage::noteOff (c, x.note), x.in); });
 
     double p0 = 0, bpm = 120; bool playing = false;
     if (auto* ph = getPlayHead()) if (auto ps = ph->getPosition()) { playing = ps->getIsPlaying(); if (auto b = ps->getBpm()) bpm = *b; if (auto q = ps->getPpqPosition()) p0 = *q; }
@@ -649,7 +663,7 @@ void Processor::loadPreset (int i)
     const auto& P = presets(); i = juce::jlimit (0, (int) P.size() - 1, i);
     undo.beginNewTransaction();
     const bool lk = progLocked(); const auto keepP = keepProg();
-    static const juce::StringArray keep { "vol", "listen", "live", "midiOut", "chStr", "play", "tuning", "rel", "relAmt" };
+    static const juce::StringArray keep { "vol", "listen", "live", "keys", "midiOut", "chStr", "play", "tuning", "rel", "relAmt" };
     for (auto* prm : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
             if (! keep.contains (rp->getParameterID())) rp->setValueNotifyingHost (rp->getDefaultValue());

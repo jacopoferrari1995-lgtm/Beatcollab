@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "../../JackpotGuitar/Source/KeyChords.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "PianoGen.h"
 #include "PianoSynth.h"
@@ -90,6 +91,8 @@ private:
     double sr = 48000, ownPpq = 0, lastEnd = -1;
     struct Pend { double end; int note; }; std::array<Pend, 512> pend {}; int np = 0;
     struct Act { int at, type, note; float vel; };
-    std::vector<Act> acts; juce::MidiBuffer out;
+    std::vector<Act> acts; juce::MidiBuffer out; gtr::KeyQ kq; void keyPress (const Part&, int note, float vel, int at);
+public:
+    std::atomic<int> uiKeySlot { -1 }; void setKeys (bool on) { undo.beginNewTransaction(); setV ("keys", on ? 1.0f : 0.0f); setV ("live", on ? 0.0f : 1.0f); }
 };
 }

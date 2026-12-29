@@ -857,7 +857,7 @@ void Stereo::paint (juce::Graphics& g)
     const float bal = P.balance.load();
     meterH (112, "BILANCIO L/R", juce::jlimit (-6.0f, 6.0f, bal), -6, 6, true, (std::abs (bal) < 0.25f ? juce::String ("centro") : juce::String (std::abs (bal), 1) + " dB " + (bal > 0 ? "R" : "L")));
     // soglie diverse per banda: i bassi devono stare quasi mono, gli alti larghi (vicino a 0) sono normali
-    const char* bn[3] = { "BASSI < 150 Hz", "MEDI", "ALTI > 2 kHz  (vicino a 0 e' normale)" };
+    const char* bn[3] = { "BASSI < 150 Hz", "MEDI", "ALTI > 2 kHz" };
     const float wa[3] = { 0.6f, 0.2f, -0.15f }, ra[3] = { 0.0f, -0.05f, -0.35f };
     for (int k = 0; k < 3; ++k) meterH (152 + k * 34.0f, bn[k], P.corrB[k].load(), -1, 1, true, juce::String (P.corrB[k].load(), 2) + "  " + juce::String (juce::roundToInt (P.widthB[k].load() * 100)) + "%", wa[k], ra[k]);
     juce::String warnT; juce::Colour wc = C::green;

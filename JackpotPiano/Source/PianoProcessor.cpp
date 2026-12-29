@@ -109,7 +109,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
     ch ("sound", "Suono", sn, S_GRAN);
     fl ("tone", "Tono", 0.5f); fl ("room", "Stanza", 0.25f); fl ("body", "Corpo", 0.5f); fl ("vol", "Volume", 0.0f, -36.0f, 6.0f);
     bo ("half", "Half time", false);
-    bo ("listen", "Suono acceso", true); bo ("live", "Giro in play", true); bo ("midiOut", "MIDI out", true); bo ("play", "Prova", false);
+    bo ("listen", "Suono acceso", true); bo ("live", "Giro in play", true); bo ("midiOut", "MIDI out", true); bo ("play", "Prova", false); bo ("keys", "Tasti = accordi", false);
     return { p.begin(), p.end() };
 }
 
@@ -336,7 +336,7 @@ juce::File Processor::exportWav (int hd)
     juce::MemoryBlock st; getStateInformation (st);
     Processor q; q.duo.linkOut = false; q.setStateInformation (st.getData(), (int) st.getSize()); q.stopTimer();
     std::atomic_store (&q.partPtr, part()); q.soloHand = hd;
-    for (auto id : { "listen", "live" }) if (auto* p = q.apvts.getParameter (id)) p->setValueNotifyingHost (1.0f);
+    for (auto id : { "listen", "live" }) if (auto* p = q.apvts.getParameter (id)) p->setValueNotifyingHost (1.0f); q.setV ("keys", 0);
     if (auto* p = q.apvts.getParameter ("midiOut")) p->setValueNotifyingHost (0.0f);
     const double wsr = 48000; const int blk = 1024; PH ph; ph.bpm = juce::jmax (40.0, uiBpm.load()); q.setPlayHead (&ph); q.prepareToPlay (wsr, blk);
     const double L = part()->len(); const int total = (int) (L * 60.0 / ph.bpm * wsr + wsr * 3.5);
@@ -360,6 +360,17 @@ juce::File Processor::exportWav (int hd)
     return f;
 }
 
+void Processor::keyPress (const Part& P, int note, float vel, int at)
+{   // le due mani come le ha scritte il giro: basso della sinistra e l'accordo della destra, senza la melodia
+    gtr::KeyChords K; K.find (P); const bool black = gtr::KeyChords::white (note) < 0; int s = black ? kq.last : K.slotFor (note); if (black && s < 0 && K.n > 0) s = K.slot[0]; if (s < 0) return; kq.release (at); kq.held = note; kq.last = s; uiKeySlot = s;
+    int lo = 999, lo2 = -1; bool R[128] {}; int nR = 0; double t0 = 1e9, tl = 1e9; auto inChord = [&] (int nn) { for (int pc : P.chords[(size_t) s].tones) if ((nn % 12) == ((pc % 12) + 12) % 12) return true; return false; };
+    for (auto& e : P.ev) if (e.slot == s && e.layer == 0 && inChord (e.note) && (e.beat < tl - 0.05 || (e.beat < tl + 0.05 && e.note < lo))) { tl = juce::jmin (tl, e.beat); lo = e.note; } else if (e.slot == s && e.layer == 1) t0 = juce::jmin (t0, e.beat);
+    for (auto& e : P.ev) if (e.slot == s && e.layer == 0 && e.note >= lo + 7 && e.note <= lo + 12 && inChord (e.note)) lo2 = juce::jmax (lo2, e.note);
+    for (int pass = 0; pass < 2 && nR < 3; ++pass) for (auto& e : P.ev) if (e.slot == s && e.layer == 1 && (pass == 1 || e.beat < t0 + 0.12) && inChord (e.note) && ! R[juce::jlimit (0, 127, e.note)] && nR < 4) { bool pc = false; for (int q = 0; q < 128; ++q) pc |= R[q] && q % 12 == e.note % 12; if (pc) continue; R[juce::jlimit (0, 127, e.note)] = true; ++nR; }
+    if (nR < 3) for (int pc : P.chords[(size_t) s].tones) { if (nR >= 4) break; int q = 60 + ((pc % 12) + 12) % 12; if (q > 67) q -= 12; bool has = false; for (int z = 0; z < 128; ++z) has |= R[z] && z % 12 == q % 12; if (! has) { R[q] = true; ++nR; } }
+    if (lo == 999) { lo = 36 + ((P.chords[(size_t) s].root % 12) + 12) % 12; } int ns[8], m = 0; ns[m++] = lo; if (lo2 > lo && ! R[lo2]) ns[m++] = lo2; for (int q = 0; q < 128 && m < 8; ++q) if (R[q] && q != lo) ns[m++] = q;
+    const float ms = black ? 62.0f - 22.0f * vel : 1.5f + 16.0f * v ("roll"); for (int i = 0; i < m; ++i) { const int in = at + (int) (ms * 0.001f * sr * i); kq.add (in, 0, ns[i], 0, juce::jlimit (0.05f, 1.0f, vel * (i == 0 ? 0.92f : i == m - 1 ? 1.0f : 0.84f))); if (kq.nr < (int) kq.ring.size()) { kq.ring[(size_t) kq.nr] = ns[i]; kq.ringStr[(size_t) kq.nr++] = 0; } }
+}
 void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals nd;
@@ -367,12 +378,13 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     syn.sound = vi ("sound"); syn.tone = v ("tone"); syn.room = v ("room"); syn.body = v ("body");
     syn.vol = v ("listen") > 0.5f ? juce::Decibels::decibelsToGain (v ("vol"), -36.0f) : 0.0f;
     const bool midiOn = v ("midiOut") > 0.5f, live = v ("live") > 0.5f;
-    acts.clear(); out.clear();
+    acts.clear(); out.clear(); const bool keys = v ("keys") > 0.5f; if (! keys && kq.nr > 0) { kq.release (0); kq.held = -1; uiKeySlot = -1; } const auto kPart = keys ? part() : nullptr;
     // ingresso MIDI: il piano suona anche quello che arriva (con il pedale di sustain)
     for (const auto m : midi)
     {
         const auto& msg = m.getMessage(); const int at = juce::jlimit (0, N - 1, m.samplePosition);
-        if (msg.isNoteOn()) acts.push_back ({ at, 0, msg.getNoteNumber(), msg.getFloatVelocity() });
+        if (keys && kPart != nullptr && msg.isNoteOnOrOff()) { if (msg.isNoteOn()) keyPress (*kPart, msg.getNoteNumber(), msg.getFloatVelocity(), at); else if (msg.getNoteNumber() == kq.held) { kq.release (at); kq.held = -1; uiKeySlot = -1; } }
+        else if (msg.isNoteOn()) acts.push_back ({ at, 0, msg.getNoteNumber(), msg.getFloatVelocity() });
         else if (msg.isNoteOff()) acts.push_back ({ at, 1, msg.getNoteNumber(), 0 });
         else if (msg.isSustainPedalOn()) acts.push_back ({ at, 2, 1, 0 });
         else if (msg.isSustainPedalOff()) acts.push_back ({ at, 2, 0, 0 });
@@ -380,6 +392,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
         if (midiOn && (msg.isController())) out.addEvent (msg, at);
     }
     midi.clear();
+    kq.run (N, [&] (gtr::KeyQ::E& x) { acts.push_back ({ x.in, x.type, x.note, x.vel }); if (x.type == 0) out.addEvent (juce::MidiMessage::noteOn (1, x.note, x.vel), x.in); else out.addEvent (juce::MidiMessage::noteOff (1, x.note), x.in); });
     double p0 = 0, bpm = 120; bool playing = false;
     if (auto* ph = getPlayHead()) if (auto ps = ph->getPosition()) { playing = ps->getIsPlaying(); if (auto b = ps->getBpm()) bpm = *b; if (auto q = ps->getPpqPosition()) p0 = *q; }
     const bool preview = ! playing && v ("play") > 0.5f;
@@ -451,7 +464,7 @@ void Processor::loadPreset (int i)
 {
     const auto& P = presets(); i = juce::jlimit (0, (int) P.size() - 1, i);
     undo.beginNewTransaction(); const bool lk = lockOn(); auto hold = std::make_unique<Duo<Processor>::Keep> (*this, progLocked());
-    static const juce::StringArray keep { "vol", "listen", "live", "midiOut", "play", "rel", "relAmt" };
+    static const juce::StringArray keep { "vol", "listen", "live", "keys", "midiOut", "play", "rel", "relAmt" };
     for (auto* prm : getParameters()) if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm)) if (! keep.contains (rp->getParameterID())) rp->setValueNotifyingHost (rp->getDefaultValue());
     float style = 0;
     for (auto& kv : P[(size_t) i].p) { if (juce::String (kv.first) == "style") style = kv.second; if (auto* rp = apvts.getParameter (kv.first)) rp->setValueNotifyingHost (rp->convertTo0to1 (kv.second)); }

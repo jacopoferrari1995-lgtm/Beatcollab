@@ -83,7 +83,7 @@ void Editor::resized()
     for (int i = 0; i < 4; ++i) layDragR[i] = { 866.0f + i * 69, 420, 65, 24 };
     tipsR = { 866, 604, 272, 28 };
     genR = { 866, 452, 88, 30 }; varR = { 958, 452, 88, 30 }; rndR = { 1050, 452, 88, 30 };
-    playR = { 866, 490, 134, 26 }; liveR = { 1004, 490, 134, 26 }; midiR = { 866, 522, 134, 26 }; csR = { 1004, 522, 134, 26 };
+    playR = { 866, 490, 134, 26 }; liveR = { 1004, 490, 134, 26 }; midiR = { 866, 522, 134, 26 }; csR = { 1004, 522, 134, 26 }; keysR = { 866, 422, 272, 26 };
     snapR = { 866, 568, 134, 24 }; resetEditR = { 1004, 568, 134, 24 };
     // in grande quello che cambia la musica (FEEL), piu' piccoli i dettagli della mano, piccolissimo il suono d'ascolto
     auto put = [this] (const char* id, int x, int y, int w, int h) { if (auto* k = knobById (knobs, id)) k->setBounds (x, y, w, h); };
@@ -485,6 +485,7 @@ void Editor::paint (juce::Graphics& g)
         chipBtn (g, resetEditR, ed ? U ("TORNA AL GENERATO") : U ("NON MODIFICATO"), ed, ed ? C::red : C::dim, 9, hoverId == 271);
         chipBtn (g, genR, U ("GENERA GIRO"), false, C::yellow, 9.5f, hoverId == 231); chipBtn (g, varR, U ("VARIA"), false, C::yellow, 9.5f, hoverId == 232); chipBtn (g, rndR, U ("A CASO"), false, C::red, 9.5f, hoverId == 237);
         chipBtn (g, playR, proc.v ("play") > 0.5f ? U ("\xe2\x96\xa0 FERMA") : U ("\xe2\x96\xb6 PROVA"), proc.v ("play") > 0.5f, C::green, 10, hoverId == 233);
+        { auto KP = proc.part(); const bool kk = proc.v ("keys") > 0.5f; chipBtn (g, keysR, kk && KP != nullptr ? keyChordsText (*KP) : U ("TASTI = ACCORDI"), kk, C::amber, kk ? 9.5f : 10.0f, hoverId == 238); }
         chipBtn (g, liveR, U ("GIRO IN PLAY"), proc.v ("live") > 0.5f, C::green, 10, hoverId == 234);
         chipBtn (g, midiR, U ("MIDI OUT"), proc.v ("midiOut") > 0.5f, C::green, 10, hoverId == 235);
         chipBtn (g, csR, U ("CANALE x CORDA"), proc.v ("chStr") > 0.5f, C::green, 9.5f, hoverId == 236);
@@ -650,6 +651,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
     if (varR.contains (p)) { proc.varia(); repaint(); return; }
     if (playR.contains (p)) { tog ("play"); return; }
     if (liveR.contains (p)) { tog ("live"); return; }
+    if (keysR.contains (p)) { proc.setKeys (proc.v ("keys") < 0.5f); repaint(); return; }
     if (midiR.contains (p)) { tog ("midiOut"); return; }
     if (csR.contains (p)) { tog ("chStr"); return; }
     if (fmtR.contains (p)) { proc.fmtWav = ! proc.fmtWav; repaint(); return; }
@@ -767,7 +769,7 @@ void Editor::mouseMove (const juce::MouseEvent& e)
     else if (proc.vi ("mode") == ARPEGGIO) { chk (styleR, 280); chk (figR, 281); chk (figDiceR, 282); chk (ritR, 283); chk (ritDiceR, 284); chk (gridBtnR, 285); chk (rotR, 286); chk (writeR, 287); }
     else for (int i = 0; i < 12; ++i) chk (patR[i], 210 + i);
     chk (snapR, 270); chk (resetEditR, 271);
-    chk (tipsR, 290); chk (dragR, 230); chk (genR, 231); chk (varR, 232); chk (playR, 233); chk (liveR, 234); chk (midiR, 235); chk (csR, 236); chk (fmtR, 237);
+    chk (tipsR, 290); chk (dragR, 230); chk (genR, 231); chk (varR, 232); chk (playR, 233); chk (liveR, 234); chk (keysR, 238); chk (midiR, 235); chk (csR, 236); chk (fmtR, 237);
     for (int i = 0; i < kBodies; ++i) chk (bodyR[i], 300 + i); chk (listenR, 310); chk (themeR, 900);
     bool edge = false, bch = false, ech = false; const auto btip = bar.move (p, edge, bch), etip = ear.move (p, ech); if (bch || ech) repaint(); if (bar.hover >= 0 || bar.hid >= 0 || ear.hid >= 0) hs = 100;
     if (h != hoverId || hs != hoverSlot) { hoverId = h; hoverSlot = hs; repaint(); }
@@ -782,7 +784,7 @@ void Editor::mouseMove (const juce::MouseEvent& e)
         { 200, "ACCORDI: accordi tenuti, colpi, stab, neo soul." }, { 201, "RITMICA: pennate su e giu' corda per corda, stoppate, palm mute." },
         { 202, "ARPEGGIO: fingerpicking, una corda alla volta, le note si lasciano suonare." }, { 203, "LEAD: melodia con bend, vibrato, scivolate e legati nel box della POSIZIONE." },
         { 230, "Trascina nella traccia: il clip MIDI e' gia' in tempo e lungo quanto il giro. In composizione: un file con una traccia per chitarra." }, { 231, "Nuovo giro (per funzione armonica, dal genere e dal mood), nuovo pattern adatto al genere, nuova suonata." }, { 237, "Tutto nuovo e a caso (genere, mood, modo di suonare, giro, groove) tenendo solo tonalita', scala e lunghezza." }, { 232, "Stesso giro e stessi pattern, suonati in un altro modo." },
-        { 233, "Ascolta il giro anche a trasporto fermo." }, { 234, "Acceso: il giro suona con il play della DAW. Spento: la chitarra suona solo il MIDI che arriva (per esempio il clip trascinato)." },
+        { 238, "Un tasto, un accordo: dal Do in su i tasti bianchi suonano gli accordi del giro con la pennata, i neri rifanno l'ultimo in su. Piu' forte premi, piu' secca la pennata. Accendendolo il GIRO IN PLAY si ferma." }, { 233, "Ascolta il giro anche a trasporto fermo." }, { 234, "Acceso: il giro suona con il play della DAW. Spento: la chitarra suona solo il MIDI che arriva (per esempio il clip trascinato)." },
         { 235, "Manda le note fuori dal plugin (per suonare un'altra chitarra o un sampler)." }, { 236, "Ogni corda su un canale (2-7): i bend restano sulla corda giusta in un'altra chitarra virtuale." },
         { 310, "Spenta: nessun suono, esce solo il MIDI." },
         { 204, "COMPOSIZIONE: tre chitarre sullo stesso giro. BASE a sinistra, ARPEGGIO (seconda chitarra, in alto) a destra, LEAD al centro. Si ascoltano: l'arpeggio lascia spazio alla melodia." },

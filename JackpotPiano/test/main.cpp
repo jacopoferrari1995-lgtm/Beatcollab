@@ -1,3 +1,5 @@
+#include <set>
+#include <map>
 #include "../Source/PianoProcessor.h"
 #include "../Source/PianoEditor.h"
 #include <juce_dsp/juce_dsp.h>
@@ -50,6 +52,29 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gi;
     const juce::String mode = argc > 1 ? argv[1] : "all";
     int bad = 0;
+    if (mode == "keys")
+    {   // un tasto, un accordo: tutte le note nell'accordo giusto, nessuna nota appesa, blocchi diversi stesso MIDI
+        int err = 0, tot = 0; std::map<juce::String, int> kinds;
+        for (int pr = 0; pr < (int) presets().size(); ++pr)
+        {
+            auto p = mk (pr); if (p == nullptr) continue; p->regenerate(); p->setKeys (true); auto P = p->part(); gtr::KeyChords K; K.find (*P); if (K.n == 0) { ++err; std::printf ("%s: nessun accordo\n", presets()[(size_t) pr].name); continue; }
+            static const int wh[7] = { 0, 2, 4, 5, 7, 9, 11 }; juce::AudioBuffer<float> b (2, 512); std::array<int, 128> on {}; float pk = 0;
+            for (int k = 0; k < juce::jmin (7, K.n) + 1; ++k)
+            {
+                const bool blk = k == juce::jmin (7, K.n); const int note = blk ? 61 : 60 + wh[k]; const int sl = blk ? K.slot[(size_t) k - 1] : K.slot[(size_t) k]; std::set<int> pcs; int cnt = 0; int first = -1, lastAt = 0;
+                for (int q = 0; q < 24; ++q) { juce::MidiBuffer m; if (q == 0) m.addEvent (juce::MidiMessage::noteOn (1, note, 0.8f), 100); if (q == 20) m.addEvent (juce::MidiMessage::noteOff (1, note), 50); b.clear(); p->processBlock (b, m); pk = juce::jmax (pk, b.getMagnitude (0, 512)); for (const auto e : m) { const auto g = e.getMessage(); if (g.isNoteOn()) { ++on[(size_t) g.getNoteNumber()]; pcs.insert (g.getNoteNumber() % 12); ++cnt; if (first < 0) first = q * 512 + e.samplePosition; lastAt = q * 512 + e.samplePosition; } else if (g.isNoteOff()) --on[(size_t) g.getNoteNumber()]; } if (q == 1 && p->uiKeySlot.load() != sl) ++err; }
+                const auto& C = P->chords[(size_t) sl]; std::set<int> ct; for (int t : C.tones) ct.insert (((t % 12) + 12) % 12); bool in = cnt >= 2; for (int pc : pcs) in &= ct.count (pc) > 0; int hang = 0; for (int x : on) hang += x != 0; ++tot; if (! in || hang) { ++err; std::printf ("%s: accordo %s, note %d fuori o poche, appese %d:", presets()[(size_t) pr].name, C.name.toRawUTF8(), cnt, hang); for (int pc : pcs) std::printf (" %d", pc); std::printf (" /"); for (int pc : ct) std::printf (" %d", pc); std::printf ("\n"); } kinds[juce::String (cnt) + " note"]++; juce::ignoreUnused (lastAt);
+            }
+            if (pk < 0.005f || pk > 1.5f) { ++err; std::printf ("%s: picco %.3f\n", presets()[(size_t) pr].name, pk); }
+        }
+        std::printf ("tasti provati %d, errori %d  (", tot, err); for (auto& k : kinds) std::printf ("%s: %d  ", k.first.toRawUTF8(), k.second); std::printf (")\n");
+        {   // tasti veloci con blocchi diversi: stesse note agli stessi campioni
+            auto go = [&] (int bl) { auto p = mk (4); p->regenerate(); p->setKeys (true); std::vector<std::array<int, 3>> r; juce::AudioBuffer<float> b (2, bl); for (int pos = 0; pos < 96000; pos += bl) { juce::MidiBuffer m; for (int k = 0; k < 40; ++k) { const int t = k * 2300 + 77, nn = 48 + (k * 5) % 24; if (t >= pos && t < pos + bl) m.addEvent (juce::MidiMessage::noteOn (1, nn, 0.7f), t - pos); if (t + 1900 >= pos && t + 1900 < pos + bl) m.addEvent (juce::MidiMessage::noteOff (1, nn), t + 1900 - pos); } p->processBlock (b, m); for (const auto e : m) if (e.getMessage().isNoteOnOrOff()) r.push_back ({ pos + e.samplePosition, e.getMessage().isNoteOn() ? 1 : 0, e.getMessage().getNoteNumber() }); } std::sort (r.begin(), r.end()); return r; };
+            const auto a = go (512), c = go (64); bool same = a.size() == c.size(); for (size_t i = 0; same && i < a.size(); ++i) same = std::abs (a[i][0] - c[i][0]) <= 1 && a[i][1] == c[i][1] && a[i][2] == c[i][2]; if (! same) ++err; std::printf ("blocchi 512 e 64: %s (%d eventi)\n", same ? "uguali" : "DIVERSI", (int) a.size());
+        }
+        if (argc > 2) { auto p = mk (4); p->regenerate(); p->setKeys (true); if (auto* t = std::getenv ("JTHEME")) skin::cur() = std::atoi (t); Editor ed (*p); auto im = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f); juce::File f (argv[2]); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (im, os); }
+        std::printf (err ? "ERRORI %d\n" : "TUTTO OK\n", err); return err;
+    }
     if (mode == "gen" || mode == "all")
     {   // scala, registro, stessa nota sovrapposta, dentro il giro, quante note insieme
         long n = 0, out = 0, over = 0, range = 0, poly = 0, empty = 0, parts = 0;
