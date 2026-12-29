@@ -9,12 +9,15 @@
 
 namespace vr
 {
-constexpr int NB = 20;            // bande di analisi e di intervento, 80 Hz .. 12 kHz
+constexpr int NLOW = 3;           // le prime tre bande (38, 50, 64 Hz) servono solo a cassa e 808
+constexpr int NB = 20 + NLOW;     // bande di analisi e di intervento, 38 Hz .. 12 kHz
+enum Who { W_VOICE = 0, W_KICK, W_808 };   // per chi si fa spazio
 constexpr int HOP = 64;           // un fotogramma ogni 64 campioni
 constexpr int NCH = 4;            // canali A B C D (voce principale, ad-lib, doppie...)
 constexpr int RING = 1024;
 constexpr int SLOTS = 64;         // ricevitori BEAT conteggiati per canale
-inline float bandHz (int b) { return 80.0f * std::pow (150.0f, (float) b / (NB - 1)); }
+inline float bandHz (int b) { static const float lo[NLOW] = { 38, 50, 64 }; return b < NLOW ? lo[juce::jmax (0, b)] : 80.0f * std::pow (150.0f, (float) (b - NLOW) / (NB - NLOW - 1)); }
+inline const char* whoName (int w) { static const char* n[3] = { "VOCE", "CASSA", "808" }; return n[juce::jlimit (0, 2, w)]; }
 inline const char* chName (int c) { static const char* n[NCH] = { "A", "B", "C", "D" }; return n[juce::jlimit (0, NCH - 1, c)]; }
 
 // ------------------------------------------------------------------------------------------------ il collegamento fra le copie

@@ -46,11 +46,11 @@ public:
     jlook::SizeChip sizeChip { scaler };
     SpaceView space { *this }; LaneView lanes { *this };
     juce::OwnedArray<neo::Knob> knobs; juce::StringArray tips;
-    juce::Rectangle<float> roleR[2], chanR[NCH], srcR[2], deltaR, bypR, clickR, applyR, discardR, prevR, nextR, presetR;
+    juce::Rectangle<float> whoR[3], roleR[2], chanR[NCH], srcR[2], deltaR, bypR, clickR, applyR, discardR, prevR, nextR, presetR;
     int hoverKnob = -1, frame = 0;
     juce::Rectangle<float> undoR, redoR, themeR; int hoverTop = -1, bgTheme = -1;
     jbrowse::Browser browser;
-    void setupBrowser(); void askPresetName(); void doUndo (bool redo);
+    void syncNames(); void setupBrowser(); void askPresetName(); void doUndo (bool redo);
     struct UndoMark : juce::MouseListener
     {
         Processor* p = nullptr; double lastWheel = 0;

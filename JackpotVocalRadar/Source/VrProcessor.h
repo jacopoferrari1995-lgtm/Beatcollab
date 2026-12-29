@@ -3,7 +3,7 @@
 
 namespace vr
 {
-struct VrPreset { const char* name; const char* note; float amount, pres, body, air, vol, stereo, rel, ant; };
+struct VrPreset { const char* name; const char* note; float amount, pres, body, air, vol, stereo, rel, ant; int who = 0; };
 const std::vector<VrPreset>& presets();
 
 // risultato della prova d'ascolto (ONE CLICK)
@@ -37,6 +37,7 @@ public:
     float v (const char* id) const { return apvts.getRawParameterValue (id)->load(); }
     void setV (const char* id, float real) { if (auto* p = apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (real)); }
     bool beatMode() const { return v ("mode") > 0.5f; }
+    int who() const { return juce::roundToInt (v ("who")); } void setWho (int w);
     int channel() const { return juce::roundToInt (v ("chan")); }
     void loadPreset (int i);
     juce::String presetName { "Init" }; int curPreset = 0;

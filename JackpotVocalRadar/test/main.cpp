@@ -77,6 +77,16 @@ int main (int argc, char** argv)
         }
         return 0;
     }
+    if (argc > 1 && juce::String (argv[1]) == "kick")
+    {   // cassa contro 808, e 808 contro melodie: spazio aperto in basso solo quando serve
+        int bad = 0; for (int w = 1; w <= 2; ++w)
+        {
+            Processor a, b; a.setV ("mode", 0); b.setV ("mode", 1); a.setWho (w); b.setWho (w); a.prepareToPlay (sr, B); b.prepareToPlay (sr, B); juce::AudioBuffer<float> x (2, B), y (2, B); juce::MidiBuffer m; double on = 0, off = 0, hOn = 0, hOff = 0; int nOn = 0, nOff = 0; double q[4][2] {}; const double cyc = w == 1 ? 0.5 : 1.0; auto acc = [&] (int z, double f, double t, float v) { q[z][0] += v * std::cos (6.283185307 * f * t); q[z][1] += v * std::sin (6.283185307 * f * t); }; for (int k = 0; k < (int) (8 * sr / B); ++k) { for (int i = 0; i < B; ++i) { const double t = (k * B + i) / sr, u = std::fmod (t, cyc); const float kk = w == 1 ? (float) (std::exp (-u * 18) * std::sin (6.2832 * (50 * u + 6 * (1 - std::exp (-u * 40))))) * 0.8f : (u < cyc * 0.5 ? 0.6f : 0.0f) * (float) std::sin (6.2832 * 49 * t), be = 0.3f * (float) std::sin (6.2832 * 55 * t) + 0.1f * (float) std::sin (6.2832 * 900 * t); for (int c = 0; c < 2; ++c) { x.setSample (c, i, kk); y.setSample (c, i, be); } } a.processBlock (x, m); b.processBlock (y, m); for (int i = 0; i < B; ++i) { const double t = (k * B + i - 1920) / sr, u = std::fmod (t + cyc, cyc); const float v = y.getSample (0, i); if (k * B < 2 * sr) continue; const double a0 = w == 1 ? 0.02 : 0.2; if (u >= a0 && u < a0 + 1 / 11.0 && w == 2) { acc (0, 55, t, v); acc (2, 900, t, v); ++nOn; } else if (w == 1 && u >= 0.02 && u < 0.02 + 2 / 55.0) { acc (0, 55, t, v); acc (2, 900, t, v); ++nOn; } else if (u > cyc - 2 / 55.0) { acc (1, 55, t, v); acc (3, 900, t, v); ++nOff; } } }
+            auto A = [&] (int z, int c) { return 20 * std::log10 (std::hypot (q[z][0], q[z][1]) / c + 1e-9); }; const double d = A (0, nOn) - A (1, nOff), hd = A (2, nOn) - A (3, nOff); juce::ignoreUnused (on, off, hOn, hOff); const bool ok = d < -4 && std::abs (hd) < 1.5 && a.channel() == w && b.channel() == w && b.uiLinked.load(); bad += ! ok; std::printf ("%s %s: preset '%s', sotto i 110 Hz %.1f dB, sopra i 700 Hz %.1f dB\n", ok ? "ok" : "NO", whoName (w), b.presetName.toRawUTF8(), d, hd);
+            if (argc > 2) { if (auto* t = std::getenv ("JTHEME")) skin::cur() = std::atoi (t); for (int q = 0; q < 2; ++q) { auto& P = q ? a : b; Editor ed (P); if (auto* t = std::getenv ("JTHEME")) { skin::cur() = std::atoi (t); neo::K::theme = -1; skin::apply(); } for (int f = 0; f < NB; ++f) { ed.space.smV[f] = P.uiVoice[f]; ed.space.smB[f] = P.uiBeat[f]; ed.space.smC[f] = P.uiCut[f]; } ed.syncNames(); auto im = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f); juce::File f (juce::String (argv[2]) + "/vr" + juce::String (w) + juce::String (q) + ".png"); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (im, os); } }
+        }
+        return bad;
+    }
     Processor voice, beat;
     voice.setV ("mode", 0); beat.setV ("mode", 1);
     voice.prepareToPlay (sr, B); beat.prepareToPlay (sr, B);

@@ -22,7 +22,10 @@ static void title (juce::Graphics& g, juce::Rectangle<float> r, const juce::Stri
     if (sub.isNotEmpty()) { g.setFont (f (9.5f)); g.setColour (K::faint); g.drawText (sub, juce::Rectangle<float> (r.getX() + 18, r.getY() + 27, r.getWidth() - 36, 13), juce::Justification::centredLeft); }
 }
 struct Zone { float lo, hi; const char* name; const char* id; };
-static const Zone zones[3] = { { 160, 480, "CORPO", "body" }, { 1800, 5500, "PAROLE", "pres" }, { 7000, 12000, "ARIA", "air" } };
+static const Zone zonesW[3][3] = { { { 160, 480, "CORPO", "body" }, { 1800, 5500, "PAROLE", "pres" }, { 7000, 12000, "ARIA", "air" } },
+                                   { { 38, 110, "PESO", "body" }, { 1800, 5500, "ATTACCO", "pres" }, { 7000, 12000, "ARIA", "air" } },
+                                   { { 38, 150, "PESO", "body" }, { 170, 480, "CORPO", "pres" }, { 520, 1800, "GRINTA", "air" } } };
+static juce::String the (int w) { return w == 0 ? "la voce" : w == 1 ? "la cassa" : "l'808"; }
 
 // ======================================================================= cosa sta facendo
 void SpaceView::paint (juce::Graphics& g)
@@ -32,16 +35,16 @@ void SpaceView::paint (juce::Graphics& g)
     auto top = juce::Rectangle<float> (54, 64, b.getWidth() - 74, beat ? 126 : 196);
     auto bot = juce::Rectangle<float> (54, top.getBottom() + 22, b.getWidth() - 74, b.getHeight() - top.getBottom() - 44);
     const float axisY = beat ? bot.getBottom() : top.getBottom();
-    auto xOf = [&] (float hz) { return top.getX() + top.getWidth() * std::log (hz / 60.0f) / std::log (14000.0f / 60.0f); };
+    auto xOf = [&] (float hz) { return top.getX() + top.getWidth() * std::log (hz / 34.0f) / std::log (14000.0f / 34.0f); };
     auto yS = [&] (float db) { return top.getBottom() - top.getHeight() * juce::jlimit (0.0f, 1.0f, (db + 84.0f) / 72.0f); };
-    for (auto& z : zones)
+    for (auto& z : zonesW[juce::jlimit (0, 2, P.who())])
     {
         const float w = beat ? P.v (z.id) : 0.5f, x0 = xOf (z.lo), x1 = xOf (z.hi);
         g.setColour (K::amber.withAlpha (0.03f + 0.10f * w)); g.fillRect (juce::Rectangle<float> (x0, top.getY(), x1 - x0, axisY - top.getY()));
         g.setFont (cap (8.5f)); g.setColour (K::amber.withAlpha (0.45f + 0.5f * w));
         g.drawText (juce::String (z.name) + (beat ? "  " + juce::String (juce::roundToInt (w * 100)) + "%" : juce::String()), juce::Rectangle<float> (x0 - 20, top.getY() - 14, x1 - x0 + 40, 12), juce::Justification::centred);
     }
-    for (float hz : { 100.f, 200.f, 500.f, 1000.f, 2000.f, 5000.f, 10000.f })
+    for (float hz : { 50.f, 100.f, 200.f, 500.f, 1000.f, 2000.f, 5000.f, 10000.f })
     {
         g.setColour (K::hi.withAlpha (0.05f)); g.fillRect (xOf (hz), top.getY(), 1.0f, axisY - top.getY());
         g.setFont (num (8.5f)); g.setColour (K::faint); g.drawText (hz >= 1000 ? juce::String (hz / 1000, 0) + "k" : juce::String ((int) hz), juce::Rectangle<float> (xOf (hz) - 16, axisY + 3, 32, 11), juce::Justification::centred);
@@ -51,8 +54,8 @@ void SpaceView::paint (juce::Graphics& g)
         juce::Path p;
         for (int i = 0; i <= 120; ++i)
         {
-            const float u = i / 120.0f, hz = 60.0f * std::pow (14000.0f / 60.0f, u);
-            const float fb = juce::jlimit (0.0f, (float) (NB - 1), std::log (hz / 80.0f) / std::log (150.0f) * (NB - 1));
+            const float u = i / 120.0f, hz = 34.0f * std::pow (14000.0f / 34.0f, u);
+            float fb = 0; if (hz >= bandHz (NB - 1)) fb = (float) (NB - 1); else if (hz > bandHz (0)) { int q = 0; while (q < NB - 2 && bandHz (q + 1) <= hz) ++q; fb = q + std::log (hz / bandHz (q)) / std::log (bandHz (q + 1) / bandHz (q)); }
             const int b0 = (int) fb, b1 = juce::jmin (NB - 1, b0 + 1); const float fr = fb - b0, t = fr * fr * (3 - 2 * fr);
             const float y = yf (lv[b0] * (1 - t) + lv[b1] * t);
             if (i == 0) p.startNewSubPath (area.getX() + area.getWidth() * u, y); else p.lineTo (area.getX() + area.getWidth() * u, y);
@@ -63,7 +66,7 @@ void SpaceView::paint (juce::Graphics& g)
     if (beat) { auto pb = curve (smB, yS, top, true); g.setColour (K::cyan.withAlpha (0.16f)); g.fillPath (pb); g.setColour (K::cyan.withAlpha (0.6f)); g.strokePath (curve (smB, yS, top, false), juce::PathStrokeType (1.2f)); }
     { auto pv = curve (smV, yS, top, false); g.setColour (K::pink.withAlpha (0.25f)); g.strokePath (pv, juce::PathStrokeType (5.0f)); g.setColour (K::pink); g.strokePath (pv, juce::PathStrokeType (1.8f)); }
     g.setFont (cap (8.5f));
-    g.setColour (K::pink); g.fillEllipse (top.getRight() - 150, top.getY() + 6, 7, 7); g.drawText ("VOCE", juce::Rectangle<float> (top.getRight() - 138, top.getY() + 2, 50, 14), juce::Justification::centredLeft);
+    g.setColour (K::pink); g.fillEllipse (top.getRight() - 150, top.getY() + 6, 7, 7); g.drawText (whoName (P.who()), juce::Rectangle<float> (top.getRight() - 138, top.getY() + 2, 50, 14), juce::Justification::centredLeft);
     if (beat) { g.setColour (K::cyan); g.fillEllipse (top.getRight() - 84, top.getY() + 6, 7, 7); g.drawText ("BEAT", juce::Rectangle<float> (top.getRight() - 72, top.getY() + 2, 50, 14), juce::Justification::centredLeft); }
     g.setFont (num (8.5f)); g.setColour (K::faint); g.drawText ("SPETTRO", juce::Rectangle<float> (4, top.getY() + 2, 48, 12), juce::Justification::centredLeft);
     if (! beat) return;
@@ -85,7 +88,7 @@ void LaneView::paint (juce::Graphics& g)
     auto& P = ed.proc; const bool beat = P.beatMode(); auto b = getLocalBounds().toFloat();
     const int N = Processor::kHist, w0 = P.hW.load();
     auto l1 = juce::Rectangle<float> (70, 30, b.getWidth() - 90, beat ? 30 : 60), l2 = juce::Rectangle<float> (70, l1.getBottom() + 8, b.getWidth() - 90, 30);
-    g.setFont (cap (8.5f)); g.setColour (K::pink); g.drawText ("VOCE", juce::Rectangle<float> (18, l1.getY(), 50, l1.getHeight()), juce::Justification::centredLeft);
+    g.setFont (cap (8.5f)); g.setColour (K::pink); g.drawText (whoName (P.who()), juce::Rectangle<float> (18, l1.getY(), 50, l1.getHeight()), juce::Justification::centredLeft);
     g.setColour (K::hi.withAlpha (0.04f)); g.fillRoundedRectangle (l1, 4);
     if (beat) { g.setColour (K::amber); g.drawText ("BEAT", juce::Rectangle<float> (18, l2.getY(), 50, l2.getHeight()), juce::Justification::centredLeft); g.setColour (K::hi.withAlpha (0.04f)); g.fillRoundedRectangle (l2, 4); }
     for (int x = 0; x < N; ++x)
@@ -122,7 +125,7 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (p), proc (p)
     add ("stereo", "STEREO", K::cyan, K::violet, [] (float v) { return v > 0.97f ? juce::String ("SOLO CENTRO") : juce::String (juce::roundToInt (v * 100)) + "%"; }, "100% = il beat si abbassa solo al centro, dove sta la voce, e i lati restano larghi. 0% = si abbassa tutto lo stereo.");
     add ("rel", "RILASCIO", K::cyan, K::violet, [] (float v) { return juce::String (juce::roundToInt (v)) + " ms"; }, "Quanto ci mette il beat a tornare pieno a fine frase. Corto (100-150) per il rap, lungo (300-500) per il cantato.");
     add ("ant", "ANTICIPO", K::cyan, K::violet, [] (float v) { return juce::String (juce::roundToInt (v)) + " ms"; }, "Di quanto il beat comincia a scendere PRIMA che arrivi la voce: le consonanti a inizio frase restano pulite.");
-    add ("sens", "SOGLIA VOCE", K::violet, K::pink, [] (float v) { return juce::String (juce::roundToInt (v)) + " dB"; }, "Sotto questa soglia la voce e' in pausa e il beat torna pieno. Se il beat si abbassa anche sui respiri o sul rientro delle cuffie, alzala.");
+    add ("sens", "SOGLIA", K::violet, K::pink, [] (float v) { return juce::String (juce::roundToInt (v)) + " dB"; }, "Sotto questa soglia la voce e' in pausa e il beat torna pieno. Se il beat si abbassa anche sui respiri o sul rientro delle cuffie, alzala.");
     add ("mix", "MIX", K::ink, K::sub, pct, "Quanto dell'effetto arriva in uscita. 100% = tutto.");
     add ("out", "OUTPUT", K::mint, K::cyan, [] (float v) { return (v > 0 ? "+" : "") + juce::String (v, 1) + " dB"; }, "Volume d'uscita del beat.");
     addAndMakeVisible (sizeChip);
@@ -142,6 +145,7 @@ void Editor::resized()
         if (i == 3) { knobs[i]->setBounds (juce::Rectangle<int> (xs[i] + 4, 636, 92, 112).expanded (Knob::pad)); continue; }
         knobs[i]->setBounds (juce::Rectangle<int> (xs[i], y, w, Sx + 38).expanded (Knob::pad));
     }
+    for (int i = 0; i < 3; ++i) whoR[i] = { 40.0f + i * 45, 122, 43, 28 };
     roleR[0] = { 182, 92, 196, 62 }; roleR[1] = { 386, 92, 196, 62 };
     for (int c = 0; c < NCH; ++c) chanR[c] = { 608.0f + c * 38, 104, 34, 38 };
     srcR[0] = { 962, 130, 50, 22 }; srcR[1] = { 1014, 130, 56, 22 };
@@ -176,32 +180,30 @@ void Editor::paintStatic (juce::Graphics& g)
     panel (g, { 24, 488, 712, 112 }, K::pink, true);
     panel (g, { 748, 178, 328, 422 }, K::amber);
     panel (g, { 24, 612, 1052, 146 }, K::violet);
-    title (g, { 24, 72, 160, 94 }, "QUESTA COPIA STA", K::pink, U ("sulla traccia di..."));
+    title (g, { 24, 72, 160, 94 }, "CHI VUOLE SPAZIO", K::pink, U ("chi deve uscire dal beat"));
     title (g, { 24, 178, 712, 300 }, "COSA STA FACENDO", K::amber);
     title (g, { 24, 488, 712, 112 }, "QUANDO", K::pink);
     auto grp = [&] (float x, float w, const char* t) { g.setFont (cap (8.5f)); g.setColour (K::sub); g.drawText (t, juce::Rectangle<float> (x, 620, w, 14), juce::Justification::centred); g.setColour (K::hi.withAlpha (0.08f)); g.fillRect (x + 6, 636.0f, w - 12, 1.0f); };
-    grp (36, 236, "DOVE APRIRE LO SPAZIO"); grp (288, 278, "QUANTO"); grp (588, 172, "TEMPI"); grp (774, 92, "VOCE"); grp (880, 176, "USCITA");
+    grp (36, 236, "DOVE APRIRE LO SPAZIO"); grp (288, 278, "QUANTO"); grp (588, 172, "TEMPI"); grp (774, 92, "SOGLIA"); grp (880, 176, "USCITA");
 }
 juce::String Editor::liveSentence() const
 {
+    const int w = proc.who(); const juce::String t = the (w), T = w == 0 ? juce::String ("La voce canta") : w == 1 ? juce::String ("La cassa batte") : juce::String ("L'808 suona"), other = w == 0 ? "il beat" : "questa traccia"; auto cap1 = [] (const juce::String& x) { return x.substring (0, 1).toUpperCase() + x.substring (1); };
     if (! proc.beatMode())
     {
         const int n = beatsListening (proc.channel());
-        return proc.uiAct.load() > 0.4f ? U ("la voce sta cantando: la mando sul canale ") + chName (proc.channel()) + (n > 0 ? "." : U (", ma nessun beat la sta ascoltando."))
-                                        : U ("voce in pausa (sotto la SOGLIA).");
+        return proc.uiAct.load() > 0.4f ? T + U (": la mando sul canale ") + chName (proc.channel()) + (n > 0 ? "." : U (", ma nessuno la sta ascoltando."))
+                                        : cap1 (t) + U (" adesso tace (sotto la SOGLIA).");
     }
-    if (proc.v ("byp") > 0.5f) return U ("CONFRONTA acceso: senti il beat originale.");
-    if (proc.v ("amount") < 0.05f) return U ("AMOUNT e' a OFF: il plugin guarda ma non tocca il beat. Scegli un preset o usa ONE CLICK.");
-    if (! proc.uiLinked.load() && ! proc.uiSide.load()) return U ("non arriva nessuna voce: guarda il collegamento in alto.");
-    if (proc.uiAct.load() < 0.15f) return U ("la voce e' in pausa: il beat suona pieno.");
-    float best = 0, body = 0, words = 0, air = 0;
-    for (int b = 0; b < NB; ++b) { const float c = proc.uiCut[b].load(), hz = bandHz (b); if (hz < 700) body = juce::jmax (body, c); else if (hz < 6000) words = juce::jmax (words, c); else air = juce::jmax (air, c); best = juce::jmax (best, c); }
-    if (best < 0.3f) return U ("la voce canta ma il beat non la copre: non serve abbassare niente.");
-    juce::StringArray parts;
-    if (words > 0.3f) parts.add ("-" + juce::String (words, 1) + " dB sulle parole");
-    if (body > 0.3f) parts.add ("-" + juce::String (body, 1) + " dB sul corpo");
-    if (air > 0.3f) parts.add ("-" + juce::String (air, 1) + " dB sull'aria");
-    return U ("la voce canta, il beat scende ") + parts.joinIntoString (", ") + (proc.uiVol.load() > 0.05f ? U (", volume -") + juce::String (proc.uiVol.load(), 1) + " dB." : juce::String ("."));
+    if (proc.v ("byp") > 0.5f) return U ("CONFRONTA acceso: senti l'originale.");
+    if (proc.v ("amount") < 0.05f) return U ("AMOUNT e' a OFF: il plugin guarda ma non tocca niente. Scegli un preset o usa ONE CLICK.");
+    if (! proc.uiLinked.load() && ! proc.uiSide.load()) return U ("Non arriva ") + t + U (": guarda il collegamento in alto.");
+    if (proc.uiAct.load() < 0.15f) return cap1 (t) + U (" tace: ") + other + U (" suona pieno.");
+    float z[3] {}, best = 0; const auto& Z = zonesW[juce::jlimit (0, 2, w)];
+    for (int b = 0; b < NB; ++b) { const float c = proc.uiCut[b].load(), hz = bandHz (b); const int k = w == 0 ? (hz < 700 ? 0 : hz < 6000 ? 1 : 2) : w == 1 ? (hz < 300 ? 0 : hz < 6000 ? 1 : 2) : (hz < 165 ? 0 : hz < 500 ? 1 : 2); z[k] = juce::jmax (z[k], c); best = juce::jmax (best, c); }
+    if (best < 0.3f) return T + U (" ma ") + other + U (" non la copre: non serve abbassare niente.").replace ("la copre", w == 2 ? "lo copre" : "la copre");
+    juce::StringArray parts; for (int k : { 1, 0, 2 }) if (z[k] > 0.3f) parts.add ("-" + juce::String (z[k], 1) + " dB (" + juce::String (Z[k].name).toLowerCase() + ")");
+    return T + U (", ") + other + U (" scende di ") + parts.joinIntoString (", ") + (proc.uiVol.load() > 0.05f ? U (", volume -") + juce::String (proc.uiVol.load(), 1) + " dB." : juce::String ("."));
 }
 void Editor::paint (juce::Graphics& g)
 {
@@ -225,7 +227,8 @@ void Editor::paint (juce::Graphics& g)
     if (beat) { chip (g, deltaR, "DELTA: COSA TOGLIE", proc.v ("delta") > 0.5f, K::red, 8.5f); chip (g, bypR, "CONFRONTA (OFF)", proc.v ("byp") > 0.5f, K::amber, 8.5f); }
     // ---------------- collegamento
     {
-        const char* rn[2] = { "LA VOCE", "IL BEAT" }; const char* rd[2] = { "manda la voce agli altri", "si abbassa sotto la voce" };
+        const int wh = proc.who(); const juce::String rn[2] = { the (wh).toUpperCase(), wh == 0 ? "IL BEAT" : "CHI SI SPOSTA" }, rd[2] = { "manda " + the (wh) + " agli altri", wh == 0 ? juce::String ("si abbassa sotto la voce") : wh == 1 ? U ("808, basso o beat sotto la cassa") : U ("melodie e sample sotto l'808") };
+        for (int i = 0; i < 3; ++i) chip (g, whoR[i], whoName (i), wh == i, K::pink, 9.0f);
         for (int r = 0; r < 2; ++r)
         {
             const bool on = (r == 1) == beat; const auto c = r ? K::amber : K::pink; auto rr = roleR[r];
@@ -247,7 +250,7 @@ void Editor::paint (juce::Graphics& g)
             if (me) { g.setFont (cap (6.5f)); g.setColour (K::faint); g.drawText ("QUESTA COPIA", r.translated (0, -14).withHeight (12), juce::Justification::centred); }
         };
         auto vb = juce::Rectangle<float> (790, 96, 96, 28), bb = juce::Rectangle<float> (952, 96, 96, 28);
-        box (vb, sc ? "SIDECHAIN" : "VOCE " + juce::String (chName (ch)), K::pink, vAlive, ! beat);
+        box (vb, sc ? juce::String ("SIDECHAIN") : juce::String (whoName (wh)) + " " + chName (ch), K::pink, vAlive, ! beat);
         box (bb, "BEAT " + juce::String (chName (ch)), K::amber, bAlive, beat);
         const bool flow = vAlive && bAlive;
         g.setColour (flow ? K::pink : K::red.withAlpha (0.5f)); g.drawLine (vb.getRight() + 4, vb.getCentreY(), bb.getX() - 8, bb.getCentreY(), 1.4f);
@@ -255,9 +258,9 @@ void Editor::paint (juce::Graphics& g)
         if (flow) for (int k = 0; k < 3; ++k) { const float t = std::fmod (frame * 0.025f + k / 3.0f, 1.0f); const float x = vb.getRight() + 4 + (bb.getX() - vb.getRight() - 12) * t; g.setColour (K::pink.withAlpha (std::sin (t * 3.1416f))); g.fillEllipse (x - 3, vb.getCentreY() - 3, 6, 6); }
         g.setFont (f (9.5f)); g.setColour (flow ? K::mint : K::red);
         juce::String st;
-        if (beat) st = sc ? (proc.uiSide.load() ? U ("voce dal sidechain: ok") : U ("sidechain vuoto: scegli la voce nel menu sidechain"))
-                          : (vAlive ? U ("collegato: la voce arriva") : U ("manca la voce: copia LA VOCE, canale ") + chName (ch));
-        else st = nb > 0 ? juce::String (nb) + U (" beat in ascolto: tutto ok") : U ("nessun beat in ascolto: metti una copia IL BEAT sul beat, canale ") + chName (ch);
+        if (beat) st = sc ? (proc.uiSide.load() ? the (wh) + U (" dal sidechain: ok") : U ("sidechain vuoto: scegli ") + the (wh) + U (" nel menu sidechain"))
+                          : (vAlive ? U ("collegato: ") + the (wh) + " arriva" : U ("manca ") + the (wh) + ": mettici una copia, canale " + chName (ch));
+        else st = nb > 0 ? juce::String (nb) + U (" beat in ascolto: tutto ok") : (wh == 0 ? U ("nessun beat in ascolto: metti una copia IL BEAT sul beat, canale ") : U ("nessuno in ascolto: metti una copia CHI SI SPOSTA sull'altra traccia, canale ")) + chName (ch);
         g.drawFittedText (st, juce::Rectangle<int> (790, 130, beat ? 166 : 280, 28), juce::Justification::topLeft, 2);
         if (beat) { chip (g, srcR[0], "LINK", ! sc, K::pink, 7.5f); chip (g, srcR[1], "SIDECHAIN", sc, K::pink, 7.5f); }
     }
@@ -291,7 +294,8 @@ void Editor::paint (juce::Graphics& g)
     {
         title (g, rp, "PROSSIMO PASSO", K::pink);
         g.setFont (f (11.0f)); g.setColour (K::ink.withAlpha (0.9f));
-        g.drawFittedText (U ("Questa copia sta sulla VOCE: non cambia il suono, dice solo alle altre copie quando e come canti.\n\n"
+        if (proc.who() != 0) g.drawFittedText (U ("Questa copia sta sul") + (proc.who() == 1 ? U ("la CASSA") : U ("l'808")) + U (": non cambia il suono, dice solo alle altre copie quando suona.\n\nOra vai ") + (proc.who() == 1 ? U ("sull'808, sul basso o sul beat senza cassa") : U ("sulle melodie, sui pad o sui sample")) + U (", metti un'altra copia di Vocal Radar, scegli ") + whoName (proc.who()) + U (" e poi CHI SI SPOSTA. Il canale si mette da solo (") + chName (ch) + U (").\n\nTutte le copie dello stesso tipo: tutte AU o tutte VST3."), juce::Rectangle<int> (764, 210, 296, 360), juce::Justification::topLeft, 22);
+        else g.drawFittedText (U ("Questa copia sta sulla VOCE: non cambia il suono, dice solo alle altre copie quando e come canti.\n\n"
                              "Ora vai sul beat (meglio: raggruppa le tracce del beat con Cmd+G e usa il gruppo), metti un'altra copia di Vocal Radar, scegli IL BEAT e lo stesso canale ") + chName (ch) + U (".\n\n"
                              "Tutte le copie dello stesso tipo: tutte AU o tutte VST3.\n\n"
                              "Ad-lib o seconda voce: un'altra copia LA VOCE sul canale B."), juce::Rectangle<int> (764, 210, 296, 360), juce::Justification::topLeft, 22);
@@ -304,7 +308,7 @@ void Editor::paintOverChildren (juce::Graphics& g)
     {
         g.setColour (K::bg0.withAlpha (0.78f));
         g.fillRect (juce::Rectangle<float> (30, 640, 738, 112)); g.fillRect (juce::Rectangle<float> (874, 640, 196, 112));
-        g.setFont (cap (9.0f)); g.setColour (K::pink); g.drawText (U ("SULLA VOCE CONTA SOLO LA SOGLIA: GLI ALTRI COMANDI SONO SULLA COPIA DEL BEAT"), juce::Rectangle<float> (30, 686, 738, 16), juce::Justification::centred);
+        g.setFont (cap (9.0f)); g.setColour (K::pink); g.drawText (U ("QUI CONTA SOLO LA SOGLIA: GLI ALTRI COMANDI SONO SULLA COPIA CHE SI SPOSTA"), juce::Rectangle<float> (30, 686, 738, 16), juce::Justification::centred);
     }
     if (hoverKnob >= 0)
     {
@@ -317,6 +321,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
 {
     const auto p = e.position / scaler.s;
     auto set = [this] (const char* id, float v) { proc.setV (id, v); repaint(); };
+    for (int i = 0; i < 3; ++i) if (whoR[i].contains (p)) { proc.setWho (i); repaint(); return; }
     if (roleR[0].contains (p)) { set ("mode", 0); return; }
     if (roleR[1].contains (p)) { set ("mode", 1); return; }
     for (int c = 0; c < NCH; ++c) if (chanR[c].contains (p)) { set ("chan", (float) c); return; }
@@ -398,6 +403,7 @@ void Editor::askPresetName()
         }
     }), true);
 }
+void Editor::syncNames() { const auto& Z = zonesW[juce::jlimit (0, 2, proc.who())]; for (int i = 0; i < 3; ++i) if (knobs[i]->label != Z[i].name) { knobs[i]->label = Z[i].name; knobs[i]->repaint(); } }
 void Editor::timerCallback()
 {
     if (browser.isVisible()) return;
@@ -407,7 +413,7 @@ void Editor::timerCallback()
     {
         space.smV[b] += 0.35f * (proc.uiVoice[b].load() - space.smV[b]); space.smB[b] += 0.35f * (proc.uiBeat[b].load() - space.smB[b]); space.smC[b] += 0.4f * (proc.uiCut[b].load() - space.smC[b]);
     }
-    const bool beat = proc.beatMode();
+    const bool beat = proc.beatMode(); syncNames();
     int hov = -1;
     for (int i = 0; i < knobs.size(); ++i)
     {

@@ -21,7 +21,12 @@ const std::vector<VrPreset>& presets()
         { "Parlato | Podcast", "Voce parlata sopra musica: il beat scende di volume e lascia il centro alla voce.", 8, 0.75f, 0.7f, 0.2f, 4.0f, 0.3f, 500, 25 },
         { "Aggressivo | Scream", "Voci urlate o distorte su beat pieni: tutto aperto, rilascio medio.", 10, 0.9f, 0.7f, 0.6f, 2.0f, 0.6f, 180, 30 },
         { "Bus | Strumentale", "Su un bus con tutto il beat: interviene su ogni banda, volume minimo.", 6, 0.75f, 0.55f, 0.4f, 0.8f, 0.7f, 220, 20 },
-        { "Bus | Solo Melodie", "Sul gruppo di melodie, pad e chitarre (non sulla batteria): presenza e corpo, niente volume.", 7, 0.85f, 0.6f, 0.3f, 0, 0.7f, 220, 20 } };
+        { "Bus | Solo Melodie", "Sul gruppo di melodie, pad e chitarre (non sulla batteria): presenza e corpo, niente volume.", 7, 0.85f, 0.6f, 0.3f, 0, 0.7f, 220, 20 },
+        { "Cassa | Sotto l'808", "Va sull'808, la cassa e' l'altra copia: a ogni colpo l'808 lascia il posto fra 40 e 110 Hz e torna subito.", 9, 0.15f, 1.0f, 0, 0, 0.0f, 90, 6, 1 },
+        { "Cassa | Dentro il beat", "Sul gruppo del beat senza cassa: si apre il colpo in basso e un po' di attacco in alto.", 6, 0.5f, 0.8f, 0.1f, 0, 0.4f, 110, 8, 1 },
+        { "Cassa | Pompa", "Tutto il beat respira con la cassa: taglio profondo e volume che scende.", 9, 0.5f, 1.0f, 0.3f, 4.0f, 0.0f, 200, 4, 1 },
+        { "808 | Fra le melodie", "Su pad, piani e chitarre: dove suona l'808 le melodie lasciano libero il basso e il suo corpo.", 7, 0.5f, 1.0f, 0, 0, 0.0f, 220, 10, 2 },
+        { "808 | Fra i sample", "Sui sample con dentro un basso: si toglie solo quando l'808 suona, cosi' il giro resta pieno.", 9, 0.35f, 1.0f, 0, 0.5f, 0.0f, 260, 10, 2 } };
     return P;
 }
 
@@ -41,6 +46,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
     F ("sens", "Sensibilita", -60, -20, -42, 1);
     F ("mix", "Mix", 0, 1, 1); F ("out", "Output", -12, 12, 0, 0.1f);
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "delta", 1 }, "Delta", false));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "who", 1 }, "Chi vuole spazio", StringArray { "VOCE", "CASSA", "808" }, 0));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "byp", 1 }, "Confronta (bypass)", false));
     return l;
 }
@@ -144,6 +150,9 @@ void Processor::processBeat (juce::AudioBuffer<float>& buffer, int n, double pos
     {
         const float f = bandHz (b), lf = std::log2 (f);
         auto bump = [lf] (float lo, float hi) { const float c0 = 0.5f * (std::log2 (lo) + std::log2 (hi)), w = 0.5f * (std::log2 (hi) - std::log2 (lo)) + 0.6f; return juce::jlimit (0.0f, 1.0f, 1.0f - std::abs (lf - c0) / w); };
+        const int wh = who();
+        if (wh == W_KICK) { const float low = f < 105 ? 1.0f : f < 170 ? (170 - f) / 65.0f : 0.0f; wgt[b] = juce::jlimit (0.0f, 1.0f, juce::jmax (0.6f * body * low, 0.8f * pres * bump (1800, 5500), 0.6f * air * bump (7000, 12000))); continue; }
+        if (wh == W_808) { const float low = f < 130 ? 1.0f : f < 220 ? (220 - f) / 90.0f : 0.0f; wgt[b] = juce::jlimit (0.0f, 1.0f, juce::jmax (0.6f * body * low, 0.9f * pres * bump (160, 480), 0.4f * air * bump (500, 1800))); continue; }
         wgt[b] = (f < 140.0f ? 0.0f : 1.0f) * juce::jlimit (0.0f, 1.0f, 0.10f + 0.90f * juce::jmax (pres * bump (1800, 5500), body * bump (160, 480), air * bump (7000, 12000), 0.55f * juce::jmax (pres, body) * bump (500, 1800)));
     }
     const float sk = 1.0f - std::exp (-1.0f / (0.02f * (float) sr)), fk = 1.0f / (0.015f * (float) sr);
@@ -165,11 +174,11 @@ void Processor::processBeat (juce::AudioBuffer<float>& buffer, int n, double pos
             actEnv += (act > actEnv ? aAtt : aRel) * (act - actEnv);
             if (act > 0.5f) avgLvl += 0.004f * (vAll - avgLvl);
             const float dens = juce::jlimit (0.0f, 1.2f, (vAll - avgLvl + 6.0f) / 12.0f);   // le frasi piu' piene aprono di piu'
-            float vMax = -120; for (float x : vb) vMax = juce::jmax (vMax, x);
+            float vMax = -120; for (int b = who() == W_VOICE ? NLOW : 0; b < NB; ++b) vMax = juce::jmax (vMax, vb[b]);
             auto& g = gq[(size_t) (gW & gMask)]; float totCut = 0;
             for (int b = 0; b < NB; ++b)
             {
-                const float mask = juce::jlimit (0.0f, 1.0f, (bb[b] - vb[b] + 6.0f) / 12.0f);       // il beat copre la voce in questa banda?
+                const float mask = juce::jlimit (0.0f, 1.0f, (bb[b] - vb[b] + (who() == W_VOICE ? 6.0f : 12.0f)) / 12.0f);       // il beat copre la voce in questa banda?
                 const float vin = juce::jlimit (0.0f, 1.0f, (vb[b] - (vMax - 30.0f)) / 18.0f);      // la voce ha davvero qualcosa qui?
                 const float tgt = amount * wgt[b] * mask * vin * actEnv * (0.6f + 0.4f * dens);
                 cutS[b] += (tgt > cutS[b] ? bandAtt : bandRel) * (tgt - cutS[b]);
@@ -227,11 +236,16 @@ void Processor::loadPreset (int i)
 {
     const auto& p = presets()[(size_t) juce::jlimit (0, (int) presets().size() - 1, i)];
     undo.beginNewTransaction();
-    setV ("amount", p.amount); setV ("pres", p.pres); setV ("body", p.body); setV ("air", p.air); setV ("vol", p.vol); setV ("stereo", p.stereo); setV ("rel", p.rel); setV ("ant", p.ant);
+    setV ("amount", p.amount); setV ("pres", p.pres); setV ("body", p.body); setV ("air", p.air); setV ("vol", p.vol); setV ("stereo", p.stereo); setV ("rel", p.rel); setV ("ant", p.ant); if (p.who != who() || p.who != 0) setV ("who", (float) p.who);
     presetName = p.name; curPreset = juce::jlimit (0, (int) presets().size() - 1, i);
 }
+void Processor::setWho (int w)
+{   // la cassa sta da sola sul canale B e l'808 sul C, cosi' non si mischiano con la voce: le due copie si trovano senza toccare altro
+    const int old = who(); if (old == w) return; undo.beginNewTransaction(); if (channel() == old) setV ("chan", (float) w); setV ("who", (float) w);
+    if (beatMode() && v ("amount") < 0.05f) for (int i = 0; i < (int) presets().size(); ++i) if (w > 0 && presets()[(size_t) i].who == w) { loadPreset (i); break; }
+}
 // i preset tuoi salvano i comandi del suono, non il ruolo della copia (voce/beat, canale, sorgente)
-static bool roleParam (const juce::String& id) { return id == "mode" || id == "chan" || id == "src" || id == "byp" || id == "delta"; }
+static bool roleParam (const juce::String& id) { return id == "mode" || id == "who" || id == "chan" || id == "src" || id == "byp" || id == "delta"; }
 bool Processor::savePresetFile (const juce::File& f)
 {
     juce::XmlElement x ("VRPRESET");
@@ -283,6 +297,13 @@ void Processor::learnStop()
     p.amount = juce::jlimit (2.0f, 11.0f, 3.0f + sev * 0.55f);
     const float mx = juce::jmax (0.1f, rBody, rPres, rAir);
     p.pres = juce::jlimit (0.2f, 1.0f, 0.3f + 0.7f * rPres / mx); p.body = juce::jlimit (0.1f, 1.0f, 0.2f + 0.8f * rBody / mx); p.air = juce::jlimit (0.0f, 1.0f, 0.1f + 0.7f * rAir / mx);
+    if (who() != W_VOICE)
+    {   // cassa e 808: conta quanto si pestano sotto
+        const float rLow = region (35, who() == W_KICK ? 110.0f : 150.0f); p.amount = juce::jlimit (2.0f, 11.0f, 2.0f + rLow * 0.7f); p.body = 1; p.pres = juce::jlimit (0.0f, 0.7f, (who() == W_KICK ? rPres : rBody) * 0.08f); p.air = 0; p.vol = 0; p.stereo = 0; p.rel = who() == W_KICK ? (rate > 3 ? 70.0f : 110.0f) : 220.0f; p.ant = who() == W_KICK ? 6.0f : 10.0f;
+        const juce::String n = who() == W_KICK ? "la cassa" : "l'808"; p.lines.add ("Ascoltati " + juce::String (secs, 1) + " s: " + n + " c'e' il " + juce::String (juce::roundToInt (ratio * 100)) + "% del tempo.");
+        p.lines.add (rLow > 8 ? "Sotto si pestano forte: qui il beat copre " + n + "." : rLow > 4 ? juce::String ("Sotto si pestano un po'.") : juce::String ("Sotto si pestano poco: basta un taglio leggero."));
+        p.lines.add ("Propongo: AMOUNT -" + juce::String (p.amount, 1) + " dB, PESO 100%, rilascio " + juce::String (juce::roundToInt (p.rel)) + " ms."); p.state = 1; proposal = p; return;
+    }
     const bool dense = rate > 2.2f || ratio > 0.7f;
     p.rel = dense ? 130.0f : rate > 1.2f ? 220.0f : 380.0f; p.ant = dense ? 28.0f : 18.0f;
     p.vol = juce::jlimit (0.0f, 3.5f, (bmv + 2.0f) * 0.4f);
