@@ -302,6 +302,22 @@ int main (int argc, char** argv)
         float d = 0; for (size_t i = 0; i < ra.L.size(); ++i) d = juce::jmax (d, std::abs (ra.L[i] - rb.L[i]));
         std::printf ("BLOCCHI IRREGOLARI: differenza massima %.6f   CPU peggiore %.2f%%\n", d, worst);
     }
+    if (mode == "pezzi" || mode == "all")
+    {   // due plugin collegati: uno carica un pezzo, l'altro prende la sua parte dello stesso pezzo; cambia il genere e l'altro si veste; nessun rimbalzo
+        auto chk = [&bad] (bool ok, const char* s) { std::printf ("%s PEZZI: %s\n", ok ? "ok" : "!!", s); bad += ! ok; }; const auto dir0 = gtr::partsDir(); gtr::partsDir() = juce::File ("/tmp/jparti"); gtr::partsDir().deleteRecursively(); gtr::partsDir().createDirectory();
+        {
+            Processor A, B2; auto go = [] (Processor& p) { p.regenerate(); }; A.duo.open(); B2.duo.open(); go (A); go (B2); A.loadPiece ("DRILL | Brixton"); go (A); auto lp = gtr::readPart (gtr::partFile (A.duo.myId())); chk (lp.ok && lp.piece == "DRILL | Brixton", "il nome del pezzo viaggia col collegamento");
+            chk (B2.duo.hearLive (lp), "ascolta"); go (B2); chk (B2.piece() == "DRILL | Brixton" && B2.vi ("key") == A.vi ("key") && B2.vi ("genre") == gtr::DRILL, "collegandosi prende la sua parte"); juce::Thread::sleep (30);
+            A.loadPiece ("LO-FI | Neve"); go (A); B2.duo.tick(); chk (B2.piece() == "LO-FI | Neve" && B2.vi ("key") == 8 && B2.vi ("scale") == gtr::MAGGIORE, "cambia pezzo e lo segue"); const auto k = A.settingsKey(); A.duo.tick(); chk (A.settingsKey() == k, "chi ha scelto resta com'e'");
+            const int d0 = B2.vi ("density"); B2.setV ("density", 0.8f); go (B2); juce::Thread::sleep (30); A.setV ("dyn", 0.3f); go (A); B2.duo.tick(); chk (std::abs (B2.v ("density") - 0.8f) < 0.01f, "se poi la ritocchi, i ritocchi restano"); juce::ignoreUnused (d0); juce::Thread::sleep (30);
+            const auto s0 = B2.settingsKey(); A.curPreset = -1; A.setV ("genre", (float) gtr::HOUSE); A.generaGiro(); A.vestiGenere(); go (A); B2.duo.tick(); chk (B2.vi ("genre") == gtr::HOUSE && B2.settingsKey() != s0 && B2.piece().isEmpty(), "cambia genere e si veste");
+            for (int sp : { 1, 2, 0 }) { B2.setSpazio (sp); go (B2); chk (B2.spazio() == sp && ! B2.part()->ev.empty(), sp == 1 ? "RADA" : sp == 2 ? "RICAMATA" : "PIENA"); }
+            // ogni genere, ogni spazio, ogni modo: si suona, resta in scala
+            int out = 0, empty = 0; double dens[3] {}; int cnt = 0; for (int g = 0; g < gtr::kGenres; ++g) { A.setV ("genre", (float) g); A.setV ("scale", (float) (g % 6)); A.setV ("borrow", 0); A.setSpazio (0); A.generaGiro(); A.vestiGenere(); for (int sp = 0; sp < 3; ++sp) { A.setSpazio (sp); go (A); auto P = A.part(); empty += P->ev.size() < 2; std::set<int> on; const auto ss = gtr::scaleSet (A.vi ("key"), A.vi ("scale")); for (auto& e : P->ev) { if (! e.mute) { out += ! ss[(size_t) (e.note % 12)]; on.insert ((int) std::lround (e.beat * 4)); } } dens[sp] += (double) on.size() / P->bars; } ++cnt; }
+            std::printf ("   attacchi a battuta: piena %.1f  rada %.1f  ricamata %.1f\n", dens[0] / cnt, dens[1] / cnt, dens[2] / cnt); chk (out == 0 && empty == 0 && dens[1] < dens[0] * 0.6 && dens[2] < dens[0], "26 generi x piena, rada, ricamata: tutto in scala");
+        }
+        gtr::partsDir().deleteRecursively(); gtr::partsDir() = dir0;
+    }
     if (mode == "songs" || mode == "all") bad += gtr::songCheck (mk, presets(), mode == "songs");
     if (mode == "duo")
     {   // duo <preset> <bpm> <uscita.wav> <midi da ascoltare o -> <relazione> [parametro valore]...

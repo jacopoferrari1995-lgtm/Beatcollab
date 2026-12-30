@@ -15,10 +15,11 @@ static const char* kGenIds[] = { "key", "scale", "genre", "mood", "mode", "fig",
 // i pezzi per mood (MoodSongs.h): stesso nome e stesso giro in Guitar, Bass e Piano
 static void addSongs (std::vector<BPreset>& v)
 {
-    for (auto& s : moodSongs())
+    for (int si = 0; si < kSongs(); ++si)
     {
+        const auto& s = songOf (si);
         auto p = songBase (s); const auto t = songTok (s.b); auto add = [&p] (const char* k, float x) { p.push_back ({ k, x }); };
-        const int mode = t[0][0] == '8' ? B808 : t[0][0] == 'B' ? BASSO : SYNTH; add ("mode", (float) mode); add ("style", (float) t[1].getIntValue()); add ("dyn", 0.65f); add ("rest", 0.2f);
+        const int mode = t[0][0] == '8' ? B808 : t[0][0] == 'B' ? BASSO : SYNTH; add ("mode", (float) mode); add ("style", (float) (t[1].startsWithChar ('r') ? bstyleOfLine (mode, t[1].substring (1).getIntValue()) : t[1].getIntValue())); add ("dyn", 0.65f); add ("rest", 0.2f);
         if (mode == B808) { add ("decay", 0.75f); add ("drive", s.mood == TESO || s.mood == ENERGICO ? 0.55f : 0.35f); } else if (mode == BASSO) { add ("ghost", 0.15f); add ("tone", s.swing > 0.2f ? 0.35f : 0.5f); } else add ("tone", s.mood == SOGNANTE || s.mood == NOTTURNO ? 0.3f : 0.45f);
         v.push_back ({ s.name, s.note, p, {}, s.giro });
     }
@@ -82,7 +83,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
     StringArray fg; for (int i = 0; i < kBFigs; ++i) fg.add (bfigOf (i).name);
     StringArray rt; for (int i = 0; i < kBRits; ++i) rt.add (britOf (i).name);
     ch ("key", "Tonalita'", keys, 9); ch ("scale", "Scala", sc, MINORE); ch ("genre", "Genere", gn, TRAP); ch ("mood", "Mood", mo, 0); ch ("mode", "Modo", md, B808);
-    p.push_back (std::make_unique<AudioParameterInt> (ParameterID { "style", 1 }, "Stile", 0, 31, 0));
+    p.push_back (std::make_unique<AudioParameterInt> (ParameterID { "style", 1 }, "Stile", 0, 63, 0));
     ch ("fig", "Figura", fg, 0); ch ("rit", "Ritmo", rt, 0);
     p.push_back (std::make_unique<AudioParameterInt> (ParameterID { "rot", 1 }, "Partenza", 0, 7, 0));
     ch ("rel", "Ascolto: relazione", { "AUTO", "INCASTRO", "RISPONDE", "SOSTIENE" }, 0); fl ("relAmt", "Ascolto: quanto", 0.7f); ch ("bars", "Battute", { "1", "2", "4", "8", "16" }, 2); ch ("perBar", "Accordi per battuta", { "1", "2", "1/2" }, 0);
@@ -145,10 +146,11 @@ bool Processor::pullGuitar()
     if (g.sig() == lastLinkSig) return false;
     lastLinkSig = g.sig();
     undo.beginNewTransaction();
+    const bool pz = g.piece.isNotEmpty() && g.piece != linkPiece && loadPiece (g.piece); linkPiece = g.piece; const bool nuovo = ! pz && vi ("genre") != g.genre;
     setV ("key", (float) g.key); setV ("scale", (float) g.scale); setV ("genre", (float) g.genre); setV ("mood", (float) g.mood);
-    setV ("bars", (float) g.bars); setV ("perBar", (float) g.perBar); setV ("color", (float) g.color); setV ("half", (float) g.half);
+    if (nuovo) vestiGenere(); setV ("bars", (float) g.bars); setV ("perBar", (float) g.perBar); setV ("color", (float) g.color); setV ("half", (float) g.half);
     apvts.state.setProperty ("prog", g.prog, &undo); apvts.state.setProperty ("slotOv", g.slotOv, &undo); apvts.state.setProperty ("slotOff", g.slotOff, &undo); apvts.state.setProperty ("tl", g.tl, &undo);
-    curPreset = -1;
+    if (! pz) curPreset = -1;
     return true;
 }
 void Processor::timerCallback() { if (following()) pullGuitar(); }
@@ -161,6 +163,34 @@ void Processor::generaGiro()
     apvts.state.setProperty ("slotOv", "", &undo); apvts.state.setProperty ("slotOff", "", &undo);
     setV ("perBar", np.perBar == 2 ? 1.0f : np.perBar == 0 ? 2.0f : 0.0f);
     { const auto hr = harmonicRhythm (np.prog, np.perBar, vi ("genre"), vi ("key"), vi ("scale"), (juce::uint32) s); if (! hr.empty() && cellsLen (hr) <= clipLen() + 1e-6) setGiro (hr); }
+    juce::Random R ((juce::int64) s); vesti (R);
+}
+// quale basso si aspetta il genere, e con che suono
+struct BDress { int mode; float decay, drive, tone, punch, swing; };
+static const BDress& dressOf (int g)
+{
+    static const BDress D[kGenres] = { { B808, 0.75f, 0.35f, 0.5f, 0.5f, 0 }, { B808, 0.7f, 0.5f, 0.5f, 0.6f, 0 }, { B808, 0.85f, 0.25f, 0.45f, 0.4f, 0 }, { BASSO, 0.6f, 0.2f, 0.4f, 0.4f, 0.15f }, { BASSO, 0.6f, 0.25f, 0.5f, 0.5f, 0 },
+        { B808, 0.35f, 0.35f, 0.5f, 0.6f, 0 }, { BASSO, 0.5f, 0.2f, 0.5f, 0.5f, 0.1f }, { BASSO, 0.6f, 0.3f, 0.35f, 0.5f, 0.28f }, { BASSO, 0.7f, 0.2f, 0.28f, 0.35f, 0.28f }, { BASSO, 0.6f, 0.5f, 0.6f, 0.6f, 0 }, { BASSO, 0.45f, 0.3f, 0.7f, 0.7f, 0.1f },
+        { BASSO, 0.7f, 0.1f, 0.4f, 0.4f, 0 }, { BASSO, 0.55f, 0.2f, 0.45f, 0.5f, 0 }, { SYNTH, 0.35f, 0.3f, 0.45f, 0.5f, 0.05f }, { BASSO, 0.6f, 0.2f, 0.35f, 0.45f, 0.22f }, { B808, 0.7f, 0.25f, 0.5f, 0.4f, 0 }, { SYNTH, 0.4f, 0.4f, 0.35f, 0.8f, 0.12f },
+        { B808, 0.6f, 0.7f, 0.6f, 0.7f, 0 }, { SYNTH, 0.4f, 0.35f, 0.4f, 0.55f, 0.2f }, { BASSO, 0.6f, 0.25f, 0.45f, 0.5f, 0.1f }, { SYNTH, 0.95f, 0.25f, 0.28f, 0.2f, 0 }, { SYNTH, 0.45f, 0.6f, 0.65f, 0.6f, 0 }, { BASSO, 0.8f, 0.45f, 0.35f, 0.4f, 0 },
+        { BASSO, 0.6f, 0.2f, 0.55f, 0.5f, 0 }, { B808, 0.6f, 0.75f, 0.6f, 0.7f, 0 }, { SYNTH, 0.6f, 0.4f, 0.4f, 0.6f, 0 } };
+    return D[juce::jlimit (0, kGenres - 1, g)];
+}
+void Processor::vestiGenere()
+{   // cambia il genere (dal menu, o dal plugin che si ascolta): il basso si veste di conseguenza, il giro resta
+    const int sp = spazio(); const auto& d = dressOf (vi ("genre")); setV ("mode", (float) d.mode); setV ("decay", d.decay); setV ("drive", d.drive); setV ("tone", d.tone); setV ("punch", d.punch); setV ("swing", d.swing);
+    juce::Random R ((juce::int64) seed() * 7919 + vi ("genre")); if (sp > 0) setSpazio (sp); else vesti (R);
+}
+int Processor::spazio() const { const int k = vi ("fig") - kBFigs0; return k < kBRade ? 0 : k < kBRade + 5 ? 1 : 2; }
+void Processor::setSpazio (int sp)
+{
+    if (sp <= 0) { juce::Random R ((juce::int64) seed() * 31 + juce::Random::getSystemRandom().nextInt (1000)); if (spazio() > 0) applyStyle (0); vesti (R); return; }
+    const int lo = sp == 1 ? kBRade : kBRade + 5, n = sp == 1 ? 5 : kBFrasi - lo, now = vi ("fig") - kBFigs0; const int k = now >= lo && now < lo + n ? lo + (now - lo + 1 + juce::Random::getSystemRandom().nextInt (n - 1)) % n : lo + juce::Random::getSystemRandom().nextInt (n);
+    applyStyle (bstyleOfLine (vi ("mode"), k)); if (sp == 2 && vi ("mode") == BASSO) setV ("ghost", 0.25f);
+}
+void Processor::vesti (juce::Random& R)
+{
+    if (const int sp = spazio(); sp > 0) { setSpazio (sp); return; }   // rada o ricamata resta tale anche col giro nuovo
     // stile adatto al genere per il modo scelto; a volte una combinazione nuova di figura e ritmo
     static const std::vector<int> G[kGenres][kBModes] = {
         /* TRAP */ { { 0, 1, 5, 8 }, { 0, 9 }, { 5, 2, 8 } }, /* DRILL */ { { 2, 5, 9 }, { 0, 9 }, { 5, 2 } }, /* EMO */ { { 4, 0, 8 }, { 0, 2, 8 }, { 2, 8 } },
@@ -172,7 +202,6 @@ void Processor::generaGiro()
         /* GOSPEL */ { { 4, 8 }, { 13, 3, 4 }, { 2, 8 } }, /* CINEMATICO */ { { 0, 4, 8 }, { 2, 8 }, { 2, 0, 8 } },
         /* HYPERPOP */ { { 1, 3 }, { 0, 1 }, { 0, 5, 6 } }, /* SHOEGAZE */ { { 4 }, { 0, 8 }, { 2, 8 } }, /* MIDWEST EMO */ { { 8, 4 }, { 8, 12 }, { 8 } },
         /* RAGE */ { { 1, 9, 3 }, { 0, 9 }, { 5, 1 } }, /* SPERIMENTALE */ { { 9, 5 }, { 9, 11 }, { 1, 9 } } };
-    juce::Random R ((juce::int64) s);
     const auto& L = G[juce::jlimit (0, kGenres - 1, vi ("genre"))][juce::jlimit (0, kBModes - 1, vi ("mode"))];
     applyStyle (L[(size_t) R.nextInt ((int) L.size())]);
     // piu' spesso una linea scritta, quella del genere (indici negli stili)
@@ -184,6 +213,9 @@ void Processor::generaGiro()
       if (g == HOUSE && R.nextFloat() < 0.6f) setV ("rit", (float) kBRitHouse);
       if (g == AMAPIANO && R.nextFloat() < 0.6f) setV ("rit", (float) kBRitLog);
       if (g == GARAGE && R.nextFloat() < 0.6f) setV ("rit", (float) kBRit2Step); }
+    // e le linee scritte nate per quel genere, qualunque sia il suono
+    static const std::vector<int> X[kGenres] = { { 19 }, { 18 }, { 22 }, { 26 }, { 27 }, { 15 }, { 26 }, { 25 }, { 26 }, { 14 }, {}, { 27 }, { 15, 28 }, {}, { 26 }, { 19 }, { 17 }, { 18 }, { 16 }, { 25 }, { 24 }, { 21 }, { 22 }, { 23 }, { 20 }, { 23, 26 } };
+    const auto& x = X[juce::jlimit (0, kGenres - 1, vi ("genre"))]; if (! x.empty() && R.nextFloat() < 0.45f) applyStyle (bstyleOfLine (vi ("mode"), x[(size_t) R.nextInt ((int) x.size())]));
 }
 void Processor::aCaso()
 {
@@ -194,7 +226,7 @@ void Processor::aCaso()
     const bool swingy = g == RNB || g == LOFI || g == BOOMBAP || g == AFRO || g == FUNK || g == NEOSOUL || g == GOSPEL || g == GARAGE || g == AMAPIANO;
     setV ("swing", swingy ? rr (0.1f, 0.35f) : 0.0f); setV ("rest", rr (0.05f, 0.4f)); setV ("approach", rr (0.1f, 0.6f)); setV ("vary", rr (0.25f, 0.6f));
     setV ("borrow", R.nextFloat() < 0.2f ? rr (0.2f, 0.5f) : 0.0f); setV ("color", 0); setV ("rot", (float) R.nextInt (3));
-    generaGiro();
+    if (spazio() > 0) applyStyle (0); generaGiro(); if (R.nextFloat() < 0.22f) setSpazio (1 + R.nextInt (2));
     // dopo lo stile (che imposta glide, lunghezza e ghost) un po' di carattere a caso
     setV ("glide", juce::jlimit (0.0f, 1.0f, v ("glide") + rr (-0.15f, 0.25f))); setV ("ghost", vi ("mode") == BASSO ? rr (0.05f, 0.5f) : 0.0f);
     presetName = "A CASO";
@@ -213,7 +245,7 @@ BSettings Processor::settings() const
     S.prog = prog(); S.seed = seed(); S.half = v ("half") > 0.5f;
     auto mapOf = [this] (const char* id) { std::map<int, int> m; for (auto& t : juce::StringArray::fromTokens (apvts.state.getProperty (id).toString(), ",", "")) if (t.contains (":")) m[t.upToFirstOccurrenceOf (":", false, false).getIntValue()] = t.fromFirstOccurrenceOf (":", false, false).getIntValue(); return m; };
     S.slotOv = mapOf ("slotOv"); S.slotOff = mapOf ("slotOff"); if (hasTimeline()) { S.tl = giro(); S.slotOv.clear(); S.slotOff.clear(); }
-    S.ref = duo.ref; S.rel = vi ("rel"); S.relAmt = v ("relAmt");
+    S.ref = duo.ref; S.rel = vi ("rel"); S.relAmt = v ("relAmt") * (duo.samePiece() ? 0.35f : 1.0f);
     return S;
 }
 juce::String Processor::settingsKey() const
@@ -368,6 +400,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     if (midiOn) midi.swapWith (out);
 }
 
+bool Processor::loadPiece (const juce::String& n) { const int i = pieceIndex (presets(), n); if (i < 0) return false; loadPreset (i); return true; }
 void Processor::loadPreset (int i)
 {
     const auto& P = presets(); i = juce::jlimit (0, (int) P.size() - 1, i);

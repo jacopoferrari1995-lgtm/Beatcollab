@@ -5,7 +5,7 @@ namespace gtr
 {
 inline void listenTo (Part& P, const Settings& S)
 {
-    RelIn in; in.who = W_GUITAR; in.rel = S.rel; in.amt = S.relAmt; in.melodic = S.mode == LEAD; in.seed = S.seed; in.key = S.key; in.scale = S.scale; const int o = 12 * S.octave; in.lo = (S.mode == LEAD ? 60 : 55) + o; in.hi = (S.mode == LEAD ? 84 : 79) + o;
+    RelIn in; in.who = W_GUITAR; in.rel = S.rel; in.amt = S.relAmt; in.melodic = S.mode == LEAD; in.seed = S.seed; in.key = S.key; in.scale = S.scale; const int o = 12 * S.octave; in.lo = (S.mode == LEAD ? 60 : 55) + o; in.hi = (S.mode == LEAD ? 84 : 79) + o; in.rado = (S.mode == ARPEGGIO && S.arpFig >= kFigs0 + kGFrasi0) || (S.mode == LEAD && S.pattern >= 12);
     const auto tu = tuning (S.tuning);
     // le note di risposta: sulla chitarra che canta (in composizione il lead)
     relate (P, *S.ref, in, [&] (Ev& e)

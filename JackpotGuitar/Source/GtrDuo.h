@@ -7,13 +7,14 @@
 
 namespace gtr
 {
-struct LivePart { juce::String id, kind, name, follows; juce::int64 epoch = 0, stamp = 0; int hops = 0; GiroMeta giro; Ref ref; bool ok = false; };
+struct LivePart { juce::String id, kind, name, follows, piece;   // piece: il pezzo comune caricato ("TRAP | Palazzina")
+    juce::int64 epoch = 0, stamp = 0; int hops = 0; GiroMeta giro; Ref ref; bool ok = false; };
 inline juce::File& partsDir() { static juce::File d = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot").getChildFile ("Link").getChildFile ("parti"); return d; }
 inline juce::File partFile (const juce::String& id) { return partsDir().getChildFile (juce::File::createLegalFileName (id) + ".xml"); }
 inline LivePart readPart (const juce::File& f, bool notes = true)
 {
     LivePart p; auto x = juce::XmlDocument::parse (f); if (x == nullptr || ! x->hasTagName ("PARTE")) return p;
-    p.id = x->getStringAttribute ("id"); p.kind = x->getStringAttribute ("strumento"); p.name = x->getStringAttribute ("nome"); p.follows = x->getStringAttribute ("ascolta");
+    p.id = x->getStringAttribute ("id"); p.kind = x->getStringAttribute ("strumento"); p.name = x->getStringAttribute ("nome"); p.follows = x->getStringAttribute ("ascolta"); p.piece = x->getStringAttribute ("pezzo");
     p.epoch = x->getStringAttribute ("epoca").getLargeIntValue(); p.hops = x->getIntAttribute ("salti"); p.stamp = f.getLastModificationTime().toMilliseconds();
     p.giro = GiroMeta::from (juce::JSON::parse (x->getStringAttribute ("giro"))); p.ref.kind = juce::jlimit (0, kEarKinds - 1, x->getIntAttribute ("tipo")); p.ref.len = juce::jlimit (4.0, 64.0, x->getDoubleAttribute ("durata", 16)); p.ref.id = p.id; p.ref.name = p.kind + ": " + p.name;
     if (notes) { p.ref.n = Ref::notesFrom (x->getStringAttribute ("note")); p.ref.analyse(); }
@@ -50,7 +51,7 @@ public:
         auto r = std::make_shared<Ref>(); r->n = Ref::notesFrom (s); r->len = juce::jlimit (4.0, 64.0, (double) p.apvts.state.getProperty ("refLen", 16.0)); r->kind = juce::jlimit (0, kEarKinds - 1, (int) p.apvts.state.getProperty ("refKind", 0)); r->name = prop ("refName"); r->id = prop ("refId"); r->analyse(); ref = r;
         if (linked() && linkOut) { live = true; ensureId(); if (! isTimerRunning()) startTimer (600); }   // progetto riaperto: il collegamento continua anche a finestra chiusa
     }
-    juce::String key() const { return active() ? ref->fp + "|" + juce::String (p.vi ("rel")) + "|" + juce::String (juce::roundToInt (p.v ("relAmt") * 100)) : juce::String(); }
+    juce::String key() const { return active() ? ref->fp + "|" + juce::String (p.vi ("rel")) + "|" + juce::String (juce::roundToInt (p.v ("relAmt") * 100)) + (samePiece() ? "|pezzo" : "") : juce::String(); }
     void drop() { p.undo.beginNewTransaction(); for (auto* k : { "refNotes", "refName", "refId" }) p.apvts.state.setProperty (k, "", &p.undo); seen = 0; partnerFollowsMe = false; sync(); touched = true; }
     bool hearFile (const juce::File& f)
     {
@@ -64,9 +65,17 @@ public:
     bool hearLive (const LivePart& lp)
     {
         if (! lp.ok || lp.id == myId()) return false;
-        p.undo.beginNewTransaction(); fileStamp = {}; pending.reset(); p.apvts.state.setProperty ("refLive", true, nullptr); adopt (lp.giro); store (lp.ref); seen = lp.epoch; giroSeen = lp.giro.sig(); partnerFollowsMe = lp.follows == myId() && lp.follows.isNotEmpty(); p.curPreset = -1; if (linkOut && ! isTimerRunning()) startTimer (600);
+        p.undo.beginNewTransaction(); fileStamp = {}; pending.reset(); p.apvts.state.setProperty ("refLive", true, nullptr); const bool pz = takePiece (lp); adopt (lp.giro); store (lp.ref); seen = lp.epoch; giroSeen = lp.giro.sig(); partnerFollowsMe = lp.follows == myId() && lp.follows.isNotEmpty(); if (! pz) p.curPreset = -1; if (linkOut && ! isTimerRunning()) startTimer (600);
         say ("Ascolto " + lp.ref.name + (partnerFollowsMe ? " (e lui ascolta te)" : "")); return true;
     }
+    // l'altro ha caricato un pezzo comune: io prendo la mia parte dello stesso pezzo (una volta sola: poi posso cambiarla come voglio)
+    bool takePiece (const LivePart& lp)
+    {
+        if (lp.piece.isEmpty()) { pieceSeen = {}; return false; } if (lp.piece == pieceSeen) return false; pieceSeen = lp.piece; if (p.piece() == lp.piece) return true;
+        quiet = true; const bool ok = p.loadPiece (lp.piece); quiet = false; return ok;
+    }
+    // le due parti dello stesso pezzo sono gia' scritte insieme: l'ascolto le ritocca appena
+    bool samePiece() const { return linked() && pieceSeen.isNotEmpty() && p.piece() == pieceSeen; }
     void setLive (bool b) { p.apvts.state.setProperty ("refLive", b, nullptr); if (b) seen = 0; publish(); }
     static std::vector<LivePart> others (const juce::String& me)
     {
@@ -76,6 +85,7 @@ public:
     // dopo ogni rigenerazione: se l'ha cambiata la persona e' un'epoca nuova, se rispondevo a un altro no
     void regenerated()
     {
+        if (quiet) return;
         const auto k = p.settingsKey() + (p.edited() ? prop ("edit") : juce::String()); if (k == lastKey) return; const bool first = lastKey.isEmpty(); lastKey = k;
         if (answering) { hops = 1; epoch = seen; answering = false; } else if (! first)
         {
@@ -88,7 +98,7 @@ public:
     {
         if (! linkOut || ! live || myId().isEmpty()) return; auto P = p.part(); if (P == nullptr) return;
         const auto n = notesOf (*P); juce::XmlElement x ("PARTE"); Ref r; r.n = n;
-        x.setAttribute ("id", myId()); x.setAttribute ("strumento", kind); x.setAttribute ("nome", p.presetName); x.setAttribute ("ascolta", linked() ? prop ("refId") : juce::String()); x.setAttribute ("epoca", juce::String (epoch)); x.setAttribute ("salti", hops);
+        x.setAttribute ("id", myId()); x.setAttribute ("strumento", kind); x.setAttribute ("nome", p.presetName); x.setAttribute ("pezzo", p.piece()); x.setAttribute ("ascolta", linked() ? prop ("refId") : juce::String()); x.setAttribute ("epoca", juce::String (epoch)); x.setAttribute ("salti", hops);
         x.setAttribute ("giro", juce::JSON::toString (meta().toVar(), true)); x.setAttribute ("tipo", guessKind (n)); x.setAttribute ("durata", P->len()); x.setAttribute ("note", r.notesToString());
         partsDir().createDirectory(); auto f = partFile (myId()), t = f.getSiblingFile (f.getFileNameWithoutExtension() + ".tmp"); if (x.writeTo (t)) t.moveFileTo (f);
     }
@@ -106,7 +116,7 @@ public:
                     if (lp.hops > 0 && lp.ref.fp != ref->fp) pending = std::make_shared<Ref> (lp.ref);   // ha risposto a me: la usero' al mio prossimo cambio
                     if (lp.hops == 0 && lp.epoch > seen && lp.epoch > epoch)
                     {   // l'altro e' cambiato: prendo il giro (se e' nuovo) e le note, e riscrivo la mia parte
-                        seen = lp.epoch; answering = true; const auto before = p.settingsKey(); if (lp.giro.sig() != meta().sig()) adopt (lp.giro); store (lp.ref); p.curPreset = -1; p.regenerate(); if (p.settingsKey() == before) answering = false; say (lp.kind + " e' cambiato: mi sono adattato");
+                        seen = lp.epoch; const auto before = p.settingsKey(); const bool pz = takePiece (lp); if (lp.giro.sig() != meta().sig()) adopt (lp.giro); store (lp.ref); if (! pz) p.curPreset = -1; answering = true; p.regenerate(); if (p.settingsKey() == before) answering = false; say (pz ? lp.kind + " ha caricato " + lp.name + ": ho preso la mia parte dello stesso pezzo" : lp.kind + " e' cambiato: mi sono adattato");
                     }
                 }
             }
@@ -119,7 +129,7 @@ public:
     void adopt (const GiroMeta& g)
     {
         if (! g.ok || (bool) p.apvts.state.getProperty ("lockProg", false)) return;
-        p.setV ("key", (float) g.key); p.setV ("scale", (float) g.scale); p.setV ("bars", (float) g.bars); if (g.genre >= 0) p.setV ("genre", (float) g.genre); if (g.mood >= 0) p.setV ("mood", (float) g.mood);
+        p.setV ("key", (float) g.key); p.setV ("scale", (float) g.scale); p.setV ("bars", (float) g.bars); const bool nuovo = g.genre >= 0 && g.genre != p.vi ("genre"); if (g.genre >= 0) p.setV ("genre", (float) g.genre); if (nuovo) p.vestiGenere(); if (g.mood >= 0) p.setV ("mood", (float) g.mood);
         if (g.exact) { p.setV ("perBar", (float) g.perBar); p.setV ("color", (float) g.color); p.setV ("half", (float) g.half); } else p.setV ("half", 0);
         writeGiro (p, parseTl (g.tl));
     }
@@ -132,7 +142,7 @@ public:
     };
     juce::int64 epoch = 0, seen = 0; int hops = 1; bool partnerFollowsMe = false;
 private:
-    juce::String loaded, lastKey, giroSeen; bool live = false, answering = false, touched = false; juce::String fileStamp; int scan = 0; std::shared_ptr<Ref> pending;
+    juce::String loaded, lastKey, giroSeen, pieceSeen; bool quiet = false, live = false, answering = false, touched = false; juce::String fileStamp; int scan = 0; std::shared_ptr<Ref> pending;
     static std::map<juce::String, const void*>& owners() { static std::map<juce::String, const void*> o; return o; }   // una traccia duplicata non deve usare lo stesso nome
     // l'inizio del file dice epoca, salti e chi ascolta: l'ora di modifica del disco ha la precisione di un secondo e non basta
     static juce::String headOf (const juce::File& f) { juce::FileInputStream in (f); if (! in.openedOk()) return {}; char b[900] {}; const int n = in.read (b, 899); return n > 40 ? juce::String (juce::CharPointer_UTF8 (b), (size_t) 0 + (size_t) juce::CharPointer_UTF8 (b).length()) : juce::String(); }

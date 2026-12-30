@@ -181,7 +181,7 @@ inline std::vector<RN> notesOf (const Part& P) { std::vector<RN> v; for (auto& e
 
 // ------------------------------------------------------------------------------------------------ RISPONDERE
 enum Who { W_GUITAR, W_BASS, W_PIANO };
-struct RelIn { int who = W_PIANO; int rel = R_AUTO; float amt = 0.7f; bool melodic = false; juce::uint32 seed = 1; int key = 0, scale = 0; int lo = 40, hi = 88; };
+struct RelIn { int who = W_PIANO; int rel = R_AUTO; float amt = 0.7f; bool melodic = false; juce::uint32 seed = 1; int key = 0, scale = 0; int lo = 40, hi = 88; bool rado = false; };   // rado: la parte e' scritta con i vuoti, non si riempiono
 inline int relAuto (const Ref& r, const RelIn& in)
 {
     if (in.rel != R_AUTO) return in.rel;
@@ -228,10 +228,11 @@ void relate (Part& P, const Ref& R, const RelIn& in, Place place)
             if (a > 0.05f) { velMul (c, 1.0f + (a - mean) * 0.5f * A); continue; }
             int to = 0; for (int d : { 1, -1 }) if (R.strength (c.k + d) > 0.3f && ! occ.count (c.k + d) && c.k + d > 0 && (c.k + d) * 0.25 < L - 0.1 && slotAt ((c.k + d) * 0.25) == slotAt (c.k * 0.25)) { to = d; break; }
             if (to != 0 && rnd (c.k, 1) < A) { occ.erase (c.k); shift (c, to * 0.25); c.k += to; occ.insert (c.k); }
+            else if (in.rado) {}
             else if (imp (c.k) <= 2 && rnd (c.k, 2) < A * 0.7f) { c.dead = true; occ.erase (c.k); }
             else if (imp (c.k) == 3 && rnd (c.k, 2) < A * 0.3f) { c.dead = true; occ.erase (c.k); }
         }
-        if (! in.melodic)
+        if (! in.melodic && ! in.rado)
         {   // sugli accenti dell'altro dove tacevo: riprendo l'ultimo gesto
             std::map<int, int> perBar;
             for (int k = 1; k * 0.25 < L - 0.12; ++k)
@@ -260,7 +261,7 @@ void relate (Part& P, const Ref& R, const RelIn& in, Place place)
         }
         if (mode == R_SOSTIENE)
             for (size_t i = 0; i < cl.size(); ++i) if (! cl[i].dead) { double next = L; for (size_t j = 0; j < cl.size(); ++j) if (! cl[j].dead && cl[j].t > cl[i].t + 0.1) next = juce::jmin (next, cl[j].t); for (int q : cl[i].e) { auto& e = P.ev[(size_t) q]; if (e.mute) continue; const int s = e.slot; const double end = s + 1 < (int) P.chordAt.size() ? P.chordAt[(size_t) s + 1] : L; e.len = juce::jmax (e.len, (juce::jmin (next, end) - e.beat - 0.03) * (0.5 + 0.5 * A)); } }
-        if (mode == R_RISPONDE && ! R.top.empty())
+        if (mode == R_RISPONDE && ! R.top.empty() && ! in.rado)
         {   // nei vuoti riprendo le ultime note che ha cantato, nel mio registro e sul mio accordo
             for (double base = 0; base < L - 0.5; base += RL)
                 for (size_t i = 0; i < R.top.size(); ++i)
@@ -289,6 +290,7 @@ void relate (Part& P, const Ref& R, const RelIn& in, Place place)
                 }
         }
     }
+    if (added.empty()) { bool any = false; for (auto& c : cl) any |= ! c.dead; if (! any) for (auto& c : cl) c.dead = false; }   // chi suona gia' poco non sparisce
     std::vector<bool> dead (P.ev.size(), false); for (auto& c : cl) if (c.dead) for (int i : c.e) dead[(size_t) i] = true;
     // registro: il basso lo tiene uno solo; niente note sopra la melodia dell'altro; niente semitoni contro
     if (R.kind != EK_BATTERIA)

@@ -5,6 +5,7 @@
 #include "GtrSynth.h"
 #include "JpLink.h"
 #include "GtrListen.h"
+#include "MoodSongs.h"
 #include "GtrDuo.h"
 
 namespace gtr
@@ -59,6 +60,7 @@ public:
     juce::uint32 seed() const { return (juce::uint32) (int) apvts.state.getProperty ("seed", 1); }
     void setSeed (juce::uint32 s) { apvts.state.setProperty ("seed", (int) (s & 0x7fffffff), &undo); }
     juce::uint32 seedOf (const char* k) const { return (juce::uint32) (int) apvts.state.getProperty (k, 1); }
+    void vesti (juce::Random& R);
     void generaGiro();      // nuovo giro dal genere + nuovo seme
     void varia();           // stesso giro, nuova suonata
     void aCaso();           // A CASO: tutto nuovo tranne tonalita', scala, lunghezza e suono
@@ -86,6 +88,10 @@ public:
     void setGrid (const std::array<juce::uint16, 5>& g);
     juce::String clipName() const;
 
+    // PEZZI COMUNI, GENERE e SPAZIO
+    juce::String piece() const { return pieceName (presets(), curPreset); } bool loadPiece (const juce::String& n);
+    void vestiGenere();                      // il genere e' cambiato: stile, suono e modo adatti (il giro resta)
+    int spazio() const; void setSpazio (int s);   // 0 parte piena, 1 rada, 2 ricamata: stesso giro
     void loadPreset (int i);
     bool savePresetFile (const juce::File&); bool loadPresetFile (const juce::File&);
     juce::String presetName { "Init" }; int curPreset = 0;

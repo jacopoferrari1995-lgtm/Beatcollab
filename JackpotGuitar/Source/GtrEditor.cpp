@@ -74,17 +74,17 @@ void Editor::resized()
     for (int i = 0; i < kVStyles; ++i) vstyleR[i] = { 672.0f + i * 95, 270, 90, 24 };
     // modo come schede in alto nel pannello, il piano roll si prende tutta la larghezza
     for (int i = 0; i < kModes; ++i) modeR[i] = { 112.0f + i * 122, 324, 116, 26 };
-    for (int i = 0; i < 12; ++i) patR[i] = { 84.0f + (i % 6) * 127, 360.0f + (i / 6) * 30, 121, 26 };
+    for (int i = 0; i < 14; ++i) patR[i] = { 84.0f + (i % 7) * 109, 360.0f + (i / 7) * 30, 103, 26 };
     for (int i = 0; i < 3; ++i) { layR[i] = { 84.0f + i * 254, 360, 210, 26 }; diceR[i] = { 298.0f + i * 254, 360, 32, 26 }; editLayR[i] = { 180.0f + i * 80, 392, 76, 22 }; }
     rollR = { 84, 440, 760, 206 };
     styleR = { 84, 360, 170, 26 }; figR = { 262, 360, 236, 26 }; figDiceR = { 502, 360, 30, 26 }; ritR = { 540, 360, 266, 26 }; ritDiceR = { 810, 360, 34, 26 };
     gridBtnR = { 700, 392, 144, 24 }; rotR = { 520, 392, 96, 24 }; writeR = { 620, 392, 76, 24 };
-    dragR = { 866, 360, 206, 56 }; fmtR = { 1076, 360, 62, 56 };
-    for (int i = 0; i < 4; ++i) layDragR[i] = { 866.0f + i * 69, 420, 65, 24 };
-    tipsR = { 866, 604, 272, 28 };
-    genR = { 866, 452, 88, 30 }; varR = { 958, 452, 88, 30 }; rndR = { 1050, 452, 88, 30 };
-    playR = { 866, 490, 134, 26 }; liveR = { 1004, 490, 134, 26 }; midiR = { 866, 522, 134, 26 }; csR = { 1004, 522, 134, 26 }; keysR = { 866, 422, 272, 26 };
-    snapR = { 866, 568, 134, 24 }; resetEditR = { 1004, 568, 134, 24 };
+    dragR = { 866, 360, 206, 50 }; fmtR = { 1076, 360, 62, 50 }; for (int i = 0; i < 3; ++i) spazioR[i] = { 866.0f + i * 92, 494, 88, 22 };
+    for (int i = 0; i < 4; ++i) layDragR[i] = { 866.0f + i * 69, 414, 65, 20 };
+    tipsR = { 866, 608, 272, 24 };
+    genR = { 866, 466, 88, 24 }; varR = { 958, 466, 88, 24 }; rndR = { 1050, 466, 88, 24 };
+    playR = { 866, 522, 134, 24 }; liveR = { 1004, 522, 134, 24 }; midiR = { 866, 550, 134, 24 }; csR = { 1004, 550, 134, 24 }; keysR = { 866, 438, 272, 22 };
+    snapR = { 866, 580, 134, 22 }; resetEditR = { 1004, 580, 134, 22 };
     // in grande quello che cambia la musica (FEEL), piu' piccoli i dettagli della mano, piccolissimo il suono d'ascolto
     auto put = [this] (const char* id, int x, int y, int w, int h) { if (auto* k = knobById (knobs, id)) k->setBounds (x, y, w, h); };
     int x = 44; for (auto* id : { "density", "rest", "vary", "human", "swing", "dyn" }) { put (id, x, 744, 78, 104); x += 84; }
@@ -450,7 +450,7 @@ void Editor::paint (juce::Graphics& g)
             g.setFont (jkit::mf (10)); g.setColour (C::dim);
             const juce::String fs = fg == kFigLibera ? proc.apvts.state.getProperty ("figSeq", "1 3 4 2").toString() : juce::String (figOf (fg).seq);
             const juce::String seq = fr ? U ("frase: ") + U (gfraseOf (fg - kFigs0).note) : fg == kFigGrid ? U ("figura disegnata nella griglia") : U ("corde: ") + fs + U ("  (1 = acuta, B = basso)");
-            g.drawText (seq, juce::Rectangle<float> (204, 376, 312, 24), juce::Justification::centredLeft);
+            g.drawText (seq, juce::Rectangle<float> (86, 392, 430, 24), juce::Justification::centredLeft);
             if (! fr) chipBtn (g, rotR, juce::String ("PARTENZA ") + juce::String (proc.vi ("arpRot") + 1), proc.vi ("arpRot") > 0, C::green, 9, hoverId == 286);
             chipBtn (g, writeR, U ("SCRIVI"), fg == kFigLibera, C::green, 9, hoverId == 287);
             chipBtn (g, gridBtnR, gridEdit ? U ("TORNA AL PIANO ROLL") : U ("DISEGNA LA FIGURA"), gridEdit, C::green, 9, hoverId == 285);
@@ -458,15 +458,16 @@ void Editor::paint (juce::Graphics& g)
         else
         {
             const auto& pn = patternNames (m); const int pat = juce::jlimit (0, pn.size() - 1, proc.vi ("pat"));
-            for (int i = 0; i < 12; ++i) if (i < pn.size()) chipBtn (g, patR[i], pn[i], pat == i, C::violet, 9.0f, hoverId == 210 + i);
+            for (int i = 0; i < 14; ++i) if (i < pn.size()) chipBtn (g, patR[i], pn[i], pat == i, C::violet, 9.0f, hoverId == 400 + i);
         }
         if (gridEdit && (m == ARPEGGIO || m == COMPOSIZIONE)) drawGrid (g);
         else if (P != nullptr) drawRoll (g, editing ? edPart : *P);
         // trascina
         {
             const auto c = dragging ? C::green : C::amber;
+            dragR.setHeight (m == COMPOSIZIONE ? 50.0f : 72.0f); fmtR.setHeight (dragR.getHeight());
             jlook::button (g, dragR, c, dragging, hoverId == 230, "", jkit::uf (10));
-            g.setFont (jkit::uf (13)); g.setColour (c); g.drawText (m == COMPOSIZIONE ? U ("TRASCINA TUTTO") : (proc.fmtWav ? U ("TRASCINA IL WAV") : U ("TRASCINA IL MIDI")), dragR.withHeight (30).translated (0, 8), juce::Justification::centred);
+            g.setFont (jkit::uf (13)); g.setColour (c); g.drawText (m == COMPOSIZIONE ? U ("TRASCINA TUTTO") : (proc.fmtWav ? U ("TRASCINA IL WAV") : U ("TRASCINA IL MIDI")), dragR.withHeight (26).translated (0, m == COMPOSIZIONE ? 5.0f : 16.0f), juce::Justification::centred);
             {   // formato: MIDI o WAV (la chitarra interna suonata, 24 bit)
                 const auto fc = proc.fmtWav ? C::green : C::violet;
                 jlook::button (g, fmtR, fc, proc.fmtWav, hoverId == 237, "", jkit::uf (10));
@@ -475,7 +476,7 @@ void Editor::paint (juce::Graphics& g)
             }
             g.setFont (jkit::mf (9.5f)); g.setColour (C::dim);
             const int nb = barsOf (proc.vi ("bars"));
-            g.drawText (juce::String (nb) + " battute" + (m == COMPOSIZIONE ? (proc.fmtWav ? U (" - le tre chitarre") : U (" - una traccia a chitarra")) : (proc.fmtWav ? U (" - audio 24 bit") : U (" - nella traccia"))), dragR.withTrimmedTop (40).withHeight (14), juce::Justification::centred);
+            g.drawText (juce::String (nb) + " battute" + (m == COMPOSIZIONE ? (proc.fmtWav ? U (" - le tre chitarre") : U (" - una traccia a chitarra")) : (proc.fmtWav ? U (" - audio 24 bit") : U (" - nella traccia"))), dragR.withTrimmedTop (m == COMPOSIZIONE ? 31.0f : 44.0f).withHeight (14), juce::Justification::centred);
             if (m == COMPOSIZIONE) { static const char* nm[4] = { "BASE", "ARPEG.", "LEAD", "UNITO" }; for (int i = 0; i < 4; ++i) chipBtn (g, layDragR[i], U ("\xe2\x87\xa2 ") + nm[i], false, i < 3 ? layerCol (i) : C::amber, 8.0f, hoverId == 260 + i); }
         }
         { static const char* sn[4] = { "GRIGLIA 1/16", "GRIGLIA 1/8", "GRIGLIA TERZINE", "GRIGLIA LIBERA" }; chipBtn (g, snapR, sn[snapIdx], false, C::violet, 9, hoverId == 270); }
@@ -484,6 +485,7 @@ void Editor::paint (juce::Graphics& g)
         const bool ed = proc.edited();
         chipBtn (g, resetEditR, ed ? U ("TORNA AL GENERATO") : U ("NON MODIFICATO"), ed, ed ? C::red : C::dim, 9, hoverId == 271);
         chipBtn (g, genR, U ("GENERA GIRO"), false, C::yellow, 9.5f, hoverId == 231); chipBtn (g, varR, U ("VARIA"), false, C::yellow, 9.5f, hoverId == 232); chipBtn (g, rndR, U ("A CASO"), false, C::red, 9.5f, hoverId == 237);
+        { static const char* pn[3] = { "PIENA", "RADA", "RICAMATA" }; const int sp = proc.spazio(); for (int i = 0; i < 3; ++i) chipBtn (g, spazioR[i], U (pn[i]), sp == i, C::violet, 9.5f, hoverId == 320 + i); }
         chipBtn (g, playR, proc.v ("play") > 0.5f ? U ("\xe2\x96\xa0 FERMA") : U ("\xe2\x96\xb6 PROVA"), proc.v ("play") > 0.5f, C::green, 10, hoverId == 233);
         { auto KP = proc.part(); const bool kk = proc.v ("keys") > 0.5f; chipBtn (g, keysR, kk && KP != nullptr ? keyChordsText (*KP) : U ("TASTI = ACCORDI"), kk, C::amber, kk ? 9.5f : 10.0f, hoverId == 238); }
         chipBtn (g, liveR, U ("GIRO IN PLAY"), proc.v ("live") > 0.5f, C::green, 10, hoverId == 234);
@@ -619,7 +621,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
         if (ritDiceR.contains (p)) { int f = proc.vi ("arpRit"), n = f; while (n == f) n = juce::Random::getSystemRandom().nextInt (kRits); proc.setV ("arpRit", (float) n); proc.curPreset = -1; repaint(); return; }
         if (gridBtnR.contains (p)) { gridEdit = ! gridEdit; if (gridEdit) proc.setV ("arpFig", (float) (kFigGrid)); repaint(); return; }
     }
-    else for (int i = 0; i < 12; ++i) if (patR[i].contains (p) && i < patternNames (proc.vi ("mode")).size()) { proc.setV ("pat", (float) i); proc.curPreset = -1; repaint(); return; }
+    else for (int i = 0; i < 14; ++i) if (patR[i].contains (p) && i < patternNames (proc.vi ("mode")).size()) { proc.setV ("pat", (float) i); proc.curPreset = -1; repaint(); return; }
     if (gridEdit && (proc.vi ("mode") == ARPEGGIO || proc.vi ("mode") == COMPOSIZIONE) && rollR.contains (p))
     {   // griglia: clic accende o spegne, trascinando si dipinge
         auto gr = proc.grid();
@@ -647,6 +649,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
         else { if (! e.mods.isShiftDown()) sel.clear(); editMode = 3; marquee = { p, p }; }
         editing = true; storeSig (edPart); repaint(); return;
     }
+    for (int i = 0; i < 3; ++i) if (spazioR[i].contains (p)) { proc.undo.beginNewTransaction(); proc.setSpazio (i); proc.curPreset = -1; repaint(); return; }
     if (genR.contains (p)) { proc.generaGiro(); repaint(); return; }
     if (varR.contains (p)) { proc.varia(); repaint(); return; }
     if (playR.contains (p)) { tog ("play"); return; }
@@ -767,9 +770,9 @@ void Editor::mouseMove (const juce::MouseEvent& e)
     for (int i = 0; i < kModes; ++i) chk (modeR[i], 200 + i);
     if (proc.vi ("mode") == COMPOSIZIONE) for (int i = 0; i < 3; ++i) { chk (layR[i], 240 + i); chk (diceR[i], 243 + i); chk (editLayR[i], 250 + i); chk (layDragR[i], 260 + i); chk (layDragR[3], 263); }
     else if (proc.vi ("mode") == ARPEGGIO) { chk (styleR, 280); chk (figR, 281); chk (figDiceR, 282); chk (ritR, 283); chk (ritDiceR, 284); chk (gridBtnR, 285); chk (rotR, 286); chk (writeR, 287); }
-    else for (int i = 0; i < 12; ++i) chk (patR[i], 210 + i);
+    else for (int i = 0; i < 14; ++i) chk (patR[i], 400 + i);
     chk (snapR, 270); chk (resetEditR, 271);
-    chk (tipsR, 290); chk (dragR, 230); chk (genR, 231); chk (varR, 232); chk (playR, 233); chk (liveR, 234); chk (keysR, 238); chk (midiR, 235); chk (csR, 236); chk (fmtR, 237);
+    chk (tipsR, 290); chk (dragR, 230); for (int i = 0; i < 3; ++i) chk (spazioR[i], 320 + i); chk (genR, 231); chk (varR, 232); chk (playR, 233); chk (liveR, 234); chk (keysR, 238); chk (midiR, 235); chk (csR, 236); chk (fmtR, 237);
     for (int i = 0; i < kBodies; ++i) chk (bodyR[i], 300 + i); chk (listenR, 310); chk (themeR, 900);
     bool edge = false, bch = false, ech = false; const auto btip = bar.move (p, edge, bch), etip = ear.move (p, ech); if (bch || ech) repaint(); if (bar.hover >= 0 || bar.hid >= 0 || ear.hid >= 0) hs = 100;
     if (h != hoverId || hs != hoverSlot) { hoverId = h; hoverSlot = hs; repaint(); }
@@ -783,7 +786,7 @@ void Editor::mouseMove (const juce::MouseEvent& e)
         { 182, "TRIADI ALTE: tre o quattro corde acute, per funk, R&B, afro." }, { 183, "POWER: fondamentale e quinta, per rock, punk e palm mute." }, { 184, "JAZZ: voicing di settima e nona anche senza fondamentale al basso." },
         { 200, "ACCORDI: accordi tenuti, colpi, stab, neo soul." }, { 201, "RITMICA: pennate su e giu' corda per corda, stoppate, palm mute." },
         { 202, "ARPEGGIO: fingerpicking, una corda alla volta, le note si lasciano suonare." }, { 203, "LEAD: melodia con bend, vibrato, scivolate e legati nel box della POSIZIONE." },
-        { 230, "Trascina nella traccia: il clip MIDI e' gia' in tempo e lungo quanto il giro. In composizione: un file con una traccia per chitarra." }, { 231, "Nuovo giro (per funzione armonica, dal genere e dal mood), nuovo pattern adatto al genere, nuova suonata." }, { 237, "Tutto nuovo e a caso (genere, mood, modo di suonare, giro, groove) tenendo solo tonalita', scala e lunghezza." }, { 232, "Stesso giro e stessi pattern, suonati in un altro modo." },
+        { 230, "Trascina nella traccia: il clip MIDI e' gia' in tempo e lungo quanto il giro. In composizione: un file con una traccia per chitarra." }, { 320, "Parte piena, nello stile del genere. Il giro resta." }, { 321, "Stesso giro, poche note e tanto vuoto. Ogni clic ne propone un'altra." }, { 322, "Stesso giro, piccoli ricami nei buchi: gruppetti, risposte, code. Ogni clic ne propone un'altra." }, { 231, "Nuovo giro (per funzione armonica, dal genere e dal mood), nuovo pattern adatto al genere, nuova suonata." }, { 237, "Tutto nuovo e a caso (genere, mood, modo di suonare, giro, groove) tenendo solo tonalita', scala e lunghezza." }, { 232, "Stesso giro e stessi pattern, suonati in un altro modo." },
         { 238, "Un tasto, un accordo: dal Do in su i tasti bianchi suonano gli accordi del giro con la pennata, i neri rifanno l'ultimo in su. Piu' forte premi, piu' secca la pennata. Accendendolo il GIRO IN PLAY si ferma." }, { 233, "Ascolta il giro anche a trasporto fermo." }, { 234, "Acceso: il giro suona con il play della DAW. Spento: la chitarra suona solo il MIDI che arriva (per esempio il clip trascinato)." },
         { 235, "Manda le note fuori dal plugin (per suonare un'altra chitarra o un sampler)." }, { 236, "Ogni corda su un canale (2-7): i bend restano sulla corda giusta in un'altra chitarra virtuale." },
         { 310, "Spenta: nessun suono, esce solo il MIDI." },
@@ -812,15 +815,15 @@ void Editor::setupBrowser()
     addChildComponent (browser);
     browser.accent = C::amber; browser.title = "Preset";
     auto userFiles = [] { auto f = presetFolder().findChildFiles (juce::File::findFiles, false, "*.jgtr"); f.sort(); return f; };
-    browser.hint = U ("MOOD: lo stesso pezzo c'e' in Guitar, Bass e Piano, caricalo nei tre e suonano insieme");
+    browser.hint = U ("MOOD e GENERE: gli stessi pezzi in Guitar, Bass e Piano, fatti per stare insieme");
     browser.entries = [userFiles]
     {
         std::vector<jbrowse::Entry> v;
         for (int pass = 0; pass < 2; ++pass) for (int i = 0; i < (int) presets().size(); ++i)   // prima i mood, poi generi e stili
         {
-            if (presets()[(size_t) i].prog.empty() != (pass == 0)) continue;
+            if ((i >= (int) presets().size() - kSongs()) != (pass == 0)) continue;
             const juce::String nm (presets()[(size_t) i].name); jbrowse::Entry e; e.id = i;
-            e.group = nm.upToFirstOccurrenceOf (" | ", false, false); e.name = nm.fromFirstOccurrenceOf (" | ", false, false); e.note = U (presets()[(size_t) i].note); e.tab = presets()[(size_t) i].prog.empty() ? "MOOD" : "GENERE E STILE"; v.push_back (e);
+            e.group = nm.upToFirstOccurrenceOf (" | ", false, false); e.name = nm.fromFirstOccurrenceOf (" | ", false, false); e.note = U (presets()[(size_t) i].note); e.tab = pieceTab (presets(), i, "SOLO GUITAR"); v.push_back (e);
         }
         const auto fs = userFiles();
         for (int i = 0; i < fs.size(); ++i) { jbrowse::Entry e; e.id = 100000 + i; e.user = true; e.group = "I MIEI"; e.name = fs[i].getFileNameWithoutExtension(); e.note = "Preset tuo, in Musica / Jackpot / Guitar Preset."; v.push_back (e); }

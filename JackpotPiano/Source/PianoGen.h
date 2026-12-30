@@ -62,7 +62,7 @@ inline bool lhBusy (int l) { return l == LH_BALLATA || l == LH_PULSANTE || l == 
 
 // battute-tipo degli accordi (destra e sinistra). art = quanto restano tenuti i colpi (1 legato, 0.25 staccato)
 struct CRit { const char* name; const char* rh; const char* lh; float art; };
-constexpr int kCRits = 19;
+constexpr int kCRits0 = 19, kCRits = 24;   // dal 19: radi
 inline const CRit& critOf (int i)
 {
     static const CRit R[kCRits] = {
@@ -84,7 +84,12 @@ inline const CRit& critOf (int i)
         { "BOOM BAP",     "X------x--m-----", "R-------R-------", 0.5f },
         { "SEDICESIMI",   "XoxoXoxoXoxoXoxo", "R-------R-------", 0.3f },
         { "TERZINE 6/8",  "X--x-mX--x-m",     "R-----5-----",     0.6f },
-        { "SWELL",        "X-------m---m---", "O---------------", 1.0f } };
+        { "SWELL",        "X-------m---m---", "O---------------", 1.0f },
+        { "SOLO LEVARE",  "------x---------", "R---------------", 0.55f },
+        { "CODA",         "X-----------m-r-", "R---------------", 0.9f },
+        { "DUE TOCCHI",   "X---------m-----", "R---------------", 0.45f },
+        { "OGNI TANTO",   "----x-----------", "R---------------", 0.4f },
+        { "VENTAGLIO",    "X-------------r-", "R-------------a-", 1.0f } };
     return R[juce::jlimit (0, kCRits - 1, i)];
 }
 // melodia: gli stili del LEAD di Guitar
@@ -141,7 +146,9 @@ inline const std::vector<PStyle>& pstyles (int mode)
             { "REGGAETON", PV_POP, 10, 0, LH_RADICE, 0.0f, 0.0f, 0.0f, 0, 0.1f }, { "CINEMATICO", PV_CLUSTER, 18, 0, LH_RADICE, 0.3f, 1.0f, 0.1f, 0, 0.4f },
             { "BOOM BAP", PV_NEOSOUL, 15, 0, LH_RADICE, 0.15f, 0.4f, 0.25f, 0, 0.2f }, { "AFRO", PV_POP, 9, 0, LH_RADICE, 0.05f, 0.15f, 0.1f, 0, 0.1f },
             { "POP SPINTA", PV_POP, 2, 0, LH_RADICE, 0.05f, 0.5f, 0.15f, 0, 0.5f }, { "TENUTI APERTI", PV_APERTI, 0, 0, LH_RADICE, 0.25f, 1.0f, 0.1f, 0, 0.5f },
-            { "QUARTE", PV_QUARTE, 14, 0, LH_RADICE, 0.1f, 0.4f, 0.2f, 0, 0.0f }, { "SPINTE", PV_APERTI, 13, 0, LH_RADICE, 0.15f, 0.7f, 0.2f, 0, 0.4f } },
+            { "QUARTE", PV_QUARTE, 14, 0, LH_RADICE, 0.1f, 0.4f, 0.2f, 0, 0.0f }, { "SPINTE", PV_APERTI, 13, 0, LH_RADICE, 0.15f, 0.7f, 0.2f, 0, 0.4f },
+            { "RADO: SOLO LEVARE", PV_STRETTI, 19, 0, LH_NIENTE, 0.0f, 0.2f, 0.0f, 0, 0.3f }, { "RICAMO: CODA", PV_POP, 20, 0, LH_RADICE, 0.2f, 0.8f, 0.35f, 0, 0.4f }, { "RADO: DUE TOCCHI", PV_NEOSOUL, 21, 0, LH_RADICE, 0.1f, 0.35f, 0.1f, 0, 0.3f },
+            { "RADO: OGNI TANTO", PV_STRETTI, 22, 0, LH_NIENTE, 0.0f, 0.3f, 0.0f, 0, 0.3f }, { "RADO: VENTAGLIO", PV_APERTI, 23, 0, LH_RADICE, 0.75f, 1.0f, 0.1f, 0, 0.4f } },
         {   { "TRAP TRISTE", PV_POP, 1, 17, LH_RADICE, 0, 0.9f, 0.1f, 0, 0.2f }, { "EMO", PV_APERTI, 0, 21, LH_RADICE, 0, 0.75f, 0.1f, 0, 0.5f },
             { "BALLATA", PV_POP, 0, 16, LH_RADICE, 0, 1.0f, 0.1f, 0, 0.6f }, { "ALBERTI", PV_STRETTI, 0, 3, LH_RADICE, 0, 0.5f, 0, 0, 0.3f },
             { "R&B ROLL", PV_NEOSOUL, 6, 25, LH_RADICE, 0, 0.6f, 0.25f, 0, 0.2f }, { "PIOGGIA", PV_CLUSTER, 9, 18, LH_RADICE, 0, 1.0f, 0.05f, 0, 0.3f },
@@ -149,7 +156,21 @@ inline const std::vector<PStyle>& pstyles (int mode)
             { "DRILL", PV_POP, 5, 22, LH_RADICE, 0, 0.6f, 0, 0, 0.0f }, { "LO-FI", PV_LOFI, 3, 27, LH_RADICE, 0, 0.75f, 0.15f, 0, 0.3f },
             { "CARILLON", PV_POP, 1, 20, LH_RADICE, 0, 0.85f, 0, 0, 0.2f }, { "ONDE", PV_STRETTI, 2, 30, LH_RADICE, 0, 0.8f, 0, 0, 0.4f },
             { "SOSPESO", PV_POP, 0, 19, LH_RADICE, 0, 0.85f, 0.1f, 0, 0.4f }, { "ROTOLO", PV_POP, 0, 28, LH_RADICE, 0, 0.7f, 0, 0, 0.2f },
-            { "SALITA E RESPIRO", PV_APERTI, 0, 29, LH_RADICE, 0, 1.0f, 0.1f, 0, 0.5f }, { "CONTROCANTO", PV_NEOSOUL, 0, 31, LH_RADICE, 0.2f, 0.8f, 0.2f, 0, 0.5f } },
+            { "SALITA E RESPIRO", PV_APERTI, 0, 29, LH_RADICE, 0, 1.0f, 0.1f, 0, 0.5f }, { "CONTROCANTO", PV_NEOSOUL, 0, 31, LH_RADICE, 0.2f, 0.8f, 0.2f, 0, 0.5f },
+            { "RADO: GOCCE", PV_APERTI, 0, 32, LH_RADICE, 0, 0.85f, 0, 0, 0.3f },
+            { "RADO: DUE TOCCHI", PV_POP, 0, 33, LH_RADICE, 0, 0.85f, 0, 0, 0.3f },
+            { "RADO: SOLO IN CODA", PV_POP, 0, 34, LH_RADICE, 0, 0.85f, 0, 0, 0.3f },
+            { "RADO: SOPRA IL VUOTO", PV_POP, 0, 35, LH_RADICE, 0, 0.85f, 0, 0, 0.3f },
+            { "RADO: ECO LONTANA", PV_NEOSOUL, 0, 36, LH_RADICE, 0, 0.85f, 0, 0, 0.3f },
+            { "RADO: SOLO LEVARE", PV_STRETTI, 0, 37, LH_RADICE, 0, 0.3f, 0, 0, 0.3f },
+            { "RICAMO: RICAMO ALTO", PV_POP, 0, 38, LH_RADICE, 0, 0.85f, 0, 0, 0.3f },
+            { "RICAMO: RICAMO IN TERZINE", PV_POP, 0, 39, LH_RADICE, 0, 0.85f, 0, 0, 0.3f },
+            { "RICAMO: MERLETTO", PV_POP, 0, 40, LH_RADICE, 0, 0.85f, 0, 0, 0.3f },
+            { "RICAMO: RISPOSTA", PV_POP, 0, 41, LH_RADICE, 0, 0.85f, 0, 0, 0.3f },
+            { "RICAMO: ACCIACCATURE", PV_POP, 0, 42, LH_RADICE, 0, 0.85f, 0, 0, 0.3f },
+            { "RICAMO: BICORDI CHE SCENDONO", PV_NEOSOUL, 0, 43, LH_RADICE, 0, 0.85f, 0, 0, 0.3f },
+            { "RICAMO: PEDALE E RICAMO", PV_POP, 0, 44, LH_RADICE, 0, 0.85f, 0, 0, 0.3f },
+            { "RICAMO: CAMPANELLA", PV_POP, 0, 45, LH_RADICE, 0, 0.85f, 0, 0, 0.3f } },
         {   { "POP BALLATA", PV_POP, 1, 0, LH_BALLATA, 0.05f, 0.85f, 0.15f, 0, 0.6f }, { "PIANO ROCK", PV_POP, 3, 0, LH_PULSANTE, 0, 0.2f, 0.05f, 0, 0.2f },
             { "GOSPEL", PV_GOSPEL, 6, 0, LH_OTTAVE, 0.05f, 0.4f, 0.6f, 0, 0.5f }, { "STRIDE", PV_STRETTI, 14, 0, LH_STRIDE, 0, 0.15f, 0.3f, 0, 0.0f },
             { "R&B", PV_NEOSOUL, 4, 0, LH_RADICE, 0.1f, 0.4f, 0.35f, 0, 0.3f }, { "LO-FI", PV_LOFI, 12, 0, LH_SINCOPATO, 0.4f, 0.7f, 0.2f, 0, 0.3f },
@@ -162,13 +183,22 @@ inline const std::vector<PStyle>& pstyles (int mode)
             { "BALLATA", PV_APERTI, 10, 0, LH_BALLATA, 0, 0.9f, 0.2f, 0.5f, 0.6f }, { "DRILL", PV_POP, 2, 0, LH_NIENTE, 0, 0.4f, 0.1f, 0.0f, 0.0f },
             { "PLUGG", PV_POP, 9, 0, LH_NIENTE, 0, 0.5f, 0.2f, 0.0f, 0.0f }, { "BLUES", PV_STRETTI, 4, 0, LH_WALKING, 0, 0.3f, 0.4f, 0.0f, 0.0f },
             { "HOOK CANTO", PV_POP, 11, 0, LH_QUINTA, 0, 0.6f, 0.2f, 0.0f, 0.5f }, { "HOOK TRAP", PV_POP, 13, 0, LH_RADICE, 0, 0.6f, 0.1f, 0.0f, 0.2f },
-            { "HOOK R&B", PV_NEOSOUL, 18, 0, LH_RADICE, 0, 0.5f, 0.4f, 0.3f, 0.3f } },
+            { "HOOK R&B", PV_NEOSOUL, 18, 0, LH_RADICE, 0, 0.5f, 0.4f, 0.3f, 0.3f },
+            { "RADO: GOCCE", PV_POP, 25, 0, LH_NIENTE, 0, 0.7f, 0.1f, 0.0f, 0.3f },
+            { "RADO: UNA FRASE", PV_POP, 26, 0, LH_NIENTE, 0, 0.7f, 0.1f, 0.0f, 0.3f },
+            { "RADO: DUE NOTE", PV_POP, 27, 0, LH_NIENTE, 0, 0.7f, 0.1f, 0.0f, 0.3f },
+            { "RADO: LONTANO", PV_POP, 28, 0, LH_NIENTE, 0, 0.7f, 0.1f, 0.0f, 0.3f },
+            { "RICAMO", PV_POP, 29, 0, LH_NIENTE, 0, 0.7f, 0.1f, 0.0f, 0.3f },
+            { "RICAMO: FILIGRANA", PV_POP, 30, 0, LH_NIENTE, 0, 0.7f, 0.1f, 0.0f, 0.3f },
+            { "RICAMO: CADENZA", PV_POP, 31, 0, LH_NIENTE, 0, 0.7f, 0.1f, 0.0f, 0.3f },
+            { "RICAMO: TRILLO", PV_POP, 32, 0, LH_NIENTE, 0, 0.7f, 0.1f, 0.0f, 0.3f } },
         {   { "BALLATA", PV_POP, 0, 0, LH_BALLATA, 0.05f, 0.9f, 0.15f, 0.2f, 0.6f }, { "TRAP TRISTE", PV_POP, 2, 0, LH_QUINTA, 0.15f, 0.85f, 0.1f, 0.0f, 0.3f },
             { "DRILL", PV_POP, 6, 0, LH_OTTAVE, 0.0f, 0.6f, 0.0f, 0.0f, 0.0f }, { "R&B", PV_NEOSOUL, 7, 0, LH_SINCOPATO, 0.15f, 0.55f, 0.4f, 0.3f, 0.4f },
             { "LO-FI", PV_LOFI, 11, 0, LH_RADICE, 0.4f, 0.75f, 0.2f, 0.0f, 0.3f }, { "GOSPEL", PV_GOSPEL, 13, 0, LH_OTTAVE, 0.05f, 0.5f, 0.5f, 0.6f, 0.5f },
             { "CINEMA", PV_CLUSTER, 3, 0, LH_BALLATA, 0.2f, 1.0f, 0.05f, 0.3f, 0.5f }, { "PLUGG", PV_POP, 12, 0, LH_RADICE, 0.1f, 0.7f, 0.0f, 0.0f, 0.1f },
             { "EMO", PV_APERTI, 5, 0, LH_BALLATA, 0.05f, 0.8f, 0.1f, 0.0f, 0.6f }, { "NINNA NANNA", PV_STRETTI, 8, 0, LH_ALBERTI, 0.0f, 0.6f, 0.1f, 0.0f, 0.4f },
-            { "BOOM BAP", PV_NEOSOUL, 1, 0, LH_SINCOPATO, 0.15f, 0.5f, 0.3f, 0.0f, 0.2f }, { "HOUSE", PV_STRETTI, 4, 0, LH_PULSANTE, 0.0f, 0.2f, 0.0f, 0.2f, 0.0f } } };
+            { "BOOM BAP", PV_NEOSOUL, 1, 0, LH_SINCOPATO, 0.15f, 0.5f, 0.3f, 0.0f, 0.2f }, { "HOUSE", PV_STRETTI, 4, 0, LH_PULSANTE, 0.0f, 0.2f, 0.0f, 0.2f, 0.0f },
+            { "RADO: GOCCE", PV_APERTI, 14, 0, LH_RADICE, 0.3f, 1.0f, 0.05f, 0.0f, 0.4f }, { "RICAMO: FILIGRANA", PV_POP, 19, 0, LH_RADICE, 0.15f, 0.85f, 0.15f, 0.0f, 0.4f } } };
     return S[juce::jlimit (0, kPModes - 1, mode)];
 }
 
@@ -235,7 +265,7 @@ struct PGen
     int scaleNeighbor (int slot, int m, int dir) const { int n = m; for (int k = 0; k < 12; ++k) { n += dir; if (ok (slot, n)) return n; } return m; }
     bool chordTone (int slot, int m) const { for (int t : P.chords[(size_t) slot].tones) if (t == ((m % 12) + 12) % 12) return true; return false; }
     bool tensionOk (int slot, int m) const { for (int t : P.chords[(size_t) slot].tones) if (((m - t) % 12 + 12) % 12 == 1) return false; return true; }
-    static int importance (int k, int steps) { if (steps == 12) return k % 6 == 0 ? 4 : k % 3 == 0 ? 3 : 1; return k % 8 == 0 ? 4 : k % 4 == 0 ? 3 : k % 2 == 0 ? 2 : 1; }
+    static int importance (int k, int steps) { if (steps == 12) return k % 6 == 0 ? 4 : k % 3 == 0 ? 3 : 1; if (steps == 32) return k % 16 == 0 ? 4 : k % 8 == 0 ? 3 : k % 4 == 0 ? 2 : 1; return k % 8 == 0 ? 4 : k % 4 == 0 ? 3 : k % 2 == 0 ? 2 : 1; }
     void add (double t, double len, int note, float vel, int slot, int layer, int grp)
     {
         while (note < 21) note += 12; while (note > 108) note -= 12;
@@ -474,7 +504,7 @@ struct PGen
         const auto& R = critOf (S.rit);
         const int steps = (int) std::strlen (R.rh); const double st = 4.0 / steps; const bool tripl = steps == 12;
         const bool hasP = std::strchr (R.rh, 'P') != nullptr;
-        planPushes (R.art >= 0.5f && ! hasP ? 1.0f : 0.0f);
+        const bool rado = S.rit >= kCRits0, levare = rado && R.rh[0] == '-'; planPushes (R.art >= 0.5f && ! hasP && ! rado ? 1.0f : 0.0f);
         const bool runStyle = S.voicing == PV_GOSPEL || S.voicing == PV_NEOSOUL || S.voicing == PV_POP || S.voicing == PV_APERTI || S.voicing == PV_LOFI;
         const float pedAmt = S.pedal * juce::jlimit (0.0f, 1.0f, (R.art - 0.25f) / 0.6f);
         std::set<int> covered;   // accordi gia' suonati in anticipo
@@ -492,13 +522,13 @@ struct PGen
                 if (c == 'm' && d < 0.25f) continue;
                 if (c == 'r' && d < 0.3f) continue;
                 if (c == 'x' && d < 0.2f && importance (k, steps) < 3) continue;
-                if (c == '-' && d > 0.72f && ! busyLeft && (steps == 16 ? k % 4 == 2 : k % 3 == 2) && (k == 0 || R.rh[k - 1] == '-') && (k + 1 >= steps || R.rh[k + 1] == '-')) c = 'o';
+                if (c == '-' && ! rado && d > 0.72f && ! busyLeft && (steps == 16 ? k % 4 == 2 : k % 3 == 2) && (k == 0 || R.rh[k - 1] == '-') && (k + 1 >= steps || R.rh[k + 1] == '-')) c = 'o';
                 if (c == '-') continue;
                 hs.push_back ({ k * st, c, -1 });
             }
             // chiusura della frase: corsa, respiro o risposta, dalla VARIAZIONE e dalle PAUSE
             bool fill = false; double breath = 1e9;
-            if (rl == 3 && P.bars > 1)
+            if (rl == 3 && P.bars > 1 && ! rado)
             {
                 if (runStyle && S.emb > 0.3f && space <= 0.5f && br.p (0.3f + S.vary * 0.6f)) fill = true;
                 else if (space > 0.35f && br.p (space)) breath = space > 0.7f ? 2.0 : 3.0;
@@ -506,7 +536,7 @@ struct PGen
             if (rl == 1 && S.vary > 0.2f && hs.size() > 2 && br.p (S.vary * 0.5f)) hs.pop_back();   // la risposta respira prima
             hs.erase (std::remove_if (hs.begin(), hs.end(), [&] (const Hit& h) { return h.pos >= breath - 1e-6 || (fill && h.pos >= 3.0 - 1e-6); }), hs.end());
             // ogni accordo nuovo si suona quando arriva (o e' gia' arrivato in anticipo)
-            for (int i = 0; i < nSlots; ++i)
+            for (int i = 0; i < nSlots && ! levare; ++i)
             {
                 const double t0 = bnd[(size_t) i] - b * 4.0; if (t0 < -1e-6 || t0 >= 4.0 - 1e-6) continue;
                 if (covered.count (i)) { hs.erase (std::remove_if (hs.begin(), hs.end(), [&] (const Hit& h) { return std::abs (h.pos - t0) < 1e-6; }), hs.end()); continue; }
@@ -909,7 +939,7 @@ struct PGen
     {
         const auto& F = fraseOf (S.fig - kPFrase0);
         auto A = juce::StringArray::fromTokens (F.a, " ", ""), B = juce::StringArray::fromTokens (F.b, " ", "");
-        const int steps = A.size(); const double st = 4.0 / steps;
+        const int steps = A.size(); const double st = 4.0 / steps; const bool rada = S.fig - kPFrase0 >= kFrasi0, lib = libera (F); for (auto* t : { &A, &B }) for (auto& x : *t) if (x == "-") x = ".";
         planPushes (0.0f);
         int lastSlot = -1, lastNeighbor = -1; double strumUntil = -1; int nT = 0;
         for (int b = 0; b < P.bars; ++b)
@@ -917,21 +947,21 @@ struct PGen
             const int rl = role (b); Rng br (barSeed (b, 9));
             auto T = rl == 0 || rl == 2 ? A : B;
             double breath = 1e9;
-            if (rl == 3 && P.bars > 1)
+            if (rl == 3 && P.bars > 1 && ! rada)
             {   // chiusura: respiro oppure una corsa che risale verso l'inizio del giro
                 if (space > 0.3f && br.p (space + 0.15f)) breath = space > 0.7f ? 2.0 : 3.0;
                 else if (S.vary > 0.25f && br.p (S.vary) && steps == 16) { static const char* run[4] = { "3", "2", "1", "n" }; for (int k = 0; k < 4; ++k) T.set (12 + k, run[k]); }
             }
-            if (rl == 2 && S.vary > 0.55f && br.p (S.vary - 0.3f)) for (int k = steps / 2; k < steps; ++k) T.set (k, B[k]);
+            if (! rada && rl == 2 && S.vary > 0.55f && br.p (S.vary - 0.3f)) for (int k = steps / 2; k < steps; ++k) T.set (k, B[k]);
             for (int k = 0; k < steps; ++k)
             {
                 const double pos = k * st; if (pos >= breath - 1e-6) break;
                 const double tb = b * 4.0 + pos; const int i = slotAt (tb + 1e-6); const int imp = importance (k, steps);
                 juce::String tk = T[k] == "." ? juce::String() : T[k];
                 const bool fresh = i != lastSlot;
-                if (dens < 0.3f && imp <= (dens < 0.15f ? 2 : 1) && ! tk.containsAnyOf ("Bnl")) tk = {};
-                if (dens > 0.75f && tk.isEmpty() && k % 2 == 0 && (pos < 3.0 || rl != 3)) tk = k % 4 == 0 ? "3" : "2";
-                if (fresh) { if (! tk.containsChar ('B')) tk = "B" + tk.removeCharacters ("AOT"); if (! tk.containsAnyOf ("1234Unl") && slotEnd (i) - tb < 1.1) tk << "1"; lastSlot = i; }
+                if (! rada && dens < 0.3f && imp <= (dens < 0.15f ? 2 : 1) && ! tk.containsAnyOf ("Bnl")) tk = {};
+                if (! rada && dens > 0.75f && tk.isEmpty() && k % 2 == 0 && (pos < 3.0 || rl != 3)) tk = k % 4 == 0 ? "3" : "2";
+                if (fresh && lib) { lastSlot = i; lastNeighbor = -1; } else if (fresh) { if (! tk.containsChar ('B')) tk = "B" + tk.removeCharacters ("AOT"); if (! tk.containsAnyOf ("1234Unl") && slotEnd (i) - tb < 1.1) tk << "1"; lastSlot = i; }
                 if (tk.isEmpty()) continue;
                 const double t = sw (tb, steps == 12 ? 1.0 / 3.0 : 0.25) + hum();
                 const auto& rh = vo[(size_t) i].rh; if (rh.empty()) continue;
@@ -1103,7 +1133,7 @@ inline void pianoFeel (Part& P, const PSettings& S)
 {
     if (S.ref != nullptr)
     {
-        RelIn in; in.who = W_PIANO; in.rel = S.rel; in.amt = S.relAmt; in.melodic = S.mode == P_MELODIA || S.mode == P_COMPO; in.seed = S.seed; in.key = S.key; in.scale = S.scale; const int o = 12 * juce::jlimit (-1, 1, S.octave); in.lo = 62 + o; in.hi = 86 + o;
+        RelIn in; in.who = W_PIANO; in.rel = S.rel; in.amt = S.relAmt; in.melodic = S.mode == P_MELODIA || S.mode == P_COMPO; in.seed = S.seed; in.key = S.key; in.scale = S.scale; const int o = 12 * juce::jlimit (-1, 1, S.octave); in.lo = 62 + o; in.hi = 86 + o; in.rado = (S.mode == P_ARPEGGIO && S.fig >= kPFrase0 + kFrasi0) || (S.mode == P_MELODIA && S.rit >= kMRits + kHooks0) || (S.mode == P_COMPO && S.rit >= kHooks0) || (S.mode <= P_DUEMANI && S.mode != P_ARPEGGIO && S.rit >= kCRits0);
         relate (P, *S.ref, in, [&S] (Ev& e) { if (e.grp < 100000 && S.mode == P_ACCORDI) e.layer = 1; return true; }); fixSamePitch (P);
     }
     humanFeel (P, S.genre, S.human, S.bpm, S.seed, false); fixSamePitch (P);

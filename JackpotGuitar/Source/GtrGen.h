@@ -164,17 +164,17 @@ struct Gen
     // --------------------------------------------------------------------------------------------- FRASI D'ARPEGGIO (Idioms.h)
     void frasi()
     {
-        const auto& F = gfraseOf (S.arpFig - kFigs0); auto TA = juce::StringArray::fromTokens (F.a, " ", ""), TB = juce::StringArray::fromTokens (F.b, " ", ""); const int steps = TA.size(); const double st = 4.0 / steps; int last = -1; double until = -1; bool tension = false;
+        const auto& F = gfraseOf (S.arpFig - kFigs0); auto TA = juce::StringArray::fromTokens (F.a, " ", ""), TB = juce::StringArray::fromTokens (F.b, " ", ""); const int steps = TA.size(); const double st = 4.0 / steps; int last = -1; double until = -1; bool tension = false; const bool rada = S.arpFig - kFigs0 >= kGFrasi0, lib = libera (F); for (auto* t : { &TA, &TB }) for (auto& x : *t) if (x == "-") x = ".";
         for (int b = 0; b < P.bars; ++b)
         {
             const int rl = role (b); Rng br (S.seed * 7919u + (juce::uint32) (b % 4) * 104729u + (b == P.bars - 1 ? 777u : 0u)); auto T = rl == 0 || rl == 2 ? TA : TB; double breath = 1e9;
-            if (rl == 3 && P.bars > 1) { if (space > 0.35f && br.p (space + 0.1f)) breath = space > 0.7f ? 2.0 : 3.0; else if (S.vary > 0.3f && steps == 16 && br.p (S.vary)) { static const char* run[4] = { "3", "2", "1", "n" }; for (int k = 0; k < 4; ++k) T.set (12 + k, run[k]); } }
+            if (rl == 3 && P.bars > 1 && ! rada) { if (space > 0.35f && br.p (space + 0.1f)) breath = space > 0.7f ? 2.0 : 3.0; else if (S.vary > 0.3f && steps == 16 && br.p (S.vary)) { static const char* run[4] = { "3", "2", "1", "n" }; for (int k = 0; k < 4; ++k) T.set (12 + k, run[k]); } }
             for (int k = 0; k < steps; ++k)
             {
                 const double pos = k * st; if (pos >= breath - 1e-6) break; const double tb = b * 4.0 + pos; const int i = slotAt (tb + 1e-6); const auto v = sounding (i); if (v.empty()) continue;
-                const int imp = steps == 12 ? (k % 6 == 0 ? 4 : k % 3 == 0 ? 3 : 1) : k % 8 == 0 ? 4 : k % 4 == 0 ? 3 : k % 2 == 0 ? 2 : 1; juce::String tk = T[k] == "." ? juce::String() : T[k]; const bool fresh = i != last;
-                if (dens < 0.3f && imp <= (dens < 0.15f ? 2 : 1) && ! tk.containsAnyOf ("Bnl")) tk = {}; if (dens > 0.78f && tk.isEmpty() && k % 2 == 0 && (pos < 3.0 || rl != 3)) tk = k % 4 == 0 ? "3" : "2";
-                if (fresh) { if (! tk.containsChar ('B')) tk = "B" + tk.removeCharacters ("A"); if (! tk.containsAnyOf ("1234nl") && slotEnd (i) - tb < 1.1) tk << "1"; last = i; } if (tk.isEmpty()) continue;
+                const int imp = steps == 12 ? (k % 6 == 0 ? 4 : k % 3 == 0 ? 3 : 1) : steps == 32 ? (k % 16 == 0 ? 4 : k % 8 == 0 ? 3 : k % 4 == 0 ? 2 : 1) : k % 8 == 0 ? 4 : k % 4 == 0 ? 3 : k % 2 == 0 ? 2 : 1; juce::String tk = T[k] == "." ? juce::String() : T[k]; const bool fresh = i != last;
+                if (! rada && dens < 0.3f && imp <= (dens < 0.15f ? 2 : 1) && ! tk.containsAnyOf ("Bnl")) tk = {}; if (! rada && dens > 0.78f && tk.isEmpty() && k % 2 == 0 && (pos < 3.0 || rl != 3)) tk = k % 4 == 0 ? "3" : "2";
+                if (fresh && lib) { last = i; tension = false; } else if (fresh) { if (! tk.containsChar ('B')) tk = "B" + tk.removeCharacters ("A"); if (! tk.containsAnyOf ("1234nl") && slotEnd (i) - tb < 1.1) tk << "1"; last = i; } if (tk.isEmpty()) continue;
                 const double t = sw (tb, steps == 12 ? 1.0 / 3.0 : 0.25), room = slotEnd (i) - tb;
                 if (fresh && strumOf (i) > ST_INSIEME) { strum (t, i, 1, v, vAcc (true) * 0.9f, juce::jmin (room, 4.0 - pos)); until = tb + juce::jmin (1.0, room) - 1e-6; continue; } if (tb < until) continue;
                 static const float arc[4] = { 0.0f, -0.03f, 0.05f, -0.04f }; const float sh = arc[rl] + (lifted (b) ? 0.05f : 0.0f); const double h = hum(); ++grpN;
@@ -1183,7 +1183,7 @@ template <class G> std::vector<HookNote> makeHook (const G& g, int idx, juce::ui
         for (size_t q = 0; q < H.size(); ++q)
         {
             auto h = H[q]; const double tb = u * 8.0 + h.pos; if (tb >= P.len() - 0.05) break; const bool strong = std::fmod (h.pos, 2.0) < 1e-6 || h.len >= 0.75;
-            if (g.dens < 0.3f && ! strong && h.len < 0.4) continue; const bool second = h.pos >= 4.0; bool last = q + 1 == H.size();
+            if (idx < kHooks0 && g.dens < 0.3f && ! strong && h.len < 0.4) continue; const bool second = h.pos >= 4.0; bool last = q + 1 == H.size();
             if (um == 1 && second && vary > 0.1f) h.st = endVar == 0 ? h.st - 1 : endVar == 1 ? -h.st : h.st + 1;
             if (um == 3 && second) { if (q > 0 && H[q - 1].pos >= 4.0) break; last = true; h.len = g.space > 0.5f ? 2.0 : 3.0; h.st = 0; }
             const int i = g.slotAt (tb + 1e-6); int n = h.st == 0 ? A : keyStep (A, h.st); const int raw = n; if (! strong && ! last && carry != 0) n = keyStep (n, carry);
@@ -1203,7 +1203,7 @@ template <class G> std::vector<HookNote> makeHook (const G& g, int idx, juce::ui
 }
 inline void Gen::hookLead()
 {
-    const int idx = (int) (S.seed * 2654435761u >> 16) % kHooks; int near = juce::jmax (3, S.pos + 3), prevStr = -1; double prevEnd = -1;
+    const int idx = S.pattern == 12 ? kHooks0 + (int) (S.seed * 2654435761u >> 16) % 4 : S.pattern == 13 ? kHooks0 + 4 + (int) (S.seed * 2654435761u >> 16) % 4 : (int) (S.seed * 2654435761u >> 16) % kHooks0; int near = juce::jmax (3, S.pos + 3), prevStr = -1; double prevEnd = -1;
     for (auto& m : makeHook (*this, idx, S.seed, S.vary, 72 + mk.reg))
     {
         int s = 0, f = 0; if (! fretFor (m.note, near, s, f)) continue; ++grpN; const double t = juce::jmax (0.0, sw (m.t, 0.25) + hum()); const float v = 0.7f + (m.v - 0.7f) * (0.6f + S.dyn) + hv() * 0.5f;
@@ -1279,7 +1279,7 @@ inline Part generate (const Settings& S)
         for (int t : c.tones) a[(size_t) t] = true;
         G.allow.push_back (a);
     }
-    switch (S.mode) { case ACCORDI: G.accordi(); break; case RITMICA: G.ritmica(); break; case ARPEGGIO: if (figFrase (S.arpFig)) G.frasi(); else G.arpeggio(); break; default: if (S.pattern == 11) G.hookLead(); else G.lead(); break; }
+    switch (S.mode) { case ACCORDI: G.accordi(); break; case RITMICA: G.ritmica(); break; case ARPEGGIO: if (figFrase (S.arpFig)) G.frasi(); else G.arpeggio(); break; default: if (S.pattern >= 11) G.hookLead(); else G.lead(); break; }
     G.finish();
     return P;
 }
@@ -1480,7 +1480,7 @@ inline Part generateAny (const Settings& S, bool feel = true)
     if (P.error.isEmpty())
     {
         const auto tu = tuning (S.tuning); std::vector<int> tv (tu.begin(), tu.end());
-        varyPart (P, (S.mode == ARPEGGIO && figFrase (S.arpFig)) || (S.mode == LEAD && S.pattern == 11) ? S.vary * 0.15f : S.vary, S.seed ^ (S.seedA * 7u), scaleSet (S.key, S.scale), S.mode == LEAD, 40, 88, tv);
+        varyPart (P, (S.mode == ARPEGGIO && figFrase (S.arpFig)) || (S.mode == LEAD && S.pattern >= 11) ? S.vary * 0.15f : S.vary, S.seed ^ (S.seedA * 7u), scaleSet (S.key, S.scale), S.mode == LEAD, 40, 88, tv);
         if (S.octave != 0) for (auto& e : P.ev) { e.note = juce::jlimit (0, 127, e.note + 12 * S.octave); e.fret += 12 * S.octave; }
         if (feel) guitarFeel (P, S);
     }

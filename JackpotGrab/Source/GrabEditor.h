@@ -40,6 +40,17 @@ public:
     void paint (juce::Graphics&) override; void mouseDown (const juce::MouseEvent&) override { if (isEnabled()) click(); repaint(); }
     Editor& ed; std::function<juce::String()> text; juce::String help; std::function<void()> click; std::function<bool()> lit; std::function<juce::Colour()> col; float size;
 };
+// il disegno dell'effetto: i colpi (o gli echi, o la salita) con l'onda vera della parola. Si trascina per averne di piu', si clicca la parola per spostarli prima o dopo
+class Pattern : public juce::Component
+{
+public:
+    explicit Pattern (Editor& e) : ed (e) {}
+    void paint (juce::Graphics&) override; void mouseDown (const juce::MouseEvent&) override; void mouseDrag (const juce::MouseEvent&) override; void mouseMove (const juce::MouseEvent&) override; void mouseExit (const juce::MouseEvent&) override { hov = -1; repaint(); } void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    Editor& ed; juce::String help() const;
+private:
+    enum { MENO = 1000, PIU, PRIMA, DOPO, PAROLA, QUADRO }; juce::Rectangle<float> sign (int) const, side (int) const; int hov = -1; int n0 = 0; bool drag = false; double acc = 0;
+    const char* countId() const; int count() const; void setCount (int n); juce::Rectangle<float> area() const; juce::Rectangle<float> cell (int rate) const; juce::Rectangle<float> wordR; int hit (juce::Point<float>) const; float wave (double secs) const;
+};
 class DragZone : public juce::Component
 {
 public:
@@ -56,10 +67,10 @@ public:
     bool isInterestedInFileDrag (const juce::StringArray& f) override { return ! wave.dragging && f.size() > 0 && juce::File (f[0]).hasFileExtension ("wav;aif;aiff;flac;mp3;ogg;m4a"); }
     void fileDragEnter (const juce::StringArray&, int, int) override { over = true; wave.repaint(); } void fileDragExit (const juce::StringArray&) override { over = false; wave.repaint(); }
     void filesDropped (const juce::StringArray& f, int, int) override { over = false; proc.loadFile (juce::File (f[0])); repaintAll(); }
-    static constexpr int W = 1180, H = 792;
+    static constexpr int W = 1180, H = 900;
     jlook::LnF lnf; juce::SharedResourcePointer<jlook::Resources> keepLook; neo::KeepFonts keepFonts;
     Processor& proc; jlook::Scaler scaler { *this, "grab", W, H }; jlook::SizeChip sizeChip { scaler };
-    WaveView wave { *this }; DragZone drag { *this }; jbrowse::Browser browser;
+    WaveView wave { *this }; DragZone drag { *this }; Pattern pattern { *this }; jbrowse::Browser browser;
     juce::Colour acc() const { return modeCol (proc.vi ("mode")); } static juce::Colour modeCol (int m) { return m == REVERSE ? juce::Colour (0xffb9a2ff) : m == STUTTER ? juce::Colour (0xffffc35e) : juce::Colour (0xff72e0b6); }
     SourcePtr src; std::vector<Drawn> dr; int seen = -1; void pull(); std::vector<float> live; void repaintAll(); void fitAll(); void fitSel();
     bool curveOn = false; void setCurveOn (bool); void shape (int); bool over = false; float zoomY = 1; void say (const juce::String& s, int secs = 6) { note = s; noteTill = tick + secs * 30; repaint(); }

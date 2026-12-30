@@ -210,6 +210,77 @@ void Btn::paint (juce::Graphics& g)
     if (on) box (g, r, c.withMultipliedAlpha (al)); else if (col) { box (g, r, well()); g.setColour (c.withAlpha ((hv ? 0.28f : 0.0f) * al)); if (skin::cb()) g.fillRect (r); else g.fillRoundedRectangle (r, 7); } else box (g, r, pageInk().withAlpha ((hv ? 0.2f : 0.1f) * al));
     words (g, text(), r.reduced (8, 0), jlook::ui (size, 2), (on ? (c.getPerceivedBrightness() > 0.55f ? juce::Colour (0xff14121a) : juce::Colours::white) : col ? c : pageInk()).withMultipliedAlpha (al), juce::Justification::centred);
 }
+// ================================================================= colpi, echi, salita
+const char* Pattern::countId() const { const int m = ed.proc.vi ("mode"); return m == REVERSE ? "len" : m == STUTTER ? "rep" : "dRep"; }
+int Pattern::count() const { return ed.proc.vi (countId()); }
+void Pattern::setCount (int n) { const int m = ed.proc.vi ("mode"); n = m == REVERSE ? juce::jlimit (0, kLens - 1, n) : juce::jlimit (1, m == STUTTER ? 32 : 16, n); if (n != count()) { ed.proc.setP (countId(), (float) n); ed.repaint(); repaint(); } }
+juce::Rectangle<float> Pattern::area() const { return { 158, 8, (float) getWidth() - 158 - 414, (float) getHeight() - 16 }; }
+juce::Rectangle<float> Pattern::sign (int k) const { return ed.proc.vi ("mode") == REVERSE ? juce::Rectangle<float> (12.0f + k * 67, 64, 63, (float) getHeight() - 74) : juce::Rectangle<float> (74.0f + k * 34, 10, 31, 48); }
+juce::Rectangle<float> Pattern::side (int k) const { return { 12.0f + k * 67, 70, 63, (float) getHeight() - 80 }; }
+juce::Rectangle<float> Pattern::cell (int i) const
+{   // colonne: 1/2 1/4 1/8 1/16 1/32 1/64. righe: dritto, puntato, terzina
+    const float x0 = (float) getWidth() - 402, w = 54, h = ((float) getHeight() - 24) / 3; if (ed.proc.vi ("mode") == REVERSE) { const float ww = 390.0f / 3, hh = ((float) getHeight() - 20) / 2; return { x0 + (float) (i % 3) * ww, 8 + (float) (i / 3) * (hh + 4), ww - 4, hh }; }
+    static const int col[kRates] = { 1, 2, 2, 3, 3, 4, 4, 5, 0, 1, 2, 3 }, row[kRates] = { 0, 0, 2, 0, 2, 0, 2, 0, 0, 1, 1, 1 }; return { x0 + 66 + (float) col[i] * w, 8 + (float) row[i] * (h + 4), w - 4, h };
+}
+float Pattern::wave (double t) const
+{   // quanto e' forte la parola dopo t secondi
+    if (ed.src == nullptr || ! ed.proc.hasSel()) return (float) (std::exp (-t * 7) * juce::jmin (1.0, t / 0.01 + 0.2)); const auto& s = *ed.src; const double a = ed.proc.selA.load() + t; if (a > ed.proc.selB.load()) return 0; const auto r = peaks (s.b, s.lo, s.hi, a * s.sr, a * s.sr + 160); return juce::jmin (1.0f, amp (juce::jmax (r.getEnd(), -r.getStart()) * ed.zoomY));
+}
+int Pattern::hit (juce::Point<float> p) const
+{
+    const int m = ed.proc.vi ("mode"); for (int i = 0; i < (m == REVERSE ? kLens : kRates); ++i) if (cell (i).contains (p)) return i; for (int k = 0; k < 2; ++k) { if (sign (k).contains (p)) return MENO + k; if (m != REVERSE && side (k).contains (p)) return PRIMA + k; } if (m != REVERSE && wordR.expanded (4).contains (p)) return PAROLA; return area().contains (p) ? QUADRO : -1;
+}
+juce::String Pattern::help() const
+{
+    const int m = ed.proc.vi ("mode"); if (hov < 0) return {}; if (hov < 100) return m == REVERSE ? U ("Quanto dura la salita prima della parola.") : U ("Ogni quanto cade un colpo. Dritto, puntato o in terzina."); if (hov == MENO || hov == PIU) return m == REVERSE ? U ("Salita pi\xc3\xb9 corta o pi\xc3\xb9 lunga.") : U ("Un colpo in meno o in pi\xc3\xb9.");
+    if (hov == PRIMA || hov == PRIMA + 1) return hov == PRIMA ? U ("L'effetto porta alla parola.") : U ("L'effetto parte dalla parola e va avanti."); if (hov == PAROLA) return U ("Clic: sposta l'effetto prima o dopo la parola."); return m == REVERSE ? U ("Trascina di lato per allungare o accorciare la salita.") : U ("Trascina di lato per aggiungere o togliere colpi. Va bene anche la rotella.");
+}
+void Pattern::mouseMove (const juce::MouseEvent& e) { const int h = hit (e.position); if (h != hov) { hov = h; setMouseCursor (h == QUADRO ? juce::MouseCursor::LeftRightResizeCursor : h >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor); repaint(); } }
+void Pattern::mouseDown (const juce::MouseEvent& e)
+{
+    const int h = hit (e.position), m = ed.proc.vi ("mode"); drag = false; if (h < 0) return; if (h < 100) { ed.proc.setP (m == REVERSE ? "len" : m == STUTTER ? "rate" : "dRate", (float) h); ed.repaint(); } else if (h == MENO) setCount (count() - 1); else if (h == PIU) setCount (count() + 1);
+    else if (h == PRIMA || h == PRIMA + 1) { ed.proc.setP (m == STUTTER ? "sAft" : "dAft", (float) (h - PRIMA)); ed.repaint(); } else if (h == PAROLA) { const char* id = m == STUTTER ? "sAft" : "dAft"; ed.proc.setP (id, ed.proc.vi (id) ? 0.0f : 1.0f); ed.repaint(); } else { drag = true; n0 = count(); } repaint();
+}
+void Pattern::mouseDrag (const juce::MouseEvent& e) { if (! drag) return; const int m = ed.proc.vi ("mode"); const bool aft = m == STUTTER ? ed.proc.vi ("sAft") > 0 : m == DELAY && ed.proc.vi ("dAft") > 0; setCount (n0 + juce::roundToInt ((aft ? 1 : -1) * e.getDistanceFromDragStartX() / (m == REVERSE ? 90.0f : 26.0f))); }
+void Pattern::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) { acc += w.deltaY * 8; const int k = (int) acc; if (k != 0) { acc -= k; setCount (count() + k); } }
+void Pattern::paint (juce::Graphics& g)
+{
+    auto& p = ed.proc; const int m = p.vi ("mode"); const auto c = ed.acc(), ink = onWell(); box (g, getLocalBounds().toFloat(), well()); const auto S = p.settings(); const bool aft = S.aft(); const double bs = 60.0 / S.bpm, step = m == REVERSE ? S.beats() * bs : rateBeats (m == STUTTER ? S.rate : S.dRate) * bs; const int n = m == REVERSE ? 1 : m == STUTTER ? S.rep : S.dRep;
+    // quanti
+    words (g, m == REVERSE ? juce::String (lenName (S.len)) : juce::String (n), m == REVERSE ? juce::Rectangle<float> (12, 2, 130, 44) : juce::Rectangle<float> (12, 4, 58, 42), jlook::ui (40, 2), c, juce::Justification::centred); words (g, m == REVERSE ? (S.len <= 2 ? "battuta" : "battute") : m == STUTTER ? (n == 1 ? "colpo" : "colpi") : (n == 1 ? "eco" : "echi"), m == REVERSE ? juce::Rectangle<float> (12, 41, 130, 17) : juce::Rectangle<float> (12, 44, 58, 16), jlook::ui (14, 1), ink.withAlpha (0.75f), juce::Justification::centred);
+    for (int k = 0; k < 2; ++k) { const auto r = sign (k); box (g, r, ink.withAlpha (hov == MENO + k ? 0.24f : 0.11f), 5); g.setColour (ink); g.fillRect (r.getCentreX() - 8, r.getCentreY() - 1.5f, 16.0f, 3.0f); if (k) g.fillRect (r.getCentreX() - 1.5f, r.getCentreY() - 8, 3.0f, 16.0f); }
+    if (m != REVERSE) for (int k = 0; k < 2; ++k) { const bool on = aft == (k == 1); box (g, side (k), on ? c : ink.withAlpha (hov == PRIMA + k ? 0.24f : 0.11f), 5); words (g, k ? "dopo" : "prima", side (k), jlook::ui (15, 2), on ? juce::Colour (0xff14121a) : ink, juce::Justification::centred); }
+    // rateo o durata
+    if (m != REVERSE) { static const char* rn[3] = { "dritto", "puntato", "terzina" }; for (int r = 0; r < 3; ++r) { const auto q = cell (r == 0 ? 0 : r == 1 ? 9 : 2); words (g, rn[r], { (float) getWidth() - 402, q.getY(), 60, q.getHeight() }, jlook::ui (13.5f, 1), ink.withAlpha (0.6f)); } }
+    for (int i = 0; i < (m == REVERSE ? kLens : kRates); ++i)
+    {
+        const bool on = i == (m == REVERSE ? S.len : m == STUTTER ? S.rate : S.dRate); const auto r = cell (i); box (g, r, on ? c : ink.withAlpha (hov == i ? 0.24f : 0.1f), 5); juce::String t = m == REVERSE ? lenText (i) : juce::String (rateName (i)).retainCharacters ("0123456789/"); words (g, t, r.reduced (3, 0), jlook::ui (m == REVERSE ? 16.0f : 15.0f, 2), on ? juce::Colour (0xff14121a) : ink, juce::Justification::centred);
+    }
+    // il disegno: a sinistra il tempo che viene prima, la parola bianca, i colpi del colore dell'effetto
+    const auto A = area(); { juce::Graphics::ScopedSaveState sv (g); g.reduceClipRegion (A.toNearestInt()); box (g, A, juce::Colours::black.withAlpha (0.25f), 5);
+    const double wl = p.hasSel() ? juce::jlimit (0.06, 4.0, p.selB.load() - p.selA.load()) : 0.3, body = m == REVERSE ? step : step * n, gap0 = aft && m == STUTTER ? wl : 0.0, total = m == REVERSE || ! aft ? body + juce::jmin (wl, body * 0.5 + 0.1) : juce::jmax (wl, gap0 + body + (m == DELAY ? juce::jmin (wl, step) : 0.0));
+    const float px = (A.getWidth() - 20) / (float) total, x0 = A.getX() + 10, mid = A.getCentreY(), hh = A.getHeight() / 2 - 8; const double word = aft ? 0.0 : body;   // secondi
+    for (double t = std::fmod (word, bs); t < total; t += bs) { g.setColour (ink.withAlpha (0.09f)); g.fillRect (x0 + (float) t * px, A.getY(), 1.0f, A.getHeight()); }
+    const double now = p.playing.load() == 1 || p.playing.load() == 3 ? p.playPos.load() : p.vi ("inplace") ? p.songPos.load() : -1e9; const double nt = p.hasSel() && now > -1e8 ? now - p.selA.load() + word : -1;
+    auto blob = [&] (double at, double len, float h, float dy, juce::Colour col, bool rev)
+    {   // la parola, lunga len, col suo profilo
+        const float xa = x0 + (float) at * px, w = juce::jmax (2.0f, (float) len * px - 2); juce::Path q; std::vector<juce::Point<float>> dn; const int K = juce::jlimit (3, 90, (int) (w / 2)); for (int k = 0; k <= K; ++k) { const double u = (double) k / K; float v = juce::jmax (0.05f, wave ((rev ? 1 - u : u) * len)); v *= juce::jmin (1.0f, (float) juce::jmin (k + 1, K - k + 1) / 2.0f); const juce::Point<float> a (xa + (float) u * w, mid + dy - v * h * hh); k ? q.lineTo (a) : q.startNewSubPath (a); dn.push_back ({ a.x, mid + dy + v * h * hh }); } for (size_t k = dn.size(); k-- > 0;) q.lineTo (dn[k]); q.closeSubPath(); g.setColour (col); g.fillPath (q);
+    };
+    if (m == REVERSE)
+    {
+        juce::Path q; const float xa = x0, xb = x0 + (float) body * px; const float sh = 1.2f + S.smooth * 1.6f; q.startNewSubPath (xa, mid); const int K = 80; auto lv = [&] (int k) { const float u = (float) k / K; float v = std::pow (u, sh); if (S.tr) v *= 1 - S.trDepth * (0.5f + 0.5f * std::cos (6.28318f * (float) ((1 - u) * S.beats() / rateBeats (S.trRate)))); if (! S.env.empty()) v *= curveAt (S.env, u); return v * hh * (0.75f + 0.25f * S.size); };
+        for (int k = 0; k <= K; ++k) q.lineTo (xa + (xb - xa) * k / K, mid - lv (k)); for (int k = K; k >= 0; --k) q.lineTo (xa + (xb - xa) * k / K, mid + lv (k)); q.closeSubPath(); juce::ColourGradient cg (c.withAlpha (0.25f), xa, 0, c, xb, 0, false); g.setGradientFill (cg); g.fillPath (q);
+    }
+    else for (int k = 0; k < n; ++k)
+    {
+        const float t = n > 1 ? (float) k / (n - 1) : 1.0f; const double at = m == STUTTER ? gap0 + k * step : aft ? (k + 1) * step : k * step; const double len = juce::jmin (m == STUTTER ? juce::jmin (wl, step * S.gate) : juce::jmin (step, wl) * 0.94, step * 0.97);
+        float h = m == STUTTER ? std::pow (10.0f, -36.0f * S.fade * (1 - t) / 40.0f) : std::sqrt (std::pow (S.dFb, (float) (aft ? k + 0.7f : n - 1 - k))); if (! S.env.empty()) h *= curveAt (S.env, juce::jlimit (0.0f, 1.0f, (float) ((at - gap0) / juce::jmax (0.01, body)))); const float dy = m == STUTTER ? -S.pitch * t / 12.0f * hh * 0.45f : (k & 1 ? 1 : -1) * S.dPing * hh * 0.3f;
+        const bool live = nt >= at && nt < at + step; auto col = c; if (m == DELAY) col = c.interpolatedWith (juce::Colour (0xff3c4a55), S.dDark * (aft ? t : 1 - t) * 0.75f); if (m == STUTTER && std::abs (S.filt) > 0.01f) col = c.interpolatedWith (juce::Colour (0xff4a4038), std::abs (S.filt) * (S.filt > 0 ? 1 - t : t) * 0.75f);
+        blob (at, len, juce::jmax (0.08f, h) * (std::abs (dy) > 1 ? 0.72f : 1.0f), dy, live ? juce::Colours::white : col, m == DELAY && S.dRev); if ((float) step * px > 26) words (g, juce::String (k + 1), { x0 + (float) at * px, A.getBottom() - 15, juce::jmin (30.0f, (float) step * px), 13 }, jlook::ui (11.5f, 1), ink.withAlpha (0.5f));
+    }
+    const double wd = juce::jmin (wl, total - word); wordR = { x0 + (float) word * px, A.getY() + 3, juce::jmax (12.0f, (float) wd * px), A.getHeight() - 6 }; if (m != REVERSE && hov == PAROLA) box (g, wordR, ink.withAlpha (0.14f), 4); blob (word, wd, 0.95f, 0, ink.withAlpha (aft && m == DELAY ? 0.75f : 0.92f), false); if (wordR.getWidth() > 44) words (g, "parola", wordR.withHeight (16).translated (4, 0), jlook::ui (12.5f, 2), ink);
+    if (nt >= 0 && nt <= total) { g.setColour (ink); g.fillRect (x0 + (float) nt * px - 0.7f, A.getY(), 1.4f, A.getHeight()); } }
+}
 // ================================================================= trascina
 void DragZone::paint (juce::Graphics& g)
 {
@@ -233,7 +304,7 @@ bool Editor::sendOut (int which, juce::Component& from)
 // ================================================================= pagina
 Editor::Editor (Processor& p) : AudioProcessorEditor (&p), proc (p)
 {
-    skin::init ("grab", { 0xffc9b6ff, 0xfff4d07a, 0xff8fd8d0, 0xffe98a7a }, 0xff9d7bff); while (skin::cur() == 8) skin::cycle(); jkit::C::sync(); setLookAndFeel (&lnf); addAndMakeVisible (wave); addAndMakeVisible (drag);
+    skin::init ("grab", { 0xffc9b6ff, 0xfff4d07a, 0xff8fd8d0, 0xffe98a7a }, 0xff9d7bff); while (skin::cur() == 8) skin::cycle(); jkit::C::sync(); setLookAndFeel (&lnf); addAndMakeVisible (wave); addAndMakeVisible (drag); addAndMakeVisible (pattern);
     auto b = [this] (std::function<juce::String()> t, const char* h, std::function<void()> k, std::function<bool()> l = {}, std::function<juce::Colour()> c = {}, float fs = 15) { btn.push_back (std::make_unique<Btn> (*this, std::move (t), U (h), std::move (k), std::move (l), std::move (c), fs)); addAndMakeVisible (*btn.back()); };
     auto T = [] (const char* s) { return [s] { return U (s); }; };
     b ([this] { return proc.recState() == 0 ? U ("Registra") : proc.recState() == 1 ? U ("Annulla") : U ("Ferma"); }, "Registra la voce che passa da questa traccia, dal play fino a quando ti fermi. Se rifai lo stesso punto, gli effetti restano sulle loro parole.", [this] { live.clear(); proc.recButton(); repaintAll(); }, [] { return true; }, [] { return kRed; }, 17);   // 0
@@ -256,7 +327,7 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (&p), proc (p)
     add ("size", "Riverbero", "Quanto \xc3\xa8 grande lo spazio da cui arriva la salita.", pc); add ("smooth", "Liscio", "A zero dentro la salita si riconosce la voce, al massimo \xc3\xa8 una curva perfetta.", pc);
     add ("tone", "Tono", "A sinistra scuro, a destra chiaro.", [] (float v) { return std::abs (v - 0.5f) < 0.01f ? juce::String ("naturale") : (v < 0.5f ? U ("scuro ") : U ("chiaro ")) + juce::String (juce::roundToInt (std::abs (v - 0.5f) * 200)) + " %"; });
     add ("thr", "Taglia l'inizio", "Toglie la parte troppo piano: la salita parte pi\xc3\xb9 tardi e pi\xc3\xb9 pulita.", [] (float v) { return v <= -59.5f ? juce::String ("no") : "sotto " + juce::String (juce::roundToInt (v)) + " dB"; }); add ("low", "Bassi", "Toglie i bassi dall'effetto, cos\xc3\xac non copre cassa e 808.", low);
-    add ("gate", "Colpi", "Corti e staccati, oppure pieni fino al colpo dopo.", [] (float v) { return v > 0.99f ? juce::String ("pieni") : pctT (v); }); add ("fade", "Cresce", "I primi colpi partono piano.", [] (float v) { return v < 0.005f ? juce::String ("no") : pctT (v); });
+    add ("gate", "Lunghezza colpi", "Corti e staccati, oppure pieni fino al colpo dopo.", [] (float v) { return v > 0.99f ? juce::String ("pieni") : pctT (v); }); add ("fade", "Cresce", "I primi colpi partono piano.", [] (float v) { return v < 0.005f ? juce::String ("no") : pctT (v); });
     add ("pitch", "Intonazione", "I colpi salgono o scendono di nota uno dopo l'altro.", [] (float v) { return std::abs (v) < 0.05f ? juce::String ("ferma") : (v > 0 ? "sale di " : "scende di ") + juce::String (std::abs (v), 1); }); add ("filt", "Filtro", "A destra si apre colpo dopo colpo, a sinistra si chiude.", [] (float v) { return std::abs (v) < 0.01f ? juce::String ("no") : (v > 0 ? "si apre " : "si chiude ") + juce::String (juce::roundToInt (std::abs (v) * 100)) + " %"; });
     add ("pan", "Ai lati", "Quanto si allontana dal centro.", [] (float v) { return std::abs (v) < 0.01f ? juce::String ("centro") : pctT (std::abs (v)); }); add ("panMode", "Come si muove", "Alterna: un colpo per lato. Viaggia: da un lato all'altro. Fisso: resta dove lo metti.", [] (float v) { return juce::String (v < 0.5f ? "alterna" : v < 1.5f ? "viaggia" : "fisso"); }, Strip::CHOICE);
     add ("dFb", "Quanto resistono", "Basso: gli echi spariscono subito. Alto: restano forti.", pc); add ("dDark", "Si scuriscono", "Ogni eco perde un po' di alte.", [] (float v) { return v < 0.005f ? juce::String ("no") : pctT (v); }); add ("dPing", "Da un lato all'altro", "Gli echi rimbalzano fra sinistra e destra.", [] (float v) { return v < 0.005f ? juce::String ("al centro") : pctT (v); }); add ("dLow", "Bassi", "Toglie i bassi dagli echi.", low); add ("dRev", "Parole al contrario", "Ogni eco \xc3\xa8 la parola girata.", si, Strip::SWITCH);
@@ -278,7 +349,7 @@ void Editor::pull()
     std::vector<int> o ((size_t) dr.size()); for (size_t i = 0; i < o.size(); ++i) o[i] = (int) i; std::stable_sort (o.begin(), o.end(), [this] (int a, int b) { return dr[(size_t) a].from < dr[(size_t) b].from; }); double end[WaveView::kLanes]; for (auto& e : end) e = -1e9;
     for (int i : o) { auto& d = dr[(size_t) i]; int l = 0; while (l < WaveView::kLanes - 1 && end[l] > d.from + 0.005) ++l; d.lane = l; end[l] = juce::jmax (end[l], d.to); }
 }
-void Editor::repaintAll() { pull(); wave.repaint(); drag.repaint(); repaint(); for (auto& b : btn) b->repaint(); }
+void Editor::repaintAll() { pull(); wave.repaint(); pattern.repaint(); drag.repaint(); repaint(); for (auto& b : btn) b->repaint(); }
 void Editor::fitAll() { if (src == nullptr) return; wave.range (proc.viewA, proc.viewB); wave.clampView(); wave.repaint(); }
 void Editor::fitSel() { const int c = proc.current(); if (! juce::isPositiveAndBelow (c, (int) dr.size())) return; const auto& d = dr[(size_t) c]; const double a = juce::jmin (d.from, d.p.a), z = juce::jmax (d.to, d.p.b), m = (z - a) * 0.08; proc.viewA = a - m; proc.viewB = z + m; wave.clampView(); wave.repaint(); }
 void Editor::setCurveOn (bool on) { curveOn = on && proc.hasSel(); if (curveOn) fitSel(); layoutMode(); repaintAll(); }
@@ -291,13 +362,13 @@ void Editor::layoutMode()
 {
     const int m = proc.vi ("mode"); shownMode = m; lastPieces = proc.current(); const float sc = scaler.s; auto B = [this] (int i, int x, int y, int w, int h) { btn[(size_t) i]->setBounds (x, y, w, h); }; const bool sel = proc.hasSel(), rec = src != nullptr;
     B (11, 966, 78, 92, 28); B (12, 1064, 78, 92, 28); wave.setBounds (24, 116, W - 48, 352);
-    int x = 24; const int y1 = 478; B (0, x, y1, 128, 42); B (1, x + 136, y1, 104, 42); B (2, x + 248, y1, 124, 42); B (3, x + 380, y1, 78, 42); B (4, x + 474, y1, 220, 42); drag.setBounds (x + 702, y1, 430, 42);
+    int x = 24; const int y1 = 478; B (0, x, y1, 128, 42); B (1, x + 136, y1, 104, 42); B (2, x + 248, y1, 124, 42); B (3, x + 380, y1, 78, 42); B (4, x + 474, y1, 220, 42); drag.setBounds (x + 702, y1, 430, 42); pattern.setBounds (24, 580, W - 48, 118);
     const int y2 = 534; for (int i = 0; i < 3; ++i) B (5 + i, 24 + i * 116, y2, 110, 38); presetR = { 380, (float) y2, 236, 38 }; B (8, 632, y2, 146, 38); B (9, 784, y2, 84, 38); B (10, 874, y2, 70, 38); B (13, 960, y2, 96, 38); B (20, 1062, y2, 94, 38); btn[19]->setBounds (0, 0, 0, 0);
     for (int i : { 8, 9, 10, 13, 20 }) btn[(size_t) i]->setVisible (sel); for (int i : { 1, 2, 3, 4 }) btn[(size_t) i]->setEnabled (i == 4 || (rec && proc.recState() == 0 && (i != 2 || sel))); if (! sel) curveOn = false;
     for (int i = 0; i < 5; ++i) { B (14 + i, 380 + i * 116, y2, 110, 38); btn[(size_t) (14 + i)]->setVisible (curveOn); } for (int i : { 8, 9, 10 }) btn[(size_t) i]->setVisible (sel && ! curveOn); btn[20]->setVisible (sel); if (curveOn) presetR = {};
     for (auto& s : strips) s->setVisible (false); auto row = [this] (std::vector<const char*> ids, int y, int h, int cols) { const float w = (W - 48 - (cols - 1) * 8) / (float) cols; const int n = (int) ids.size(); for (int i = 0; i < n; ++i) for (auto& s : strips) if (juce::String (s->id) == ids[(size_t) i]) { const int c = i % cols; const bool last = i == n - 1; const float xx = 24 + c * (w + 8), ww = last ? W - 24 - xx : w; s->setBounds (juce::Rectangle<float> (xx, (float) (y + i / cols * (h + 6)), ww, (float) h).toNearestInt()); s->setVisible (true); } };
-    if (m == REVERSE) row ({ "size", "smooth", "tone", "thr", "low", "out" }, 582, 40, 3); else if (m == STUTTER) row ({ "gate", "fade", "pitch", "filt", "pan", "panMode", "out" }, 582, 40, 4); else row ({ "dFb", "dDark", "dPing", "dLow", "dRev", "out" }, 582, 40, 3);
-    if (m == REVERSE) { row ({ "trDepth", "phMix", "chMix" }, 682, 38, 3); row ({ "trRate", "phTone", "chDepth" }, 723, 24, 3); } else { row ({ "trDepth", "phMix", "chMix", "bvMix" }, 682, 38, 4); row ({ "trRate", "phTone", "chDepth", "bvSize" }, 723, 24, 4); }
+    if (m == REVERSE) row ({ "size", "smooth", "tone", "thr", "low", "out" }, 706, 38, 3); else if (m == STUTTER) row ({ "gate", "fade", "pitch", "filt", "pan", "panMode", "out" }, 706, 38, 4); else row ({ "dFb", "dDark", "dPing", "dLow", "dRev", "out" }, 706, 38, 3);
+    if (m == REVERSE) { row ({ "trDepth", "phMix", "chMix" }, 802, 36, 3); row ({ "trRate", "phTone", "chDepth" }, 841, 22, 3); } else { row ({ "trDepth", "phMix", "chMix", "bvMix" }, 802, 36, 4); row ({ "trRate", "phTone", "chDepth", "bvSize" }, 841, 22, 4); }
     wave.clampView(); browser.setBounds (0, 0, W, H); sizeChip.setBounds (1066, 50, 90, 16); jlook::scaleChildren (*this, sc); repaint(); for (auto* c : getChildren()) c->repaint();
 }
 void Editor::resized() { scaler.update(); layoutMode(); }
@@ -312,7 +383,7 @@ juce::String Editor::info() const
 juce::String Editor::helpText() const
 {
     if (hot >= 0 && hot < (int) toks.size()) return U ("Clicca per cambiare."); if (hot == 100) return U ("Suoni gi\xc3\xa0 pronti. Cambiano solo l'effetto scelto, non gli altri.");
-    for (auto& s : strips) if (s->isVisible() && s->isMouseOverOrDragging()) return s->help; for (auto& b : btn) if (b->isVisible() && b->isMouseOver()) return b->help;
+    if (pattern.isMouseOverOrDragging()) return pattern.help(); for (auto& s : strips) if (s->isVisible() && s->isMouseOverOrDragging()) return s->help; for (auto& b : btn) if (b->isVisible() && b->isMouseOver()) return b->help;
     if (drag.isMouseOver()) return U ("Un file solo, che parte dall'inizio di una battuta e ha la lunghezza giusta. Per averne uno solo, trascina la sua clip colorata.");
     if (wave.isMouseOver() && src != nullptr) { if (wave.hovB >= 0) return U ("Clic: lo scegli. Trascina: esce come WAV. Tasto destro: spegni, togli, aggiungi."); return curveOn ? U ("Clic: nuovo punto. Doppio clic: lo toglie.") : U ("Clic su una parola: ci va l'effetto. Trascina: scegli tu il pezzo. Rotella: zoom. I bordi colorati si spostano."); } return {};
 }
@@ -327,7 +398,7 @@ void Editor::paint (juce::Graphics& g)
     else { w ("di"); const int n = proc.vi (m == STUTTER ? "rep" : "dRep"); pick (juce::String (n) + (m == STUTTER ? (n == 1 ? " colpo" : " colpi") : (n == 1 ? " eco" : " echi")), m == STUTTER ? "rep" : "dRep"); w ("da"); pick (rateText (proc.vi (m == STUTTER ? "rate" : "dRate")), m == STUTTER ? "rate" : "dRate"); pick (proc.vi (m == STUTTER ? "sAft" : "dAft") ? "dopo la parola" : "prima della parola", m == STUTTER ? "sAft" : "dAft"); }
     words (g, "GRAB", { 950, 22, 100, 24 }, jlook::logo (12), pageInk().withAlpha (0.55f), juce::Justification::centredRight); skin::chipDraw (g, themeR); words (g, info(), { 24, 76, 930, 32 }, jlook::ui (17, 1), pageInk());
     if (! presetR.isEmpty()) { box (g, presetR, pageInk().withAlpha (hot == 100 ? 0.2f : 0.1f)); words (g, proc.presetName == "Init" ? U ("Suoni pronti") : proc.presetName, presetR.withTrimmedLeft (14).withTrimmedRight (30), jlook::ui (15, 2), pageInk()); juce::Path q; const float px = presetR.getRight() - 24, py = presetR.getCentreY() - 3; q.addTriangle (px, py, px + 12, py, px + 6, py + 8); g.setColour (pageInk()); g.fillPath (q); }
-    words (g, helpText(), { 24, 755, 1040, 28 }, jlook::ui (15, 1), pageInk().withAlpha (0.8f));
+    words (g, helpText(), { 24, 867, 1040, 26 }, jlook::ui (15, 1), pageInk().withAlpha (0.8f));
 }
 void Editor::mouseMove (const juce::MouseEvent& e) { const auto q = e.position / scaler.s; int h = -1; for (int i = 0; i < (int) toks.size(); ++i) if (toks[(size_t) i].r.contains (q)) h = i; if (presetR.contains (q)) h = 100; setMouseCursor (h >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor); if (h != hot) { hot = h; repaint(); } }
 void Editor::tokMenu (const Tok& t)
@@ -342,11 +413,11 @@ void Editor::mouseDown (const juce::MouseEvent& e)
 }
 void Editor::timerCallback()
 {
-    ++tick; const int g0 = seen; pull(); const int rs = proc.recState(); if (seen != g0) { wave.clampView(); wave.repaint(); drag.repaint(); repaint(); } if (proc.vi ("mode") != shownMode || proc.current() != lastPieces || rs != lastRec) { lastRec = rs; layoutMode(); }
-    if (rs == 2) live.push_back (proc.recLevel()); const bool run = proc.playing.load() > 0 || proc.songPos.load() > -1e8; if (rs > 0 || run) wave.repaint(); if (tick % 4 == 0) { for (int i = 0; i < 5; ++i) btn[(size_t) i]->repaint(); btn[11]->setEnabled (proc.canUndo()); btn[12]->setEnabled (proc.canRedo()); }
+    ++tick; const int g0 = seen; pull(); const int rs = proc.recState(); if (seen != g0) { wave.clampView(); wave.repaint(); pattern.repaint(); drag.repaint(); repaint(); } if (proc.vi ("mode") != shownMode || proc.current() != lastPieces || rs != lastRec) { lastRec = rs; layoutMode(); }
+    if (rs == 2) live.push_back (proc.recLevel()); const bool run = proc.playing.load() > 0 || proc.songPos.load() > -1e8; if (rs > 0 || run) wave.repaint(); if (run && proc.hasSel()) pattern.repaint(); if (tick % 4 == 0) { for (int i = 0; i < 5; ++i) btn[(size_t) i]->repaint(); btn[11]->setEnabled (proc.canUndo()); btn[12]->setEnabled (proc.canRedo()); }
     if (rs == 0 && ! juce::ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown() && tick % 8 == 0) proc.mark();
     juce::uint32 sig = 7; for (auto* p : proc.getParameters()) sig = sig * 31 + (juce::uint32) juce::roundToInt (p->getValue() * 10000); sig = sig * 31 + (juce::uint32) juce::roundToInt (proc.bpm() * 100) + (juce::uint32) proc.presetName.hashCode() + (proc.bpmSeen ? 1u : 0u);
-    if (sig != parSig) { parSig = sig; for (auto& s : strips) s->repaint(); for (auto& b : btn) b->repaint(); drag.repaint(); wave.repaint(); repaint(); }
+    if (sig != parSig) { parSig = sig; for (auto& s : strips) s->repaint(); for (auto& b : btn) b->repaint(); drag.repaint(); wave.repaint(); pattern.repaint(); repaint(); }
     const auto h = helpText(); if (h != lastHelp || tick == noteTill) { lastHelp = h; repaint(); }
 }
 void Editor::setupBrowser()

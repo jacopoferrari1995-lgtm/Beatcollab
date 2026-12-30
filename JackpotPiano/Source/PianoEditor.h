@@ -36,7 +36,7 @@ public:
     juce::OwnedArray<jkit::Knob> knobs;
     jbrowse::Browser browser;
     juce::Rectangle<float> keyR[12], scaleR[kScales], genreR, moodR, halfR, barsR[4], perBarR[3], stripR, durR[6], splitR, mergeR, delR, strumR, addR, remR, lockR, octR[3], kbR;
-    juce::Rectangle<float> modeR[kPModes], styleR, voiceR, secR, secDiceR, ritR, ritDiceR, rotR, writeR, gridBtnR, rollR, dragR, fmtR, handR[4], genR, varR, rndR, playR, liveR, midiR, keysR, snapR, resetEditR, listenR, followR, soundR[kPSounds];
+    juce::Rectangle<float> modeR[kPModes], styleR, voiceR, secR, secDiceR, ritR, ritDiceR, rotR, writeR, gridBtnR, rollR, dragR, spazioR[3], fmtR, handR[4], genR, varR, rndR, playR, liveR, midiR, keysR, snapR, resetEditR, listenR, followR, soundR[kPSounds];
     juce::Rectangle<float> presetR, prevR, nextR, undoR, redoR, themeR;
     int hoverSlot = -1, selSlot = 0, hoverId = -1, bgTheme = -1; bool dragging = false; juce::String info;
     juce::Image bg; float bgScale = 0; void paintStatic (juce::Graphics&);

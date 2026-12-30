@@ -3,6 +3,7 @@
 #include "BassGen.h"
 #include "BassSynth.h"
 #include "JpLink.h"
+#include "MoodSongs.h"
 #include "GtrDuo.h"
 
 namespace bss
@@ -60,6 +61,10 @@ public:
     bool edited() const { return apvts.state.getProperty ("edit").toString().isNotEmpty() && apvts.state.getProperty ("editKey").toString() == settingsKey(); }
     juce::File exportMidi(); juce::String clipName() const;
 
+    // PEZZI COMUNI, GENERE e SPAZIO
+    juce::String piece() const { return pieceName (presets(), curPreset); } bool loadPiece (const juce::String& n);
+    void vestiGenere();                      // il genere e' cambiato: stile, suono e modo adatti (il giro resta)
+    int spazio() const; void setSpazio (int s);   // 0 parte piena, 1 rada, 2 ricamata: stesso giro
     void loadPreset (int i);
     bool savePresetFile (const juce::File&); bool loadPresetFile (const juce::File&);
     juce::String presetName { "Init" }; int curPreset = 0; std::atomic<float> trimDb { 0.0f };   // pezzi per mood: 808 e synth alla misura di Guitar e Piano
@@ -68,6 +73,7 @@ public:
     // SEGUI GUITAR
     bool following() const { return (bool) apvts.state.getProperty ("follow", false); }
     void setFollow (bool on); bool pullGuitar(); juce::String linkStatus;
+    void vesti (juce::Random& R); juce::String linkPiece;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();

@@ -20,6 +20,7 @@ inline const char* bmodeName (int m) { static const char* n[kBModes] = { "808", 
 struct BFig { const char* name; const char* seq; };
 constexpr int kBFigs0 = 19, kBFigs = kBFigs0 + kBFrasi;   // dopo: le linee scritte di due battute, con il loro ritmo
 inline bool bfigScritta (int i) { return i >= kBFigs0; }
+inline bool bfigRada (int i) { return i >= kBFigs0 + kBRade; }   // rade e ricami: i vuoti restano vuoti
 inline const BFig& bfigOf (int i)
 {
     if (i >= kBFigs0) { static std::vector<std::string> q = [] { std::vector<std::string> v; for (int k = 0; k < kBFrasi; ++k) v.push_back (std::string (bfraseOf (k).a) + " | " + bfraseOf (k).b); return v; }(); static std::vector<BFig> X = [] { std::vector<BFig> v; for (int k = 0; k < kBFrasi; ++k) v.push_back ({ bfraseOf (k).name, q[(size_t) k].c_str() }); return v; }(); return X[(size_t) juce::jmin (kBFrasi - 1, i - kBFigs0)]; }
@@ -51,9 +52,11 @@ inline const BRit& britOf (int i)
 }
 // stili pronti per ogni modo: (figura, ritmo, nome)
 struct BStyle { const char* name; int fig, rit; float glide, len; };
+inline int bstyleOfLine (int mode, int line);
 inline const std::vector<BStyle>& bstyles (int mode)
 {
-    static const std::vector<BStyle> S[kBModes] = {
+    struct T { std::vector<BStyle> m[kBModes]; };
+    static const T S = [] { T t { {
         { { "TRAP LUNGO", 0, 0, 0.2f, 0.95f }, { "TRAP ROLL", 3, 1, 0.4f, 0.9f }, { "DRILL SLIDE", 9, 2, 0.7f, 0.9f }, { "OTTAVE", 1, 8, 0.4f, 0.8f },
           { "EMO 808", 2, 4, 0.2f, 0.95f }, { "SALTO DI QUINTA", 14, 0, 0.6f, 0.9f }, { "REGGAETON", 0, 9, 0.1f, 0.7f }, { "AFRO", 2, 11, 0.2f, 0.8f },
           { "808 CANTATO", 17, 0, 0.5f, 0.95f }, { "808 SPEZZATO", 18, 20, 0.4f, 0.8f }, { "808 BOOM BAP", 17, 17, 0.2f, 0.9f },
@@ -66,9 +69,13 @@ inline const std::vector<BStyle>& bstyles (int mode)
         { { "SYNTHWAVE", 0, 6, 0, 0.55f }, { "ACID", 11, 7, 0.35f, 0.5f }, { "REESE", 0, 4, 0.2f, 1.0f }, { "HOUSE OTTAVE", 1, 6, 0, 0.4f },
           { "DISCO", 4, 6, 0, 0.45f }, { "TRAP SYNTH", 3, 0, 0.4f, 0.9f }, { "PULSE", 0, 7, 0, 0.35f }, { "ARPEGGIO", 5, 7, 0.1f, 0.45f },
           { "SYNTH CANTATO", 17, 19, 0.3f, 0.75f }, { "LO-FI SYNTH", 17, 18, 0.25f, 0.9f },
-          { "HOUSE SCRITTO", 31, 14, 0, 0.4f }, { "R&B SYNTH", 23, 12, 0.3f, 0.8f }, { "TRAP SCRITTO", 19, 0, 0.4f, 0.9f } } };
-    return S[juce::jlimit (0, kBModes - 1, mode)];
+          { "HOUSE SCRITTO", 31, 14, 0, 0.4f }, { "R&B SYNTH", 23, 12, 0.3f, 0.8f }, { "TRAP SCRITTO", 19, 0, 0.4f, 0.9f } } } };
+        // tutte le linee scritte nuove, in ogni suono; quelle rade si tengono fino in fondo
+        for (int m = 0; m < kBModes; ++m) for (int k = kBFrasi0; k < kBFrasi; ++k) t.m[m].push_back ({ bfraseOf (k).name, kBFigs0 + k, k == 25 ? 5 : 0, m == B808 ? 0.45f : m == BASSO ? 0.12f : 0.25f, k >= kBRade ? 1.0f : m == SYNTH ? 0.6f : m == B808 ? 0.92f : 0.8f });
+        return t; }();
+    return S.m[juce::jlimit (0, kBModes - 1, mode)];
 }
+inline int bstyleOfLine (int mode, int line) { return (int) bstyles (mode).size() - (kBFrasi - line); }   // lo stile che usa quella linea scritta (dalla 14 in poi)
 // figura a caso: 2-8 note, la fondamentale sempre presente
 inline juce::String randomBassFigure (juce::Random& r)
 {
@@ -394,17 +401,18 @@ struct BGen
     // ------------------------------------------------------------------------------------------- LINEA SCRITTA (Idioms.h)
     void scritta()
     {
-        const auto& F = bfraseOf (S.fig - kBFigs0); const auto TA = juce::StringArray::fromTokens (F.a, " ", ""), TB = juce::StringArray::fromTokens (F.b, " ", ""); int last = -1;
+        const auto& F = bfraseOf (S.fig - kBFigs0); const auto TA = juce::StringArray::fromTokens (F.a, " ", ""), TB = juce::StringArray::fromTokens (F.b, " ", ""); int last = -1; const bool rada = bfigRada (S.fig); int tied = -1;   // tied: accordo gia' arrivato in anticipo
         for (int b = 0; b < P.bars; ++b)
         {
             const int rl = role (b); Rng br (S.seed * 7919u + (juce::uint32) (b % 4) * 104729u + (b == P.bars - 1 ? 777u : 0u)); auto T = rl == 0 || rl == 2 ? TA : TB; double breath = 1e9;
-            if (rl == 3 && P.bars > 1 && space > 0.35f && br.p (space + 0.05f)) breath = space > 0.7f ? 2.0 : 3.0;
+            if (rl == 3 && P.bars > 1 && ! rada && space > 0.35f && br.p (space + 0.05f)) breath = space > 0.7f ? 2.0 : 3.0;
             if (rl == 2 && S.vary > 0.5f && br.p (S.vary - 0.2f)) for (int k = 8; k < 16; ++k) T.set (k, TB[k]);
             struct On { double pos; juce::String tk; }; std::vector<On> on;
             for (int k = 0; k < 16; ++k)
             {
-                const double pos = k * 0.25; if (pos >= breath - 1e-6) break; juce::String tk = T[k] == "." ? juce::String() : T[k]; const int im = importance (k, 16); const int i = slotAt (b * 4.0 + pos + 1e-6); const bool fresh = i != last; if (fresh) { last = i; if (tk.isEmpty() || tk == "x" || tk.contains ("^")) tk = "R"; else if (! tk.contains ("R")) tk = "R"; }
-                if (! fresh) { if (tk == "x" && (S.mode != BASSO || S.ghost < 0.05f)) tk = {}; if (dens < 0.35f && im <= (dens < 0.18f ? 2 : 1) && ! tk.contains ("^")) tk = {}; if (dens > 0.75f && tk.isEmpty() && im == 2) tk = br.p (0.5f) ? "8" : "R"; }
+                const double pos = k * 0.25; if (pos >= breath - 1e-6) break; juce::String tk = T[k] == "." ? juce::String() : T[k]; const int im = importance (k, 16); const int i = slotAt (b * 4.0 + pos + 1e-6); const bool fresh = i != last; if (fresh) { last = i; if (i == tied && k % 16 == 0) { tied = -1; tk = {}; continue; } tied = -1; if (tk.isEmpty() || ! tk.containsAnyOf ("RL")) tk = "R"; }
+                if (! fresh) { if (tk == "x" && (S.mode != BASSO || S.ghost < 0.05f)) tk = {}; if (! rada && dens < 0.35f && im <= (dens < 0.18f ? 2 : 1) && ! tk.contains ("^")) tk = {}; if (! rada && dens > 0.75f && tk.isEmpty() && im == 2) tk = br.p (0.5f) ? "8" : "R"; }
+                if (tk == "N") { const int nn = i + 1; if (slotEnd (i) - (b * 4.0 + pos) < 1.05 && nn < nSlots) tied = nn; else if (slotEnd (i) - (b * 4.0 + pos) > 1.05) tk = "8"; else tk = "5"; }
                 if (tk.isNotEmpty()) on.push_back ({ pos, tk });
             }
             for (size_t q = 0; q < on.size(); ++q)
@@ -412,12 +420,12 @@ struct BGen
                 const double tb = b * 4.0 + on[q].pos, t = juce::jmax (0.0, sw (tb, 0.25) + hum() * 0.6); const int i = slotAt (tb + 1e-6), k = (int) std::lround (on[q].pos * 4); auto tk = on[q].tk; const bool ghost = tk == "x"; bool glide = tk.startsWith ("~") && (S.mode != BASSO || S.glide > 0.1f) && S.glide > 0.02f;
                 const double nx = q + 1 < on.size() ? b * 4.0 + on[q + 1].pos : (b + 1) * 4.0; const int ni = slotAt (juce::jmin (nx, P.len() - 0.01) + 1e-6);
                 if (tk.contains ("^") && ni == i && slotEnd (i) - tb > 1.05) tk = "5";   // il passaggio serve solo se l'accordo cambia davvero
-                int note = noteOf (i, ghost ? "R" : tk); if (tk.contains ("^")) { const int nn = juce::jmin (nSlots - 1, i + 1), target = rootPitch (nn == i ? 0 : nn); int a = scaleNeighbor (i, target, note <= target ? -1 : 1); if (a == rootPitch (i)) a = scaleNeighbor (i, target, note <= target ? 1 : -1); note = a; }
-                if (P.chords[(size_t) i].tones.size() < 3 && ! ok (i, note)) note = rootPitch (i); if (! ok (i, note)) note = scaleNeighbor (i, note, -1);
-                double len = ghost ? 0.06 : juce::jmax (0.08, (nx - tb) * (0.2 + 0.8 * S.len)); if (breath < 1e8 && q + 1 == on.size()) len = juce::jmax (len, b * 4.0 + 4.0 - tb);
+                const bool ant = tk == "N"; int note = ant ? rootPitch (juce::jmin (nSlots - 1, i + 1)) : noteOf (i, ghost ? "R" : tk); if (tk.contains ("^")) { const int nn = juce::jmin (nSlots - 1, i + 1), target = rootPitch (nn == i ? 0 : nn); int a = scaleNeighbor (i, target, note <= target ? -1 : 1); if (a == rootPitch (i)) a = scaleNeighbor (i, target, note <= target ? 1 : -1); note = a; }
+                if (! ant) { if (P.chords[(size_t) i].tones.size() < 3 && ! ok (i, note)) note = rootPitch (i); if (! ok (i, note)) note = scaleNeighbor (i, note, -1); }
+                double len = ghost ? 0.06 : juce::jmax (0.08, (nx - tb) * (0.2 + 0.8 * S.len)); if (ant && q + 1 == on.size()) len = juce::jmax (len, (b + 1) * 4.0 + 1.0 - tb); if (breath < 1e8 && q + 1 == on.size()) len = juce::jmax (len, b * 4.0 + 4.0 - tb);
                 const int im = importance (k, 16); static const float arc[4] = { 0.0f, -0.02f, 0.03f, -0.02f }; float v = 0.62f + (im >= 4 ? 0.15f : im == 3 ? 0.08f : im == 2 ? 0.02f : -0.03f) * (0.4f + S.dyn) + arc[rl]; if (tk.contains ("8") || tk.contains ("7")) v += 0.04f * S.dyn; if (ghost) v = 0.32f; v += hr.g() * S.human * 0.03f;
                 if (glide && ! P.ev.empty() && P.ev.back().beat < t) { auto& pv = P.ev.back(); pv.len = juce::jmax (pv.len, t - pv.beat + 0.06); } else glide = false;
-                add (t, len, note, v, i, ghost, glide ? 2 : 0);
+                add (t, len, note, v, ant ? juce::jmin (nSlots - 1, i + 1) : i, ghost, glide ? 2 : 0);
             }
         }
     }
@@ -457,7 +465,7 @@ inline void bassMono (Part& P)
 }
 inline void bassFeel (Part& P, const BSettings& S)
 {
-    if (S.ref != nullptr) { RelIn in; in.who = W_BASS; in.rel = S.rel; in.amt = S.relAmt; in.seed = S.seed; in.key = S.key; in.scale = S.scale; in.lo = regLo (S); in.hi = regLo (S) + 19; relate (P, *S.ref, in, [] (Ev&) { return true; }); bassMono (P); }
+    if (S.ref != nullptr) { RelIn in; in.who = W_BASS; in.rel = S.rel; in.amt = S.relAmt; in.seed = S.seed; in.key = S.key; in.scale = S.scale; in.lo = regLo (S); in.hi = regLo (S) + 19; in.rado = bfigRada (S.fig); relate (P, *S.ref, in, [] (Ev&) { return true; }); bassMono (P); }
     pocketGroove (P, S.genre, S.human, S.bpm, S.seed, 0.45f); bassMono (P); humanFeel (P, S.genre, S.human, S.bpm, S.seed, true);
 }
 inline Part generateBass (const BSettings& S, bool feel = true)
