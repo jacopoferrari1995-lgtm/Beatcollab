@@ -48,7 +48,7 @@ public:
     Part edPart; bool editing = false; int editMode = 0; std::vector<int> sel; std::vector<Ev> orig; int hitIdx = -1;
     struct Sig { double beat; int note; }; std::vector<Sig> selSig;
     juce::Rectangle<float> marquee; int rollLo = 24, rollHi = 48; int snapIdx = 0;
-    ChordBar<Editor> bar { *this, false, nullptr }; EarBar<Editor> ear { *this }; int who() const { return W_BASS; }
+    ChordBar<Editor> bar { *this, false, nullptr }; EarBar<Editor> ear { *this }; SezBar<Editor> sezB { *this }; int who() const { return W_BASS; }
     bool isInterestedInFileDrag (const juce::StringArray& f) override { return EarBar<Editor>::isMidi (f); }
     void fileDragEnter (const juce::StringArray&, int, int) override { ear.over = ! dragging; repaint(); } void fileDragExit (const juce::StringArray&) override { ear.over = false; repaint(); }
     void filesDropped (const juce::StringArray& f, int, int) override { ear.over = false; for (auto& x : f) if (x.endsWithIgnoreCase (".mid") || x.endsWithIgnoreCase (".midi")) { proc.duo.hearFile (juce::File (x)); break; } repaint(); }

@@ -7,14 +7,14 @@
 
 namespace gtr
 {
-struct LivePart { juce::String id, kind, name, follows, piece;   // piece: il pezzo comune caricato ("TRAP | Palazzina")
+struct LivePart { juce::String id, kind, name, follows, piece, forma; int parte = -1; bool canzone = false;   // piece: il pezzo comune caricato ("TRAP | Palazzina")
     juce::int64 epoch = 0, stamp = 0; int hops = 0; GiroMeta giro; Ref ref; bool ok = false; };
 inline juce::File& partsDir() { static juce::File d = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot").getChildFile ("Link").getChildFile ("parti"); return d; }
 inline juce::File partFile (const juce::String& id) { return partsDir().getChildFile (juce::File::createLegalFileName (id) + ".xml"); }
 inline LivePart readPart (const juce::File& f, bool notes = true)
 {
     LivePart p; auto x = juce::XmlDocument::parse (f); if (x == nullptr || ! x->hasTagName ("PARTE")) return p;
-    p.id = x->getStringAttribute ("id"); p.kind = x->getStringAttribute ("strumento"); p.name = x->getStringAttribute ("nome"); p.follows = x->getStringAttribute ("ascolta"); p.piece = x->getStringAttribute ("pezzo");
+    p.id = x->getStringAttribute ("id"); p.kind = x->getStringAttribute ("strumento"); p.name = x->getStringAttribute ("nome"); p.follows = x->getStringAttribute ("ascolta"); p.piece = x->getStringAttribute ("pezzo"); p.parte = x->getIntAttribute ("parte", -1); p.canzone = x->getBoolAttribute ("canzone"); p.forma = x->getStringAttribute ("forma");
     p.epoch = x->getStringAttribute ("epoca").getLargeIntValue(); p.hops = x->getIntAttribute ("salti"); p.stamp = f.getLastModificationTime().toMilliseconds();
     p.giro = GiroMeta::from (juce::JSON::parse (x->getStringAttribute ("giro"))); p.ref.kind = juce::jlimit (0, kEarKinds - 1, x->getIntAttribute ("tipo")); p.ref.len = juce::jlimit (4.0, 64.0, x->getDoubleAttribute ("durata", 16)); p.ref.id = p.id; p.ref.name = p.kind + ": " + p.name;
     if (notes) { p.ref.n = Ref::notesFrom (x->getStringAttribute ("note")); p.ref.analyse(); }
@@ -38,9 +38,9 @@ public:
     GiroMeta meta() const
     {
         GiroMeta m; m.key = p.vi ("key"); m.scale = p.vi ("scale"); m.genre = p.vi ("genre"); m.mood = p.vi ("mood"); m.bars = p.vi ("bars"); m.perBar = p.vi ("perBar"); m.color = p.vi ("color"); m.half = p.v ("half") > 0.5f; m.tl = writeTl (giroOf (p));
-        if (auto P = p.part()) { juce::StringArray c; for (size_t i = 0; i < P->chords.size() && i < 16; ++i) c.add (P->chords[i].name); m.chords = c.joinIntoString (" "); } m.ok = m.exact = true; return m;
+        if (auto P = p.mainPart()) { juce::StringArray c; for (size_t i = 0; i < P->chords.size() && i < 16; ++i) c.add (P->chords[i].name); m.chords = c.joinIntoString (" "); } m.ok = m.exact = true; return m;
     }
-    juce::MidiMessage midiMeta() { ensureId(); auto P = p.part(); const auto n = notesOf (*P); return metaMessage (meta(), myId(), juce::String (kind) + ": " + p.presetName, guessKind (n), P->len()); }
+    juce::MidiMessage midiMeta() { ensureId(); auto P = p.mainPart(); const auto n = notesOf (*P); return metaMessage (meta(), myId(), juce::String (kind) + ": " + p.presetName, guessKind (n), P->len()); }
     // da chiamare quando l'editor si apre o si esporta: da qui il plugin si fa sentire dagli altri
     void open() { if (! linkOut) return; ensureId(); live = true; publish(); clean(); if (! isTimerRunning()) startTimer (600); }
     // dallo stato (progetto riaperto, annulla)
@@ -65,7 +65,7 @@ public:
     bool hearLive (const LivePart& lp)
     {
         if (! lp.ok || lp.id == myId()) return false;
-        p.undo.beginNewTransaction(); fileStamp = {}; pending.reset(); p.apvts.state.setProperty ("refLive", true, nullptr); const bool pz = takePiece (lp); adopt (lp.giro); store (lp.ref); seen = lp.epoch; giroSeen = lp.giro.sig(); partnerFollowsMe = lp.follows == myId() && lp.follows.isNotEmpty(); if (! pz) p.curPreset = -1; if (linkOut && ! isTimerRunning()) startTimer (600);
+        p.undo.beginNewTransaction(); fileStamp = {}; pending.reset(); p.apvts.state.setProperty ("refLive", true, nullptr); const bool pz = takePiece (lp); segui (lp); adopt (lp.giro); store (lp.ref); seen = lp.epoch; giroSeen = lp.giro.sig(); partnerFollowsMe = lp.follows == myId() && lp.follows.isNotEmpty(); if (! pz) p.curPreset = -1; if (linkOut && ! isTimerRunning()) startTimer (600);
         say ("Ascolto " + lp.ref.name + (partnerFollowsMe ? " (e lui ascolta te)" : "")); return true;
     }
     // l'altro ha caricato un pezzo comune: io prendo la mia parte dello stesso pezzo (una volta sola: poi posso cambiarla come voglio)
@@ -73,6 +73,11 @@ public:
     {
         if (lp.piece.isEmpty()) { pieceSeen = {}; return false; } if (lp.piece == pieceSeen) return false; pieceSeen = lp.piece; if (p.piece() == lp.piece) return true;
         quiet = true; const bool ok = p.loadPiece (lp.piece); quiet = false; return ok;
+    }
+    // stessa sezione, stessa forma: se uno va in strofa ci vanno tutti
+    void segui (const LivePart& lp)
+    {
+        if (lp.parte < 0) return; quiet = true; if (lp.parte != p.canz.sez()) p.canz.vai (lp.parte); if (lp.canzone != p.canz.suona()) p.canz.setSuona (lp.canzone); if (lp.forma.isNotEmpty() && lp.forma != scriviForma (p.canz.forma())) p.canz.put ("forma", lp.forma); quiet = false;
     }
     // le due parti dello stesso pezzo sono gia' scritte insieme: l'ascolto le ritocca appena
     bool samePiece() const { return linked() && pieceSeen.isNotEmpty() && p.piece() == pieceSeen; }
@@ -86,19 +91,19 @@ public:
     void regenerated()
     {
         if (quiet) return;
-        const auto k = p.settingsKey() + (p.edited() ? prop ("edit") : juce::String()); if (k == lastKey) return; const bool first = lastKey.isEmpty(); lastKey = k;
+        const auto k = p.settingsKey() + p.canz.linkKey() + (p.mainEdited() ? prop ("edit") : juce::String()); if (k == lastKey) return; const bool first = lastKey.isEmpty(); lastKey = k;
         if (answering) { hops = 1; epoch = seen; answering = false; } else if (! first)
         {
             hops = 0; epoch = juce::Time::currentTimeMillis();
-            if (pending != nullptr && linked() && ! p.edited()) { auto r = pending; pending.reset(); store (*r); }   // riparto dalla sua ultima risposta
+            if (pending != nullptr && linked() && ! p.mainEdited()) { auto r = pending; pending.reset(); store (*r); }   // riparto dalla sua ultima risposta
         }
         publish();
     }
     void publish()
     {
-        if (! linkOut || ! live || myId().isEmpty()) return; auto P = p.part(); if (P == nullptr) return;
+        if (! linkOut || ! live || myId().isEmpty()) return; auto P = p.mainPart(); if (P == nullptr) return;
         const auto n = notesOf (*P); juce::XmlElement x ("PARTE"); Ref r; r.n = n;
-        x.setAttribute ("id", myId()); x.setAttribute ("strumento", kind); x.setAttribute ("nome", p.presetName); x.setAttribute ("pezzo", p.piece()); x.setAttribute ("ascolta", linked() ? prop ("refId") : juce::String()); x.setAttribute ("epoca", juce::String (epoch)); x.setAttribute ("salti", hops);
+        x.setAttribute ("id", myId()); x.setAttribute ("strumento", kind); x.setAttribute ("nome", p.presetName); x.setAttribute ("pezzo", p.piece()); x.setAttribute ("parte", p.canz.sez()); x.setAttribute ("canzone", p.canz.suona()); x.setAttribute ("forma", scriviForma (p.canz.forma())); x.setAttribute ("ascolta", linked() ? prop ("refId") : juce::String()); x.setAttribute ("epoca", juce::String (epoch)); x.setAttribute ("salti", hops);
         x.setAttribute ("giro", juce::JSON::toString (meta().toVar(), true)); x.setAttribute ("tipo", guessKind (n)); x.setAttribute ("durata", P->len()); x.setAttribute ("note", r.notesToString());
         partsDir().createDirectory(); auto f = partFile (myId()), t = f.getSiblingFile (f.getFileNameWithoutExtension() + ".tmp"); if (x.writeTo (t)) t.moveFileTo (f);
     }
@@ -116,7 +121,7 @@ public:
                     if (lp.hops > 0 && lp.ref.fp != ref->fp) pending = std::make_shared<Ref> (lp.ref);   // ha risposto a me: la usero' al mio prossimo cambio
                     if (lp.hops == 0 && lp.epoch > seen && lp.epoch > epoch)
                     {   // l'altro e' cambiato: prendo il giro (se e' nuovo) e le note, e riscrivo la mia parte
-                        seen = lp.epoch; const auto before = p.settingsKey(); const bool pz = takePiece (lp); if (lp.giro.sig() != meta().sig()) adopt (lp.giro); store (lp.ref); if (! pz) p.curPreset = -1; answering = true; p.regenerate(); if (p.settingsKey() == before) answering = false; say (pz ? lp.kind + " ha caricato " + lp.name + ": ho preso la mia parte dello stesso pezzo" : lp.kind + " e' cambiato: mi sono adattato");
+                        seen = lp.epoch; const auto before = p.settingsKey(); const bool pz = takePiece (lp); segui (lp); if (lp.giro.sig() != meta().sig()) adopt (lp.giro); store (lp.ref); if (! pz && p.piece() != lp.piece) p.curPreset = -1; answering = true; p.regenerate(); if (p.settingsKey() == before) answering = false; say (pz ? lp.kind + " ha caricato " + lp.name + ": ho preso la mia parte dello stesso pezzo" : lp.kind + " e' cambiato: mi sono adattato");
                     }
                 }
             }

@@ -76,7 +76,7 @@ void Editor::resized()
     for (int i = 0; i < kModes; ++i) modeR[i] = { 112.0f + i * 122, 324, 116, 26 };
     for (int i = 0; i < 14; ++i) patR[i] = { 84.0f + (i % 7) * 109, 360.0f + (i / 7) * 30, 103, 26 };
     for (int i = 0; i < 3; ++i) { layR[i] = { 84.0f + i * 254, 360, 210, 26 }; diceR[i] = { 298.0f + i * 254, 360, 32, 26 }; editLayR[i] = { 180.0f + i * 80, 392, 76, 22 }; }
-    rollR = { 84, 440, 760, 206 };
+    rollR = { 84, 470, 760, 176 }; sezB.place (44, 418, 800);
     styleR = { 84, 360, 170, 26 }; figR = { 262, 360, 236, 26 }; figDiceR = { 502, 360, 30, 26 }; ritR = { 540, 360, 266, 26 }; ritDiceR = { 810, 360, 34, 26 };
     gridBtnR = { 700, 392, 144, 24 }; rotR = { 520, 392, 96, 24 }; writeR = { 620, 392, 76, 24 };
     dragR = { 866, 360, 206, 50 }; fmtR = { 1076, 360, 62, 50 }; for (int i = 0; i < 3; ++i) spazioR[i] = { 866.0f + i * 92, 494, 88, 22 };
@@ -230,6 +230,7 @@ void Editor::drawRoll (juce::Graphics& g, const Part& P)
         g.setColour (C::green.withAlpha (0.6f)); g.strokePath (pb, juce::PathStrokeType (1.2f));
     }
     if (editMode == 3) { g.setColour (C::text.withAlpha (0.15f)); g.fillRect (marquee); g.setColour (C::text.withAlpha (0.6f)); g.drawRect (marquee, 1.0f); }
+    sezB.vuota (g, r, P, "la chitarra");
     const double pb = proc.uiBeat.load();
     if (pb >= 0) { const float px = bx (pb, L); g.setColour (C::text.withAlpha (0.15f)); g.fillRect (px - 3, r.getY(), 7.0f, r.getHeight()); g.setColour (C::text); g.fillRect (px, r.getY() - 2, 1.5f, r.getHeight() + 50); }
     g.setColour (C::dim.withAlpha (0.25f)); g.fillRect (r.getX(), r.getBottom() + 7, r.getWidth(), 1.0f);
@@ -460,6 +461,7 @@ void Editor::paint (juce::Graphics& g)
             const auto& pn = patternNames (m); const int pat = juce::jlimit (0, pn.size() - 1, proc.vi ("pat"));
             for (int i = 0; i < 14; ++i) if (i < pn.size()) chipBtn (g, patR[i], pn[i], pat == i, C::violet, 9.0f, hoverId == 400 + i);
         }
+        sezB.paint (g, C::amber);
         if (gridEdit && (m == ARPEGGIO || m == COMPOSIZIONE)) drawGrid (g);
         else if (P != nullptr) drawRoll (g, editing ? edPart : *P);
         // trascina
@@ -578,6 +580,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
     const auto p = e.position / scaler.s;
     auto tog = [this] (const char* id) { proc.setV (id, proc.v (id) > 0.5f ? 0.0f : 1.0f); repaint(); };
     for (int i = 0; i < 12; ++i) if (keyR[i].contains (p)) { proc.setV ("key", (float) i); proc.curPreset = -1; repaint(); return; }
+    if (sezB.down (p)) return;
     for (int i = 0; i < kScales; ++i) if (scaleR[i].contains (p)) { proc.setV ("scale", (float) i); proc.curPreset = -1; repaint(); return; }
     if (halfR.contains (p)) { proc.undo.beginNewTransaction(); proc.setV ("half", proc.v ("half") > 0.5f ? 0.0f : 1.0f); repaint(); return; }
     if (genreR.contains (p)) { genreMenu(); return; }
@@ -714,8 +717,8 @@ void Editor::mouseDrag (const juce::MouseEvent& e)
     int layer = -2;
     if (dragR.contains (d0)) layer = -1;
     if (proc.vi ("mode") == COMPOSIZIONE) for (int i = 0; i < 4; ++i) if (layDragR[i].contains (d0)) layer = i < 3 ? i : -2;
-    if (layer < -1) return;
-    auto f = proc.fmtWav ? proc.exportWav (layer == -2 ? -1 : layer) : proc.exportMidi (layer); if (! f.existsAsFile()) return;
+    const bool tutta = sezB.isDrag (d0); if (layer < -1 && ! tutta) return;
+    auto f = tutta ? proc.exportCanzone (proc.fmtWav, -1) : proc.fmtWav ? proc.exportWav (layer == -2 ? -1 : layer) : proc.exportMidi (layer); if (! f.existsAsFile()) return;
     dragging = true; repaint();
     juce::Component::SafePointer<Editor> sp (this);
     performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this, [sp] { if (sp != nullptr) { sp->dragging = false; sp->repaint(); } });
@@ -806,6 +809,7 @@ void Editor::mouseMove (const juce::MouseEvent& e)
         { 270, "Griglia del piano roll per spostare e aggiungere note." }, { 271, "Le modifiche a mano restano finche' non cambi il giro o le manopole della parte. Qui le togli." } };
     juce::String ni; auto it = tips.find (h); if (it != tips.end()) ni = U (it->second);
     if (btip.isNotEmpty()) ni = btip; if (etip.isNotEmpty()) ni = etip;
+    if (const auto sz = sezB.move (p); sz.isNotEmpty()) ni = sz;
     if (rollR.contains (p)) ni = U ("Clic seleziona (Maiusc aggiunge), trascina sposta, bordo destro allunga, doppio clic aggiunge o toglie, rotella = forza, frecce = grado / griglia, Canc cancella.");
     if (ni != info) { info = ni; repaint(); }
     setMouseCursor (edge ? juce::MouseCursor::LeftRightResizeCursor : h >= 0 || hs >= 0 || presetR.contains (p) || prevR.contains (p) || nextR.contains (p) || undoR.contains (p) || redoR.contains (p) ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);

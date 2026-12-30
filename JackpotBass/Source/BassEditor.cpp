@@ -66,7 +66,7 @@ void Editor::resized()
     for (int i = 0; i < kBModes; ++i) modeR[i] = { 44, 344.0f + i * 44, 140, 38 };
     styleR = { 204, 344, 170, 26 }; figR = { 382, 344, 200, 26 }; figDiceR = { 586, 344, 30, 26 }; ritR = { 624, 344, 186, 26 }; ritDiceR = { 814, 344, 30, 26 };
     rotR = { 520, 376, 96, 24 }; writeR = { 620, 376, 76, 24 }; gridBtnR = { 700, 376, 144, 24 };
-    rollR = { 204, 424, 640, 212 };
+    rollR = { 204, 456, 640, 180 }; sezB.place (204, 404, 640);
     dragR = { 866, 344, 272, 50 }; for (int i = 0; i < 3; ++i) spazioR[i] = { 866.0f + i * 92, 428, 88, 22 };
     genR = { 866, 400, 88, 24 }; varR = { 958, 400, 88, 24 }; rndR = { 1050, 400, 88, 24 };
     playR = { 866, 458, 134, 24 }; liveR = { 1004, 458, 134, 24 }; midiR = { 866, 486, 272, 24 };
@@ -155,6 +155,7 @@ void Editor::drawRoll (juce::Graphics& g, const Part& P)
         if (isSel[i]) { g.setColour (C::text); g.drawRect (nr.expanded (1), 1.5f); }
     }
     if (editMode == 3) { g.setColour (C::text.withAlpha (0.15f)); g.fillRect (marquee); g.setColour (C::text.withAlpha (0.6f)); g.drawRect (marquee, 1.0f); }
+    sezB.vuota (g, r, P, "il basso");
     const double pb = proc.uiBeat.load();
     if (pb >= 0) { g.setColour (C::text); g.fillRect (bx (pb, L), r.getY() - 2, 1.5f, r.getHeight() + 4); }
 }
@@ -238,6 +239,7 @@ void Editor::paint (juce::Graphics& g)
         chipBtn (g, rotR, juce::String ("PARTENZA ") + juce::String (proc.vi ("rot") + 1), proc.vi ("rot") > 0, C::amber, 9, hoverId == 286);
         chipBtn (g, writeR, U ("SCRIVI"), fg == kBLibera, C::amber, 9, hoverId == 287);
         chipBtn (g, gridBtnR, gridEdit ? U ("TORNA AL PIANO ROLL") : U ("DISEGNA LA FIGURA"), gridEdit, C::amber, 9, hoverId == 285);
+        sezB.paint (g, C::red);
         if (gridEdit) drawGrid (g); else if (P != nullptr) drawRoll (g, editing ? edPart : *P);
         const auto c = dragging ? C::green : C::red;
         jlook::button (g, dragR, c, dragging, hoverId == 230, "", jkit::uf (10));
@@ -383,6 +385,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
     const auto p = e.position / scaler.s;
     auto tog = [this] (const char* id) { proc.setV (id, proc.v (id) > 0.5f ? 0.0f : 1.0f); repaint(); };
     for (int i = 0; i < 12; ++i) if (keyR[i].contains (p)) { proc.setV ("key", (float) i); proc.curPreset = -1; repaint(); return; }
+    if (sezB.down (p)) return;
     for (int i = 0; i < kScales; ++i) if (scaleR[i].contains (p)) { proc.setV ("scale", (float) i); proc.curPreset = -1; repaint(); return; }
     if (halfR.contains (p)) { proc.undo.beginNewTransaction(); proc.setV ("half", proc.v ("half") > 0.5f ? 0.0f : 1.0f); repaint(); return; }
     if (genreR.contains (p)) { genreMenu(); return; }
@@ -495,8 +498,8 @@ void Editor::mouseDrag (const juce::MouseEvent& e)
         }
         storeSig (edPart); repaint(); return;
     }
-    if (dragging || e.getDistanceFromDragStart() < 6 || ! dragR.contains (d0)) return;
-    auto f = proc.exportMidi(); if (! f.existsAsFile()) return;
+    const bool tutta = sezB.isDrag (d0); if (dragging || e.getDistanceFromDragStart() < 6 || ! (tutta || dragR.contains (d0))) return;
+    auto f = tutta ? proc.exportCanzone (false) : proc.exportMidi(); if (! f.existsAsFile()) return;
     dragging = true; repaint();
     juce::Component::SafePointer<Editor> sp (this);
     performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this, [sp] { if (sp != nullptr) { sp->dragging = false; sp->repaint(); } });
@@ -563,6 +566,7 @@ void Editor::mouseMove (const juce::MouseEvent& e)
         { 310, "Spento: nessun suono, esce solo il MIDI." } };
     juce::String ni; auto it = tips.find (h); if (it != tips.end()) ni = U (it->second);
     if (btip.isNotEmpty()) ni = btip; if (etip.isNotEmpty()) ni = etip;
+    if (const auto sz = sezB.move (p); sz.isNotEmpty()) ni = sz;
     if (rollR.contains (p) && ! gridEdit) ni = U ("Clic seleziona (Maiusc aggiunge), trascina sposta, bordo destro allunga, doppio clic aggiunge o toglie, rotella = forza, frecce = grado / griglia, G = glide, Canc cancella.");
     if (ni != info) { info = ni; repaint(); }
     setMouseCursor (edge ? juce::MouseCursor::LeftRightResizeCursor : h >= 0 || hs >= 0 || presetR.contains (p) || prevR.contains (p) || nextR.contains (p) || undoR.contains (p) || redoR.contains (p) ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);

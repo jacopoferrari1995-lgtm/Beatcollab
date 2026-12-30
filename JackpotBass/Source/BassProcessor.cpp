@@ -159,7 +159,7 @@ void Processor::generaGiro()
     undo.beginNewTransaction(); Duo<Processor>::Keep hold (*this, duo.holdsGiro());
     const auto s = juce::Random::getSystemRandom().nextInt (0x7ffffff) | 1;
     const auto np = newProgression (vi ("genre"), vi ("mood"), vi ("scale"), barsOf (vi ("bars")), (juce::uint32) s);
-    setProg (np.prog); setSeed ((juce::uint32) s); curPreset = -1;
+    setProg (np.prog); setSeed ((juce::uint32) s); curPreset = -1; canz.azzera (false);
     apvts.state.setProperty ("slotOv", "", &undo); apvts.state.setProperty ("slotOff", "", &undo);
     setV ("perBar", np.perBar == 2 ? 1.0f : np.perBar == 0 ? 2.0f : 0.0f);
     { const auto hr = harmonicRhythm (np.prog, np.perBar, vi ("genre"), vi ("key"), vi ("scale"), (juce::uint32) s); if (! hr.empty() && cellsLen (hr) <= clipLen() + 1e-6) setGiro (hr); }
@@ -231,7 +231,8 @@ void Processor::aCaso()
     setV ("glide", juce::jlimit (0.0f, 1.0f, v ("glide") + rr (-0.15f, 0.25f))); setV ("ghost", vi ("mode") == BASSO ? rr (0.05f, 0.5f) : 0.0f);
     presetName = "A CASO";
 }
-void Processor::varia() { undo.beginNewTransaction(); setSeed ((juce::uint32) (juce::Random::getSystemRandom().nextInt (0x7ffffff) | 1)); }
+void Processor::varia() { if (const int z = canz.sez(); z != SZ_RIT) { undo.beginNewTransaction(); canz.setVar (z, canz.var (z) + 1); return; }   // una sezione: un'altra lettura dello stesso rit
+    undo.beginNewTransaction(); setSeed ((juce::uint32) (juce::Random::getSystemRandom().nextInt (0x7ffffff) | 1)); canz.setVar (SZ_RIT, canz.var (SZ_RIT) + 1); }
 
 BSettings Processor::settings() const
 {
@@ -277,31 +278,47 @@ static void deserialize (const juce::String& s, Part& P)
     std::stable_sort (P.ev.begin(), P.ev.end(), [] (const Ev& a, const Ev& b) { return a.beat < b.beat; });
 }
 void Processor::commitEdit (const Part& p)
-{
+{   // le note corrette a mano restano della sezione che si vede
     undo.beginNewTransaction();
-    apvts.state.setProperty ("editKey", settingsKey(), &undo); apvts.state.setProperty ("edit", serialize (p), &undo);
-    auto np2 = std::make_shared<Part> (p); std::atomic_store (&partPtr, std::shared_ptr<const Part> (np2));
+    const int z = canz.sez(); const bool rit = z == SZ_RIT;
+    apvts.state.setProperty (rit ? juce::String ("editKey") : canz.id ("editKey", z), rit ? settingsKey() : canz.key (z), &undo); apvts.state.setProperty (rit ? juce::String ("edit") : canz.id ("edit", z), serialize (p), &undo);
+    auto np2 = std::make_shared<Part> (p); std::atomic_store (&partPtr, std::shared_ptr<const Part> (np2)); if (rit) std::atomic_store (&mainPtr, std::shared_ptr<const Part> (np2));
 }
-void Processor::clearEdit() { undo.beginNewTransaction(); apvts.state.setProperty ("edit", "", &undo); }
+void Processor::clearEdit() { undo.beginNewTransaction(); const int z = canz.sez(); apvts.state.setProperty (z == SZ_RIT ? juce::String ("edit") : canz.id ("edit", z), "", &undo); }
+juce::String Processor::testo (const Part& p) const { return serialize (p); }
+void Processor::leggi (const juce::String& t, Part& p) const { deserialize (t, p); }
 void Processor::regenerate()
 {
     trimDb = (int) apvts.state.getProperty ("trim", 0) ? (vi ("mode") == B808 ? -7.0f : vi ("mode") == SYNTH ? -9.0f : -4.0f) : 0.0f;
     duo.sync();
     auto S = settings(); S.bpm = uiBpm.load();
     auto p = std::make_shared<Part> (generateBass (S));
-    if (edited()) deserialize (apvts.state.getProperty ("edit").toString(), *p);
-    std::atomic_store (&partPtr, std::shared_ptr<const Part> (p)); duo.regenerated();
+    if (mainEdited()) deserialize (apvts.state.getProperty ("edit").toString(), *p);
+    std::atomic_store (&mainPtr, std::shared_ptr<const Part> (p)); canz.prepara();
+    if (canz.sez() == SZ_RIT && canz.var (SZ_RIT) == 0) std::atomic_store (&partPtr, std::shared_ptr<const Part> (p)); else std::atomic_store (&partPtr, std::shared_ptr<const Part> (std::make_shared<Part> (canz.sezione (canz.sez(), 0))));
+    canz.costruisciTutta(); duo.regenerated();
 }
 void Processor::prepareToPlay (double s, int) { sr = s; syn.prepare (sr); acts.reserve (2048); np = 0; lastEnd = -1; ownPpq = 0; held = 0; }
 
+Part Processor::sezBase (const Cells& g, int bars) const { auto S = settings(); S.ref = nullptr; S.bpm = uiBpm.load(); if (bars > 0) { S.tl = g; S.slotOv.clear(); S.slotOff.clear(); S.bars = bars; } return generateBass (S, false); }
+void Processor::sezFeel (Part& p) const { auto S = settings(); S.ref = nullptr; S.bpm = uiBpm.load(); bassMono (p); bassFeel (p, S); }
+bool Processor::sezPlace (Ev&) const { return true; }
+bool Processor::sezCanto() const { return false; }
+int Processor::sezWho() const { return W_BASS; }
+void Processor::sezRange (int& lo, int& hi) const { lo = regLo (settings()); hi = lo + 19; }
 juce::String Processor::clipName() const
 {
     const auto S = settings();
-    return juce::String ("Bass ") + juce::String (noteName (S.key)).replace ("#", " diesis") + (isMinorScale (S.scale) ? " min " : " ") + bmodeName (S.mode) + " " + genreName (S.genre) + " " + (S.fig == kBLibera ? juce::String ("LIBERA") : juce::String (bfigOf (S.fig).name)) + " " + (bfigScritta (S.fig) ? "" : britOf (S.rit).name);
+    const juce::String sz = expo != nullptr ? "CANZONE " : canz.sez() == SZ_RIT && canz.var (SZ_RIT) == 0 ? "" : juce::String (sezName (canz.sez())) + " "; return sz + juce::String ("Bass ") + juce::String (noteName (S.key)).replace ("#", " diesis") + (isMinorScale (S.scale) ? " min " : " ") + bmodeName (S.mode) + " " + genreName (S.genre) + " " + (S.fig == kBLibera ? juce::String ("LIBERA") : juce::String (bfigOf (S.fig).name)) + " " + (bfigScritta (S.fig) ? "" : britOf (S.rit).name);
+}
+juce::File Processor::exportCanzone (bool, int)
+{
+    canz.serve = true; canz.costruisciTutta(); const auto T = canz.tutta(); expo = T != nullptr ? std::shared_ptr<const Part> (T, &T->part) : nullptr;
+    const auto f = expo == nullptr ? juce::File() : exportMidi(); expo.reset(); canz.serve = false; canz.costruisciTutta(); return f;
 }
 juce::File Processor::exportMidi()
 {
-    auto P = part(); const double T = 960;
+    auto P = outPart(); const double T = 960;
     juce::MidiFile mf; mf.setTicksPerQuarterNote ((int) T);
     juce::MidiMessageSequence meta;
     meta.addEvent (juce::MidiMessage::tempoMetaEvent ((int) (60000000.0 / juce::jmax (40.0, uiBpm.load()))), 0);
@@ -358,10 +375,10 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     {
         if (lastEnd >= 0 && (p0 < lastEnd - 0.01 || p0 > lastEnd + 0.25)) flushAll (0);
         lastEnd = p1;
-        auto P = part(); const double L = P->len();
+        const auto TT = canz.attiva.load() ? canz.tutta() : nullptr; const bool cz = TT != nullptr && TT->part.bars > 0; auto P = cz ? std::shared_ptr<const Part> (TT, &TT->part) : part(); const double L = P->len();
         uiPlaying = true; uiBeat = std::fmod (juce::jmax (0.0, p0), L);
         uiSlot = P->chordAt.empty() ? -1 : juce::jlimit (0, (int) P->chordAt.size() - 1, (int) std::floor (uiBeat.load() / (L / (double) P->chordAt.size())));
-        const long k0 = (long) std::floor (p0 / L) - 1, k1 = (long) std::floor (p1 / L) + 1;
+        const long k0 = cz ? 0 : (long) std::floor (p0 / L) - 1, k1 = cz ? 0 : (long) std::floor (p1 / L) + 1; canz.dove (TT.get(), juce::jmax (0.0, p0)); if (cz) { uiBeat = canz.uiSez.load() == canz.uiVista.load() ? canz.uiQui.load() : -1.0; uiSlot = -1; }
         for (int pass = 0; pass < 2; ++pass)
             for (long k = k0; k <= k1; ++k)
             {
@@ -413,7 +430,7 @@ void Processor::loadPreset (int i)
     for (auto& kv : P[(size_t) i].p) { const juce::String k (kv.first); if (k == "glide" || k == "len" || k == "ghost") setV (kv.first, kv.second); }   // il preset vince sullo stile
     if (! P[(size_t) i].prog.empty()) setProg (P[(size_t) i].prog); if (*P[(size_t) i].tl) setGiro (P[(size_t) i].prog.empty() ? songCells (P[(size_t) i].tl) : parseTl (P[(size_t) i].tl)); setSeed (P[(size_t) i].prog.empty() ? i * 37 + 11 : 1); apvts.state.setProperty ("slotOv", "", &undo); apvts.state.setProperty ("slotOff", "", &undo); hold.reset();
     apvts.state.setProperty ("trim", P[(size_t) i].prog.empty() ? 1 : 0, &undo);
-    curPreset = i; presetName = juce::String (P[(size_t) i].name).fromFirstOccurrenceOf (" | ", false, false);
+    canz.azzera (true); curPreset = i; presetName = juce::String (P[(size_t) i].name).fromFirstOccurrenceOf (" | ", false, false);
     regenerate();
 }
 bool Processor::savePresetFile (const juce::File& f)

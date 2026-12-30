@@ -4,6 +4,7 @@
 #include "BassSynth.h"
 #include "JpLink.h"
 #include "MoodSongs.h"
+#include "Canzone.h"
 #include "GtrDuo.h"
 
 namespace bss
@@ -56,9 +57,14 @@ public:
     BSettings settings() const;
     juce::String settingsKey() const;
     void regenerate();
-    std::shared_ptr<const Part> part() const { return std::atomic_load (&partPtr); }
+    std::shared_ptr<const Part> part() const { return std::atomic_load (&partPtr); }   // quella che si vede: il rit o la sezione scelta
+    // SEZIONI (Canzone.h): il rit, e quello che ne nasce
+    std::shared_ptr<const Part> mainPart() const { return std::atomic_load (&mainPtr); }
+    bool mainEdited() const { return apvts.state.getProperty ("edit").toString().isNotEmpty() && apvts.state.getProperty ("editKey").toString() == settingsKey(); }
+    Part sezBase (const Cells& giro, int bars) const; void sezFeel (Part&) const; bool sezPlace (Ev&) const; bool sezCanto() const; int sezWho() const; void sezRange (int& lo, int& hi) const;
+    juce::String testo (const Part&) const; void leggi (const juce::String&, Part&) const; juce::File exportCanzone (bool wav, int cosa = -1);
     void commitEdit (const Part&); void clearEdit();
-    bool edited() const { return apvts.state.getProperty ("edit").toString().isNotEmpty() && apvts.state.getProperty ("editKey").toString() == settingsKey(); }
+    bool edited() const { return canz.sez() == SZ_RIT ? mainEdited() : canz.corretta (canz.sez()); }
     juce::File exportMidi(); juce::String clipName() const;
 
     // PEZZI COMUNI, GENERE e SPAZIO
@@ -70,6 +76,7 @@ public:
     juce::String presetName { "Init" }; int curPreset = 0; std::atomic<float> trimDb { 0.0f };   // pezzi per mood: 808 e synth alla misura di Guitar e Piano
     std::atomic<double> uiBeat { -1 }, uiBpm { 120 }; std::atomic<bool> uiPlaying { false }; std::atomic<int> uiSlot { -1 };
     BassVoice syn; std::atomic<bool> allOffReq { false };
+    Canzone<Processor> canz { *this };
     // SEGUI GUITAR
     bool following() const { return (bool) apvts.state.getProperty ("follow", false); }
     void setFollow (bool on); bool pullGuitar(); juce::String linkStatus;
@@ -80,7 +87,7 @@ private:
     void handleAsyncUpdate() override { regenerate(); }
     void parameterChanged (const juce::String&, float) override { triggerAsyncUpdate(); }
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override { triggerAsyncUpdate(); }
-    std::shared_ptr<const Part> partPtr;
+    std::shared_ptr<const Part> partPtr, mainPtr, expo; std::shared_ptr<const Part> outPart() const { return expo != nullptr ? expo : part(); }
     void timerCallback() override; juce::int64 lastLinkStamp = 0; juce::String lastLinkSig;
     double sr = 48000, ownPpq = 0, lastEnd = -1;
     struct Pend { double end; int note; }; std::array<Pend, 64> pend {}; int np = 0; int held = 0;

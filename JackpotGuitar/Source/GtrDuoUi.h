@@ -8,6 +8,60 @@ namespace gtr
 inline juce::String Uu (const char* s) { return juce::String::fromUTF8 (s); }
 inline void duoChip (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& t, bool on, juce::Colour c, float fs, bool hov) { jlook::button (g, r, c, on, hov, t, jkit::uf (fs * 0.92f)); }
 
+// gli accordi di una sezione, sopra il piano roll
+inline void accordiSez (juce::Graphics& g, const Part& P, juce::Rectangle<float> roll)
+{
+    const double L = P.len(); for (int i = 0; i < (int) P.chordAt.size() && i < (int) P.chords.size(); ++i) { const double a = P.chordAt[(size_t) i], b = slotFine (P, i); const float x = roll.getX() + (float) (a / L) * roll.getWidth(), x2 = roll.getX() + (float) (b / L) * roll.getWidth(); const juce::Rectangle<float> cr (x + 1, roll.getY() - 22, juce::jmax (4.0f, x2 - x - 2), 18); const auto& ch = P.chords[(size_t) i]; g.setColour ((ch.borrowed ? jkit::C::red : jkit::C::amber).withAlpha (0.5f)); g.fillRect (cr.withTop (cr.getBottom() - 1.5f)); if (cr.getWidth() > 18) { g.setFont (jkit::uf (juce::jlimit (6.5f, 10.0f, cr.getWidth() / juce::jmax (2.0f, (float) ch.name.length() * 0.7f)))); g.setColour (ch.borrowed ? jkit::C::red : jkit::C::amber); g.drawText (ch.name, cr.reduced (3, 0), juce::Justification::centredLeft, false); } if (i > 0) { g.setColour (jkit::C::amber.withAlpha (0.2f)); g.fillRect (x, roll.getY(), 1.0f, roll.getHeight()); } }
+}
+// la riga delle sezioni, sopra il piano roll: quale si vede, fissarla, la forma, la canzone intera
+template <class Ed> struct SezBar
+{
+    Ed& ed; explicit SezBar (Ed& e) : ed (e) {} juce::Rectangle<float> r, tab[kSez], fixR, formaR, songR, tuttaR; int hov = -1;
+    void place (float x, float y, float w)
+    {
+        r = { x, y, w, 24 }; const float destra = 252, tw = (w - destra - 10) / (float) kSez; for (int i = 0; i < kSez; ++i) tab[i] = { x + (float) i * tw, y, tw, 24 };
+        float q = x + w - destra; fixR = { q, y, 48, 24 }; q += 51; formaR = { q, y, 62, 24 }; q += 65; songR = { q, y, 66, 24 }; q += 69; tuttaR = { q, y, x + w - q, 24 };
+    }
+    int at (juce::Point<float> p) const { for (int i = 0; i < kSez; ++i) if (tab[i].contains (p)) return i; return fixR.contains (p) ? 10 : formaR.contains (p) ? 11 : songR.contains (p) ? 12 : tuttaR.contains (p) ? 13 : -1; }
+    void paint (juce::Graphics& g, juce::Colour acc)
+    {
+        auto& cz = ed.proc.canz; const auto whole = tab[0].getUnion (tab[kSez - 1]); g.setColour (jkit::C::bg.withAlpha (0.6f)); g.fillRoundedRectangle (whole, 5); const int cur = cz.sez(), now = cz.suona() && ed.proc.uiPlaying.load() ? cz.uiSez.load() : -1;
+        for (int i = 0; i < kSez; ++i)
+        {
+            const auto t = tab[i].reduced (1.5f); const bool on = i == cur; if (on) { g.setColour (acc); g.fillRoundedRectangle (t, 4); } else if (hov == i) { g.setColour (acc.withAlpha (0.16f)); g.fillRoundedRectangle (t, 4); }
+            g.setColour (on ? jkit::C::bg : now == i ? acc : jkit::C::text.withAlpha (0.8f)); g.setFont (jkit::uf (9.5f)); g.drawText (sezName (i), t, juce::Justification::centred, false);
+            if (cz.fissa (i)) { g.setColour (on ? jkit::C::bg : jkit::C::green); g.fillRoundedRectangle (t.getX() + 4, t.getY() + 5, 3, t.getHeight() - 10, 1.5f); }   // fissata
+            else if (i != SZ_RIT ? cz.corretta (i) : ed.proc.mainEdited()) { g.setColour (on ? jkit::C::bg : jkit::C::amber); g.fillRect (t.getX() + 5, t.getCentreY() - 1, 5.0f, 2.0f); }   // corretta a mano
+            if (now == i) { const auto T = cz.tutta(); double L = 32; if (T != nullptr) for (auto& z : T->pz) if (z.sez == i) L = z.giro; const float x = (float) juce::jlimit (0.0, 1.0, cz.uiQui.load() / juce::jmax (1.0, L)); g.setColour (on ? jkit::C::bg : acc); g.fillRect (t.getX() + 4, t.getBottom() - 3, (t.getWidth() - 8) * x, 2.0f); }
+        }
+        duoChip (g, fixR, "FISSA", cz.fissa (cur), jkit::C::green, 8.5f, hov == 10); duoChip (g, formaR, Uu ("FORMA \xe2\x96\xbe"), false, jkit::C::amber, 8.5f, hov == 11); duoChip (g, songR, "CANZONE", cz.suona(), jkit::C::red, 8.5f, hov == 12); duoChip (g, tuttaR, Uu ("\xe2\x87\xa2 TUTTA"), ed.dragging && hov == 13, jkit::C::violet, 8.5f, hov == 13);
+    }
+    void vuota (juce::Graphics& g, juce::Rectangle<float> roll, const Part& P, const char* chi)
+    { if (ed.proc.canz.sez() == SZ_RIT || ! P.ev.empty()) return; g.setFont (jkit::uf (12.0f)); g.setColour (jkit::C::dim); g.drawText (Uu ("Qui ") + Uu (chi) + Uu (" tace, per lasciare spazio agli altri. VARIA per farlo entrare."), roll, juce::Justification::centred, false); }
+    bool down (juce::Point<float> p)
+    {
+        auto& cz = ed.proc.canz; const int k = at (p); if (k < 0) return false; if (k < kSez) { if (k != cz.sez()) { ed.sel.clear(); ed.selSig.clear(); ed.gridEdit = false; cz.vai (k); } }
+        else if (k == 10) { if (cz.sez() != SZ_RIT || cz.fissa (SZ_RIT)) { ed.proc.undo.beginNewTransaction(); cz.fissaOno (cz.sez()); } else { ed.info = Uu ("Il RIT e' il preset: per tenerlo salvalo con il browser. FISSA serve alle altre sezioni."); } } else if (k == 11) menu(); else if (k == 12) cz.setSuona (! cz.suona()); ed.repaint(); return true;
+    }
+    bool isDrag (juce::Point<float> d0) const { return tuttaR.contains (d0); }
+    void menu()
+    {
+        const auto f = ed.proc.canz.forma(); juce::PopupMenu m; int tot = 0; for (auto& x : f) tot += x.second; m.addSectionHeader (Uu ("La canzone: ") + juce::String (tot) + " battute"); auto parti = [] (juce::PopupMenu& q, int base) { for (int s = 0; s < kSez; ++s) q.addItem (base + s, sezName (s)); };
+        for (int i = 0; i < (int) f.size(); ++i) { juce::PopupMenu q; int k = 0; for (int b : { 2, 4, 8, 12, 16, 24 }) q.addItem (1000 + i * 40 + k++, juce::String (b) + " battute", true, f[(size_t) i].second == b); q.addSeparator(); juce::PopupMenu c, d; parti (c, 1000 + i * 40 + 10); parti (d, 1000 + i * 40 + 20); q.addSubMenu ("Cambia in", c); q.addSubMenu ("Aggiungi dopo", d); q.addItem (1000 + i * 40 + 30, "Togli", f.size() > 1); m.addSubMenu (juce::String (i + 1) + ".  " + sezName (f[(size_t) i].first) + "  " + juce::String (f[(size_t) i].second), q); }
+        m.addSeparator(); m.addItem (900, "Torna alla forma del genere");
+        juce::Component::SafePointer<Ed> sp (&ed); m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&ed).withTargetScreenArea (ed.localAreaToGlobal ((formaR * ed.scaler.s).toNearestInt())), [this, sp, f] (int r) { if (sp != nullptr && r > 0) scegli (f, r); });
+    }
+    void scegli (Forma f, int r)
+    {
+        if (r == 900) ed.proc.canz.put ("forma", ""); else { const int i = (r - 1000) / 40, k = (r - 1000) % 40; if (i < 0 || i >= (int) f.size()) return; static const int bt[6] = { 2, 4, 8, 12, 16, 24 }; if (k < 6) f[(size_t) i].second = bt[k]; else if (k >= 10 && k < 10 + kSez) f[(size_t) i].first = k - 10; else if (k >= 20 && k < 20 + kSez) f.insert (f.begin() + i + 1, { k - 20, sezBars (k - 20, 8) }); else if (k == 30 && f.size() > 1) f.erase (f.begin() + i); ed.proc.canz.put ("forma", scriviForma (f)); } ed.repaint();
+    }
+    juce::String move (juce::Point<float> p)
+    {
+        const int h = at (p); if (h != hov) { hov = h; ed.repaint(); } if (h < 0) return {}; static const char* t[kSez] = { "INTRO: il motivo del rit, spezzato o tenuto, prima che entri tutto.", "STROFA: il giro del rit con meno note, e risposte brevi nei buchi. Lascia posto alla voce.", "PRE: il motivo si stringe e sale, poi si ferma prima del rit.", "RIT: la parte del preset. Tutte le altre sezioni nascono da queste note, anche se le correggi a mano.", "BRIDGE: gli stessi accordi in un altro ordine, il motivo girato al contrario.", "OUTRO: torna a casa e si spegne." };
+        if (h < kSez) return Uu (t[h]) + (h == ed.proc.canz.sez() && h != SZ_RIT ? Uu ("  VARIA ne scrive un'altra.") : juce::String());
+        return h == 10 ? Uu ("Tiene questa sezione com'e', anche se poi vari il rit o cambi suonata. Vale finche' il giro e la tonalita' restano gli stessi.") : h == 11 ? Uu ("In che ordine vanno le sezioni e quante battute durano. Il genere ne propone una.") : h == 12 ? Uu ("Accesa: con il play della DAW si sente la canzone intera, dalla battuta 1. Spenta: gira solo la sezione scelta.") : Uu ("Trascina nella traccia la canzone intera, tutte le sezioni in fila.");
+    }
+};
 template <class Ed> struct ChordBar
 {
     Ed& ed; bool strums; const char* const* sn; bool showNumerals = true;
@@ -51,6 +105,11 @@ template <class Ed> struct ChordBar
     // sopra il piano roll
     void paintRoll (juce::Graphics& g, const Part& P, juce::Rectangle<float> roll, juce::Point<float> mouse)
     {
+        if (ed.proc.canz.sez() != SZ_RIT)
+        {   // in una sezione gli accordi si leggono soltanto: nascono dal giro del rit
+            labels.clear(); accordiSez (g, P, roll);
+            return;
+        }
         labels.clear(); const auto c = cells(); const int n = (int) c.size(); if (n == 0) return; const auto S = gs(); const double L = P.len(); double t = 0; auto bx = [&] (double b) { return roll.getX() + (float) (b / L) * roll.getWidth(); };
         for (int i = 0; t < L - 0.05 && i < 512; ++i)
         {

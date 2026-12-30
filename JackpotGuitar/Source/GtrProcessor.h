@@ -6,6 +6,7 @@
 #include "JpLink.h"
 #include "GtrListen.h"
 #include "MoodSongs.h"
+#include "Canzone.h"
 #include "GtrDuo.h"
 
 namespace gtr
@@ -66,7 +67,12 @@ public:
     void aCaso();           // A CASO: tutto nuovo tranne tonalita', scala, lunghezza e suono
     Settings settings() const;
     void regenerate();      // subito (thread dei messaggi o test)
-    std::shared_ptr<const Part> part() const { return std::atomic_load (&partPtr); }
+    std::shared_ptr<const Part> part() const { return std::atomic_load (&partPtr); }   // quella che si vede: il rit o la sezione scelta
+    // SEZIONI (Canzone.h): il rit, e quello che ne nasce
+    std::shared_ptr<const Part> mainPart() const { return std::atomic_load (&mainPtr); }
+    bool mainEdited() const { return apvts.state.getProperty ("edit").toString().isNotEmpty() && apvts.state.getProperty ("editKey").toString() == settingsKey(); }
+    Part sezBase (const Cells& giro, int bars) const; void sezFeel (Part&) const; bool sezPlace (Ev&) const; bool sezCanto() const; int sezWho() const; void sezRange (int& lo, int& hi) const;
+    juce::String testo (const Part&) const; void leggi (const juce::String&, Part&) const; juce::File exportCanzone (bool wav, int cosa = -1);
     juce::File exportMidi (int layer = -1);   // -1 tutto (in composizione: una traccia per strato), -2 composizione in una traccia sola
     juce::File exportWav (int layer = -1);    // la chitarra interna suonata offline (48 kHz, 24 bit); -1 tutto
     int soloLayer = -1; bool fmtWav = false;
@@ -74,7 +80,7 @@ public:
     juce::String settingsKey() const;
     void commitEdit (const Part&);
     void clearEdit();
-    bool edited() const { return apvts.state.getProperty ("edit").toString().isNotEmpty() && apvts.state.getProperty ("editKey").toString() == settingsKey(); }
+    bool edited() const { return canz.sez() == SZ_RIT ? mainEdited() : canz.corretta (canz.sez()); }
     void rerollLayer (int layer);
     // accordi del piano roll: cambiati o spostati solo in quello slot (il giro sopra resta il riferimento)
     std::map<int, int> slotMap (const char* id) const;
@@ -100,6 +106,7 @@ public:
     std::atomic<int> uiSlot { -1 };
     std::array<Strings, 3> syn;   // tre chitarre (in composizione: base a sinistra, arpeggio a destra, lead al centro)
     std::atomic<bool> allOffReq { false };
+    Canzone<Processor> canz { *this };
     bool linkOut = true; juce::String lastLinkSig;   // il giro condiviso con Bass
 
 private:
@@ -107,7 +114,7 @@ private:
     void handleAsyncUpdate() override { regenerate(); }
     void parameterChanged (const juce::String& id, float) override;
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override { triggerAsyncUpdate(); }
-    std::shared_ptr<const Part> partPtr;
+    std::shared_ptr<const Part> partPtr, mainPtr, expo; std::shared_ptr<const Part> outPart() const { return expo != nullptr ? expo : part(); }
     double sr = 48000, ownPpq = 0, lastEnd = -1, genBpm = 120; int maxBlock = 512;
     struct Pend { double end; int ch, note, str; };
     std::array<Pend, 256> pend {}; int np = 0;

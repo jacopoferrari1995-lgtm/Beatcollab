@@ -318,6 +318,10 @@ int main (int argc, char** argv)
         }
         gtr::partsDir().deleteRecursively(); gtr::partsDir() = dir0;
     }
+    if (mode == "sezioni" || mode == "all") bad += gtr::sezCheck (mk, presets(), argc > 2 ? juce::String (argv[2]) : juce::String(), argc > 2);
+    if (mode == "canzone" || mode == "all") bad += gtr::canzCheck (mk, presets());
+    if (mode == "forma") { gtr::formaDump (mk, presets(), argv[2]); return 0; }
+    if (mode == "canta") { for (int i = 0; i < (int) presets().size(); ++i) if (juce::String (presets()[(size_t) i].name) == argv[2]) { auto p = mk (i); if (argc > 5) p->canz.put ("forma", argv[5]); return gtr::cantaWav (*p, std::atof (argv[3]), juce::File (argv[4])) ? 0 : 1; } return 1; }
     if (mode == "songs" || mode == "all") bad += gtr::songCheck (mk, presets(), mode == "songs");
     if (mode == "duo")
     {   // duo <preset> <bpm> <uscita.wav> <midi da ascoltare o -> <relazione> [parametro valore]...
@@ -376,6 +380,8 @@ int main (int argc, char** argv)
     {
         auto p = mk (std::getenv ("JPRE") ? std::atoi (std::getenv ("JPRE")) : 7);
         if (auto* e = std::getenv ("JEAR")) { p->duo.hearFile (juce::File (e)); p->regenerate(); }
+        if (auto* e = std::getenv ("JNAME")) for (int i = 0; i < (int) presets().size(); ++i) if (juce::String (presets()[(size_t) i].name) == e) p->loadPreset (i);
+        if (auto* e = std::getenv ("JSEZ")) { p->regenerate(); p->canz.vai (std::atoi (e)); p->regenerate(); if (std::getenv ("JFIX")) p->canz.fissaOno (gtr::SZ_STROFA); if (std::getenv ("JSONG")) { p->canz.setSuona (true); p->regenerate(); p->uiPlaying = true; p->canz.uiSez = gtr::SZ_RIT; p->canz.uiQui = 14.0; } }
         std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor()); ed->setSize (Editor::W, Editor::H); if (std::getenv ("JOVER")) dynamic_cast<Editor*> (ed.get())->ear.over = true;
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
         juce::File f ("/tmp/piano_ui.png"); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat png; png.writeImageToStream (img, os);

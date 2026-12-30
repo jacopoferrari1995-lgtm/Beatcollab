@@ -54,7 +54,7 @@ public:
     juce::Point<float> downPos; juce::Rectangle<float> marquee; int rollLo = 40, rollHi = 76; int snapIdx = 0, editLayer = 2;
     // striscia degli accordi e pannello ASCOLTA (GtrDuoUi.h)
     static const char* const* strumNames() { static const char* n[kStrums] = { "AUTO", "INSIEME", "GIU' VELOCE", "GIU' LENTA", "SU VELOCE", "SU LENTA", "UNA ALLA VOLTA" }; return n; }
-    ChordBar<Editor> bar { *this, true, strumNames() }; EarBar<Editor> ear { *this }; int who() const { return W_GUITAR; }
+    ChordBar<Editor> bar { *this, true, strumNames() }; EarBar<Editor> ear { *this }; SezBar<Editor> sezB { *this }; int who() const { return W_GUITAR; }
     bool isInterestedInFileDrag (const juce::StringArray& f) override { return EarBar<Editor>::isMidi (f); }
     void fileDragEnter (const juce::StringArray&, int, int) override { ear.over = ! dragging; repaint(); } void fileDragExit (const juce::StringArray&) override { ear.over = false; repaint(); }
     void filesDropped (const juce::StringArray& f, int, int) override { ear.over = false; for (auto& x : f) if (x.endsWithIgnoreCase (".mid") || x.endsWithIgnoreCase (".midi")) { proc.duo.hearFile (juce::File (x)); break; } repaint(); }

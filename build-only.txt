@@ -1,4 +1,3 @@
-JackpotGrab
 JackpotBass
 JackpotGuitar
 JackpotPiano

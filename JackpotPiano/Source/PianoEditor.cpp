@@ -72,7 +72,7 @@ void Editor::resized()
     styleR = { 204, 344, 150, 26 }; voiceR = { 358, 344, 150, 26 }; secR = { 512, 344, 168, 26 }; secDiceR = { 684, 344, 26, 26 };
     ritR = { 716, 344, 118, 26 }; ritDiceR = { 836, 344, 24, 26 };
     rotR = { 520, 376, 96, 24 }; writeR = { 620, 376, 76, 24 }; gridBtnR = { 700, 376, 144, 24 };
-    rollR = { 204, 424, 640, 212 };
+    rollR = { 204, 456, 640, 180 }; sezB.place (204, 404, 640);
     dragR = { 866, 344, 206, 46 }; fmtR = { 1076, 344, 62, 46 }; for (int i = 0; i < 3; ++i) spazioR[i] = { 866.0f + i * 92, 444, 88, 20 };
     for (int i = 0; i < 4; ++i) handR[i] = { 866.0f + i * 69, 394, 65, 20 };
     genR = { 866, 418, 88, 22 }; varR = { 958, 418, 88, 22 }; rndR = { 1050, 418, 88, 22 };
@@ -161,6 +161,8 @@ void Editor::drawRoll (juce::Graphics& g, const Part& P)
     for (double b = 0; b <= L + 1e-6; b += gd) { const bool bar = std::abs (std::fmod (b, 4.0)) < 1e-6, beat = std::abs (b - std::round (b)) < 1e-6; g.setColour (C::dim.withAlpha (bar ? 0.5f : beat ? 0.2f : 0.07f)); g.fillRect (bx (b, L), r.getY(), 1.0f, r.getHeight()); }
     ear.paintRef (g, r, rollLo, rollHi, L);
     chordLabels.clear();
+    if (proc.canz.sez() != gtr::SZ_RIT) gtr::accordiSez (g, P, r);
+    else
     {
         const auto cells = cd.moved ? cd.prev : proc.giro(); const int nc = (int) cells.size(); Settings gs; gs.key = S.key; gs.scale = S.scale; gs.genre = S.genre; gs.color = effColor (S);
         double t = 0;
@@ -187,6 +189,7 @@ void Editor::drawRoll (juce::Graphics& g, const Part& P)
         if (isSel[i]) { g.setColour (C::text); g.drawRect (nr.expanded (1), 1.5f); }
     }
     if (editMode == 3) { g.setColour (C::text.withAlpha (0.15f)); g.fillRect (marquee); g.setColour (C::text.withAlpha (0.6f)); g.drawRect (marquee, 1.0f); }
+    sezB.vuota (g, r, P, "il piano");
     const double pb = proc.uiBeat.load();
     if (pb >= 0) { g.setColour (C::text); g.fillRect (bx (pb, L), r.getY() - 2, 1.5f, r.getHeight() + 4); }
 }
@@ -319,6 +322,7 @@ void Editor::paint (juce::Graphics& g)
             chipBtn (g, writeR, U ("SCRIVI"), S.fig == kPFigLibera, C::violet, 9, hoverId == 287);
             chipBtn (g, gridBtnR, gridEdit ? U ("TORNA AL PIANO ROLL") : U ("DISEGNA LA FIGURA"), gridEdit, C::violet, 9, hoverId == 285);
         }
+        sezB.paint (g, C::green);
         if (gridEdit && m == P_ARPEGGIO) drawGrid (g); else if (P != nullptr) drawRoll (g, editing ? edPart : *P);
         const auto c = dragging ? C::green : C::amber;
         jlook::button (g, dragR, c, dragging, hoverId == 230, "", jkit::uf (10));
@@ -567,6 +571,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
     auto tog = [this] (const char* id) { proc.setV (id, proc.v (id) > 0.5f ? 0.0f : 1.0f); repaint(); };
     const int md = proc.vi ("mode");
     for (int i = 0; i < 12; ++i) if (keyR[i].contains (p)) { proc.setV ("key", (float) i); proc.curPreset = -1; repaint(); return; }
+    if (sezB.down (p)) return;
     for (int i = 0; i < kScales; ++i) if (scaleR[i].contains (p)) { proc.setV ("scale", (float) i); proc.curPreset = -1; repaint(); return; }
     if (halfR.contains (p)) { proc.undo.beginNewTransaction(); proc.setV ("half", proc.v ("half") > 0.5f ? 0.0f : 1.0f); repaint(); return; }
     if (genreR.contains (p)) { genreMenu(); return; }
@@ -714,8 +719,8 @@ void Editor::mouseDrag (const juce::MouseEvent& e)
         }
         storeSig (edPart); repaint(); return;
     }
-    if (dragging || e.getDistanceFromDragStart() < 6 || ! (dragR.contains (d0) || fmtR.contains (d0))) return;
-    auto f = proc.fmtWav ? proc.exportWav (proc.hand) : proc.exportMidi (proc.hand); if (! f.existsAsFile()) return;
+    const bool tutta = sezB.isDrag (d0); if (dragging || e.getDistanceFromDragStart() < 6 || ! (tutta || dragR.contains (d0) || fmtR.contains (d0))) return;
+    auto f = tutta ? proc.exportCanzone (proc.fmtWav, proc.hand) : proc.fmtWav ? proc.exportWav (proc.hand) : proc.exportMidi (proc.hand); if (! f.existsAsFile()) return;
     dragging = true; repaint();
     juce::Component::SafePointer<Editor> sp (this);
     performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this, [sp] { if (sp != nullptr) { sp->dragging = false; sp->repaint(); } });
@@ -806,6 +811,7 @@ void Editor::mouseMove (const juce::MouseEvent& e)
     if (hs >= 0) ni = U ("Clic: accordo, colore, durata, strum. Trascina: arriva prima o dopo (Alt = 1/32). Bordo destro: durata.");
     bool edge = false; if (hs >= 0) { const auto c = proc.giro(); const auto r = cellRect (c, hs); edge = p.x > r.getRight() - juce::jlimit (3.0f, 8.0f, r.getWidth() * 0.25f); }
     for (auto& cl : chordLabels) if (cl.first.contains (p)) { ni = U ("Clic: cambia l'accordo. Trascina: anticipa o ritarda. Bordo destro: durata. Vale per ogni ripetizione del giro (nel menu puoi renderle indipendenti)."); edge |= p.x > cl.first.getRight() - juce::jlimit (3.0f, 8.0f, cl.first.getWidth() * 0.25f); }
+    if (const auto sz = sezB.move (p); sz.isNotEmpty()) ni = sz;
     if (rollR.contains (p) && ! gridEdit) ni = U ("Clic seleziona (Maiusc aggiunge), trascina sposta, bordo destro allunga, doppio clic aggiunge o toglie, rotella = forza, frecce = grado / griglia, Canc cancella.");
     if (etip.isNotEmpty()) ni = etip;
     if (ni != info) { info = ni; repaint(); }
