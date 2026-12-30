@@ -328,7 +328,7 @@ void Editor::paint (juce::Graphics& g)
         jlook::button (g, dragR, c, dragging, hoverId == 230, "", jkit::uf (10));
         g.setFont (jkit::uf (12.5f)); g.setColour (c); g.drawText (proc.fmtWav ? U ("TRASCINA IL WAV") : U ("TRASCINA IL MIDI"), dragR.withHeight (24).translated (0, 4), juce::Justification::centred);
         static const char* hn[4] = { "", " - mano sinistra", " - mano destra", " - solo melodia" };
-        g.setFont (jkit::mf (9.0f)); g.setColour (C::dim); g.drawText (juce::String (barsOf (proc.vi ("bars"))) + U (" battute") + U (hn[proc.hand + 1]), dragR.withTrimmedTop (28).withHeight (14), juce::Justification::centred);
+        g.setFont (jkit::mf (9.0f)); g.setColour (C::dim); g.drawText ((proc.canz.sez() == gtr::SZ_RIT ? juce::String() : juce::String (gtr::sezName (proc.canz.sez())) + ", ") + juce::String (proc.part()->bars) + U (" battute") + U (hn[proc.hand + 1]), dragR.withTrimmedTop (28).withHeight (14), juce::Justification::centred);
         {
             const auto fc = proc.fmtWav ? C::green : C::violet;
             jlook::button (g, fmtR, fc, proc.fmtWav, hoverId == 238, "", jkit::uf (10));

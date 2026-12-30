@@ -478,7 +478,7 @@ void Editor::paint (juce::Graphics& g)
             }
             g.setFont (jkit::mf (9.5f)); g.setColour (C::dim);
             const int nb = barsOf (proc.vi ("bars"));
-            g.drawText (juce::String (nb) + " battute" + (m == COMPOSIZIONE ? (proc.fmtWav ? U (" - le tre chitarre") : U (" - una traccia a chitarra")) : (proc.fmtWav ? U (" - audio 24 bit") : U (" - nella traccia"))), dragR.withTrimmedTop (m == COMPOSIZIONE ? 31.0f : 44.0f).withHeight (14), juce::Justification::centred);
+            g.drawText ((proc.canz.sez() == gtr::SZ_RIT ? juce::String() : juce::String (gtr::sezName (proc.canz.sez())) + ", ") + juce::String (proc.part()->bars) + " battute" + (m == COMPOSIZIONE ? (proc.fmtWav ? U (" - le tre chitarre") : U (" - una traccia a chitarra")) : (proc.fmtWav ? U (" - audio 24 bit") : U (" - nella traccia"))), dragR.withTrimmedTop (m == COMPOSIZIONE ? 31.0f : 44.0f).withHeight (14), juce::Justification::centred);
             if (m == COMPOSIZIONE) { static const char* nm[4] = { "BASE", "ARPEG.", "LEAD", "UNITO" }; for (int i = 0; i < 4; ++i) chipBtn (g, layDragR[i], U ("\xe2\x87\xa2 ") + nm[i], false, i < 3 ? layerCol (i) : C::amber, 8.0f, hoverId == 260 + i); }
         }
         { static const char* sn[4] = { "GRIGLIA 1/16", "GRIGLIA 1/8", "GRIGLIA TERZINE", "GRIGLIA LIBERA" }; chipBtn (g, snapR, sn[snapIdx], false, C::violet, 9, hoverId == 270); }

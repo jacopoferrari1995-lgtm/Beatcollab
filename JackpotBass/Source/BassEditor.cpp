@@ -244,7 +244,7 @@ void Editor::paint (juce::Graphics& g)
         const auto c = dragging ? C::green : C::red;
         jlook::button (g, dragR, c, dragging, hoverId == 230, "", jkit::uf (10));
         g.setFont (jkit::uf (13)); g.setColour (c); g.drawText (U ("TRASCINA IL CLIP MIDI"), dragR.withHeight (26).translated (0, 5), juce::Justification::centred);
-        g.setFont (jkit::mf (9.5f)); g.setColour (C::dim); g.drawText (juce::String (barsOf (proc.vi ("bars"))) + U (" battute - nella traccia del tuo basso"), dragR.withTrimmedTop (31).withHeight (14), juce::Justification::centred);
+        g.setFont (jkit::mf (9.5f)); g.setColour (C::dim); g.drawText ((proc.canz.sez() == gtr::SZ_RIT ? juce::String() : juce::String (gtr::sezName (proc.canz.sez())) + ", ") + juce::String (proc.part()->bars) + U (" battute - nella traccia del tuo basso"), dragR.withTrimmedTop (31).withHeight (14), juce::Justification::centred);
         chipBtn (g, genR, U ("GENERA GIRO"), false, C::yellow, 9.5f, hoverId == 231); chipBtn (g, varR, U ("VARIA"), false, C::yellow, 9.5f, hoverId == 232); chipBtn (g, rndR, U ("A CASO"), false, C::red, 9.5f, hoverId == 237);
         { static const char* pn[3] = { "PIENA", "RADA", "RICAMATA" }; const int sp = proc.spazio(); for (int i = 0; i < 3; ++i) chipBtn (g, spazioR[i], U (pn[i]), sp == i, C::violet, 9.5f, hoverId == 320 + i); }
         chipBtn (g, playR, proc.v ("play") > 0.5f ? U ("\xe2\x96\xa0 FERMA") : U ("\xe2\x96\xb6 PROVA"), proc.v ("play") > 0.5f, C::green, 10, hoverId == 233);
