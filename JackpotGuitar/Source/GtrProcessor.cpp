@@ -20,11 +20,12 @@ static void addSongs (std::vector<GPreset>& v)
     {
         const auto& s = songOf (si);
         auto p = songBase (s); const auto t = songTok (s.g); const char m = (char) t[0][0]; const int n = t[0].substring (1).getIntValue(); int body = NYLON, vs = V_OPEN;
-        for (int i = 1; i < t.size(); ++i) switch (t[i][0]) { case 'n': body = NYLON; break; case 'a': body = ACUSTICA; break; case 'p': body = PULITA; break; case 'c': body = CRUNCH; break; case 'b': vs = V_BARRE; break; case 't': vs = V_TRIAD; break; case 'w': vs = V_POWER; break; case 'j': vs = V_JAZZ; break; default: break; }
+        for (int i = 1; i < t.size(); ++i) if (t[i].length() == 1) switch (t[i][0]) { case 'n': body = NYLON; break; case 'a': body = ACUSTICA; break; case 'p': body = PULITA; break; case 'c': body = CRUNCH; break; case 'b': vs = V_BARRE; break; case 't': vs = V_TRIAD; break; case 'w': vs = V_POWER; break; case 'j': vs = V_JAZZ; break; default: break; }
         const bool air = s.mood == SOGNANTE || s.mood == NOTTURNO || s.genre == CINEMA || s.genre == SHOEGAZE, lead = m == 'L';
         auto add = [&p] (const char* k, float x) { p.push_back ({ k, x }); };
         add ("mode", (float) (m == 'A' ? ACCORDI : m == 'R' ? RITMICA : m == 'F' ? ARPEGGIO : LEAD)); if (m == 'F') { add ("arpFig", (float) (kFigs0 + n)); add ("pat", 1); } else add ("pat", (float) n);
         add ("body", (float) body); add ("vstyle", (float) vs); add ("pos", lead ? 5.0f : vs == V_JAZZ || vs == V_TRIAD ? 5.0f : 2.0f); add ("ring", m == 'F' ? 0.8f : air ? 0.85f : 0.65f); add ("space", air ? 0.45f : body == CRUNCH ? 0.2f : 0.3f); add ("dyn", 0.65f); if (body == CRUNCH) add ("drive", 0.55f); if (lead) add ("tech", 0.4f);
+        for (int i = 1; i < t.size(); ++i) for (auto* k : { "strum", "density" }) if (t[i].startsWith (juce::String (k) + "=")) add (k, t[i].fromFirstOccurrenceOf ("=", false, false).getFloatValue());
         v.push_back ({ s.name, s.note, p, {}, s.giro });
     }
 }
@@ -265,7 +266,7 @@ void Processor::setSpazio (int sp)
     if (vi ("mode") == LEAD) { if (vi ("pat") == 11 + sp) setSeed ((juce::uint32) (Q.nextInt (0x7ffffff) | 1)); setV ("pat", (float) (11 + sp)); return; }
     setV ("mode", (float) ARPEGGIO); const int lo = kFigs0 + kGFrasi0 + (sp == 1 ? 0 : 6), n = sp == 1 ? 6 : 8, now = vi ("arpFig"); setV ("arpFig", (float) (now >= lo && now < lo + n ? lo + (now - lo + 1 + Q.nextInt (n - 1)) % n : lo + Q.nextInt (n))); setV ("arpRit", 0); setV ("arpRot", 0); if (v ("ring") < 0.7f) setV ("ring", 0.8f);
 }
-void Processor::vestiGenere() { juce::Random R ((juce::int64) seed() * 7919 + vi ("genre")); vesti (R); }
+void Processor::vestiGenere() { apvts.state.setProperty ("pezzo", "", &undo); juce::Random R ((juce::int64) seed() * 7919 + vi ("genre")); vesti (R); }
 void Processor::vesti (juce::Random& R)
 {
     if (const int sp = spazio(); sp > 0) { setSpazio (sp); return; }   // rada o ricamata resta tale anche col giro nuovo
@@ -319,7 +320,7 @@ void Processor::vesti (juce::Random& R)
     }
 }
 void Processor::aCaso()
-{
+{ apvts.state.setProperty ("pezzo", "", &undo);
     auto& R = juce::Random::getSystemRandom(); undo.beginNewTransaction();
     const bool lk = progLocked(); const auto keep = keepProg();
     struct Put { Processor& p; bool on; ProgKeep k; ~Put() { if (on) p.putProg (k); } } put { *this, lk, keep };
@@ -353,7 +354,7 @@ Settings Processor::settings() const
     S.mood = vi ("mood"); S.space = v ("rest");
     S.lyBase = lyBaseCode (vi ("lyBase"));
     S.slotOv = slotMap ("slotOv"); S.slotOff = slotMap ("slotOff"); if (hasTimeline()) { S.tl = giro(); S.slotOv.clear(); S.slotOff.clear(); }
-    S.ref = duo.ref; S.rel = vi ("rel"); S.relAmt = v ("relAmt") * (duo.samePiece() ? 0.35f : 1.0f);
+    S.ref = duo.ref; { const auto pz = apvts.state.getProperty ("pezzo").toString(); S.dritto = pz.isNotEmpty() ? ! pezzoTerzinato (pz) : S.ref != nullptr && terzine (S.ref->n) < 0; } S.rel = vi ("rel"); S.relAmt = v ("relAmt") * (duo.samePiece() ? 0.35f : 1.0f);
     S.lyArp = vi ("lyArp") - 1; S.lyLead = vi ("lyLead") - 1;
     S.seedB = seedOf ("seedB"); S.seedA = seedOf ("seedA"); S.seedL = seedOf ("seedL");
     S.arpFig = vi ("arpFig"); S.arpRit = vi ("arpRit"); S.grid = grid(); S.arpRot = vi ("arpRot");
@@ -372,7 +373,7 @@ juce::String Processor::settingsKey() const
       << "|" << f (S.density) << "|" << f (S.dyn) << "|" << f (S.strum) << "|" << f (S.human) << "|" << f (S.swing) << "|" << f (S.ring) << "|" << f (S.emb) << "|" << f (S.tech) << "|" << f (S.borrow) << "|" << f (S.vary) << "|" << S.octave << "|" << S.mood << "|" << f (S.space)
       << "|" << S.lyBase << "|" << S.lyArp << "|" << S.lyLead << "|" << (int) S.seed << "|" << (int) S.seedB << "|" << (int) S.seedA << "|" << (int) S.seedL << "|" << apvts.state.getProperty ("prog").toString()
       << "|" << S.arpFig << "|" << S.arpRit << "|" << apvts.state.getProperty ("grid").toString() << "|" << S.arpRot << "|" << S.figSeq << "|" << (int) S.half
-      << "|" << apvts.state.getProperty ("slotOv").toString() << "|" << apvts.state.getProperty ("slotOff").toString() << "|" << apvts.state.getProperty ("tl").toString() << "|" << duo.key();
+      << "|" << apvts.state.getProperty ("slotOv").toString() << "|" << apvts.state.getProperty ("slotOff").toString() << "|" << apvts.state.getProperty ("tl").toString() << "|" << duo.key(); if (S.dritto) k << "|d";
     return k;
 }
 static juce::String serialize (const Part& P)
@@ -709,7 +710,7 @@ void Processor::loadPreset (int i)
     }
     if (! P[(size_t) i].prog.empty()) setProg (P[(size_t) i].prog); if (*P[(size_t) i].tl) setGiro (P[(size_t) i].prog.empty() ? songCells (P[(size_t) i].tl) : parseTl (P[(size_t) i].tl)); setSeed (P[(size_t) i].prog.empty() ? i * 37 + 11 : 1);
     if (lk) putProg (keepP);
-    canz.azzera (true); curPreset = i; presetName = juce::String (P[(size_t) i].name).fromFirstOccurrenceOf (" | ", false, false);
+    canz.azzera (true); curPreset = i; apvts.state.setProperty ("pezzo", pieceName (P, i), &undo); presetName = juce::String (P[(size_t) i].name).fromFirstOccurrenceOf (" | ", false, false);
     regenerate();
 }
 bool Processor::savePresetFile (const juce::File& f)

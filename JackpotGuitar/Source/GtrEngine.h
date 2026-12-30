@@ -444,6 +444,7 @@ constexpr int kColors = 11;
 inline const char* colorName (int c) { static const char* n[kColors] = { "TRIADE", "SETTIMA", "NONA", "SUS / ADD9", "SUS2", "SUS4", "ADD9", "SESTA", "7SUS4", "UNDICESIMA", "6/9" }; return n[juce::jlimit (0, kColors - 1, c)]; }
 struct Settings
 {
+    bool dritto = false;                 // niente terzine: gli altri strumenti del pezzo suonano dritto
     std::vector<PCell> tl;               // il giro con le durate (se c'e' vince su prog, perBar, slotOv, slotOff)
     std::shared_ptr<const Ref> ref; int rel = 0; float relAmt = 0.7f;   // la parte che si ascolta e come si risponde
     int key = 9, scale = MINORE, genre = TRAP, mode = ARPEGGIO, pattern = 0, vstyle = V_OPEN, tuning = STANDARD;

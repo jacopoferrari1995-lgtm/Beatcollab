@@ -40,13 +40,38 @@ inline Cells giroSez (int sez, const Cells& main, int scale, int v)
     auto C = [] (std::initializer_list<std::pair<int, double>> l) { Cells c; for (auto& x : l) c.push_back ({ x.first, x.second, 0 }); return c; };
     switch (sez)
     {
-        case SZ_INTRO:  return v % 2 == 0 ? C ({ { first, 8 }, { mid, 8 } }) : expandCells (main, 16);
+        case SZ_INTRO:  return expandCells (main, 16);
         case SZ_STROFA: return v % 3 == 1 ? C ({ { first, 8 }, { mid, 8 }, { first, 8 }, { mid, 8 } }) : main;
         case SZ_PRE:    return v % 2 == 0 ? C ({ { pre1, 4 }, { pre2, 4 }, { dom, 8 } }) : C ({ { pre1, 8 }, { dom, 8 } });
         case SZ_BRIDGE: return v % 3 == 0 ? C ({ { far, 8 }, { other, 8 }, { home, 8 }, { dom, 8 } }) : v % 3 == 1 ? C ({ { far, 4 }, { other, 4 }, { home, 4 }, { dom, 4 }, { far, 4 }, { other, 4 }, { dom, 8 } }) : C ({ { other, 8 }, { far, 8 }, { other, 8 }, { dom, 8 } });
         case SZ_OUTRO:  return v % 2 == 0 ? C ({ { home, 8 }, { pre1, 4 }, { home, 4 } }) : C ({ { home, 16 } });
         default: return main;
     }
+}
+// ------------------------------------------------------------------------------------------------ gli intro: dieci modi di cominciare
+enum Intro { IN_CHITARRA, IN_PIANO, IN_BASSO, IN_STRATI, IN_SENZABASSO, IN_BOTTA, IN_CODA, IN_BATTITO, IN_SFOGLIA_P, IN_SFOGLIA_G, kIntro };
+struct IntroF { const char* name; const char* tip; const char* r[3][2]; };   // [strumento][prima volta, seconda volta]
+inline const IntroF& introOf (int i)
+{   // b = l'accordo sfogliato nota per nota
+    static const IntroF F[kIntro] = {
+        { "CHITARRA SOLA", "la chitarra fa il suo motivo da sola, gli altri si affacciano in fondo", { { "ffffffff", "ffffffff" }, { ".......p", "....h-fp" }, { "......r.", "h-..h-r." } } },
+        { "PIANO SOLO", "il piano fa il suo motivo da solo, gli altri si affacciano in fondo", { { "......r.", "h-..h-r." }, { ".......p", "....h-fp" }, { "ffffffff", "ffffffff" } } },
+        { "PARTE IL BASSO", "il basso fa la sua linea scoperta, poi si aggiungono gli altri", { { "....hhff", "ffffffff" }, { "ffffffff", "ffffffff" }, { "......r.", "h-h-ffff" } } },
+        { "A STRATI", "un motivo, poi un altro sopra, poi il basso", { { "ffffffff", "ffffffff" }, { "......ff", "ffffffff" }, { "....hhff", "ffffffff" } } },
+        { "SENZA BASSO", "il giro c'e' gia' tutto, ma sospeso: il basso entra con la strofa", { { "a-h-ffff", "ffffffff" }, { "........", ".......p" }, { "a-a-hhff", "ffffffff" } } },
+        { "BOTTA E RISPOSTA", "una battuta la chitarra, una battuta il piano", { { "ff..ff..", "ff..ff.r" }, { "a---a---", "h-h-h-fp" }, { "..ff..ff", "..ff..ff" } } },
+        { "DAL FONDO", "comincia dalle ultime battute del rit, come se la canzone girasse gia'", { { "hhffffff", "ffffffff" }, { "....h-fp", "h-h-ffff" }, { "h-h-hhff", "ffffffff" } } },
+        { "BATTITO", "una cella sola che si ripete e cresce", { { "ssssssSS", "ssssSSSS" }, { "a---a-a-", "h-h-hhSS" }, { "......r.", "h---h-r." } } },
+        { "PIANO SFOGLIATO", "gli accordi sul piano, una nota alla volta", { { ".....c..", "h---h--r" }, { ".......p", "a---a-fp" }, { "bbbbbbbb", "bbbbffff" } } },
+        { "CHITARRA SFOGLIATA", "gli accordi sulla chitarra, una nota alla volta", { { "bbbbbbbb", "bbbbffff" }, { "....a--p", "a---a-fp" }, { "......r.", "h---h--r" } } } };
+    return F[juce::jlimit (0, kIntro - 1, i)];
+}
+// quale intro: prima quelli tipici della famiglia (da un punto diverso per ogni pezzo), poi gli altri. gRado, pRado: quella parte ha troppo poche note per aprire da sola
+inline std::vector<int> introOrdine (int fam, juce::uint32 h, bool gRado, bool pRado)
+{
+    static const std::vector<int> T[kFam] = { { IN_CHITARRA, IN_STRATI, IN_CODA, IN_BOTTA, IN_PIANO, IN_SFOGLIA_G }, { IN_SFOGLIA_P, IN_SENZABASSO, IN_BASSO, IN_BOTTA, IN_PIANO, IN_CODA }, { IN_STRATI, IN_BATTITO, IN_SENZABASSO, IN_BASSO, IN_CODA }, { IN_SFOGLIA_G, IN_CHITARRA, IN_STRATI, IN_PIANO, IN_CODA, IN_SENZABASSO }, { IN_SFOGLIA_P, IN_PIANO, IN_SFOGLIA_G, IN_STRATI } };
+    auto bene = [&] (int f) { switch (f) { case IN_CHITARRA: case IN_STRATI: case IN_BATTITO: case IN_BOTTA: return ! gRado; case IN_PIANO: return ! pRado; case IN_SENZABASSO: case IN_CODA: return ! (gRado && pRado); default: return true; } };
+    const auto& t = T[juce::jlimit (0, kFam - 1, fam)]; std::vector<int> o, dopo; for (size_t i = 0; i < t.size(); ++i) { const int f = t[(i + h) % t.size()]; (bene (f) ? o : dopo).push_back (f); } for (int f = 0; f < kIntro; ++f) if (std::find (t.begin(), t.end(), f) == t.end()) (bene (f) ? o : dopo).push_back (f); o.insert (o.end(), dopo.begin(), dopo.end()); return o;
 }
 // ------------------------------------------------------------------------------------------------ chi fa cosa (Guitar, Bass, Piano)
 inline const char* ruolo (int fam, int sez, int who, int v)
@@ -61,7 +86,7 @@ inline const char* ruolo (int fam, int sez, int who, int v)
             { { "f.c-a---", "c.c.a---", "h-c-a---" }, { "a---a---", "a-------", "........" }, { "a---a---", "..c-a---", "h---a---" } } },
         {   // SOUL: il basso resta vivo, gli accordi si asciugano
             { { "...r...r", "a---c--r", "....f..r" }, { ".......p", "........", "a--pa--p" }, { "f-a-f-ar", "h-h-f--r", "a---a--r" } },
-            { { "..c...c...c...cr", "a---..c-a---...r", "h...h...h...h..r" }, { "f-hpf-hpf-hpf-fp", "a-p-a-p-a-p-a-fp", "h-h-f-hph-h-f-fp" }, { "h-a-h-a-h-a-h--r", "a-c-a-c-a-c-a-cr", "h---h---h-a-h--r" } },
+            { { "h---a---h---a-.r", "a---..c-a---...r", "h...h...h...h..r" }, { "f-hpf-hpf-hpf-fp", "a-p-a-p-a-p-a-fp", "h-h-f-hph-h-f-fp" }, { "h-a-h-a-h-a-h--r", "a-c-a-c-a-c-a-cr", "h---h---h-a-h--r" } },
             { { "a-a-a-ar", "h-h-ffsx", "..c...sx" }, { "f-f-f-Sx", "a-a-ssSx", "f-f-f-ax" }, { "f-f-ssax", "a-a-ffSx", "f-f-f-ar" } },
             { { "v.a.v..rv.a.v.vr", "f-c-f-q-f-c-f-qr", "a---a---v-v-v--r" }, { "a---a-p-a---a-hp", "a---a---a-p-a-fp", "h-p-h-p-v-p-v-fp" }, { "a---a---v-a-v-ar", "c-c-c-c-f-f-f-fr", "v-a-v-a-f-q-f-qr" } },
             { { "...ra---", "c---a---", "h-c-a---" }, { "a-p-a---", "a---a---", "h-p-a---" }, { "h-c-a---", "a---a---", "f-a-a---" } } },
@@ -93,7 +118,7 @@ inline const char* ruoloRit (int who, int v)
     const int k = ((v - 1) % 8 + 8) % 8; return who == W_BASS ? B[k] : who == W_PIANO ? G[(k + 3) % 8] : G[k];
 }
 // ------------------------------------------------------------------------------------------------ attrezzi
-struct SzIn { int sez = SZ_STROFA, who = W_GUITAR, key = 0, scale = 0, lo = 40, hi = 88; juce::uint32 seed = 1; int rip = 0; std::vector<int> motivo; };   // motivo: le prime note alte del rit; rip: quante volte la sezione e' gia' passata
+struct SzIn { int sez = SZ_STROFA, who = W_GUITAR, key = 0, scale = 0, lo = 40, hi = 88; juce::uint32 seed = 1; int rip = 0; std::vector<int> motivo; double bpm = 120; float swing = 0; int fam = F_SONG, v = 0; bool dritto = false; };   // motivo: le prime note alte del rit; rip: quante volte la sezione e' gia' passata
 inline int slotIn (const Part& P, double t) { int i = 0; while (i + 1 < (int) P.chordAt.size() && t + 1e-6 >= P.chordAt[(size_t) i + 1]) ++i; return i; }
 inline double slotFine (const Part& P, int i) { return i + 1 < (int) P.chordAt.size() ? P.chordAt[(size_t) i + 1] : P.len(); }
 inline bool toneOf (const Part& P, int s, int m) { if (s < 0 || s >= (int) P.chords.size()) return false; for (int t : P.chords[(size_t) s].tones) if (((t % 12) + 12) % 12 == ((m % 12) + 12) % 12) return true; return false; }
@@ -103,7 +128,7 @@ inline int passo (const Part& P, const std::array<bool, 12>& ss, int s, int m, i
 struct Gesto { std::vector<int> e; double t = 0, len = 0; int top = 0; float vel = 0, peso = 0; bool cambio = false; };
 inline std::vector<Gesto> gesti (const Part& P)
 {
-    std::vector<Gesto> g; std::map<int, int> gm; for (int i = 0; i < (int) P.ev.size(); ++i) { const auto& e = P.ev[(size_t) i]; int c = -1; if (e.grp > 0) { auto it = gm.find (e.grp); if (it != gm.end() && e.beat - g[(size_t) it->second].t < 0.6) c = it->second; } if (c < 0 && ! g.empty() && e.beat - g.back().t < 0.07) c = (int) g.size() - 1; if (c < 0) { c = (int) g.size(); g.push_back ({}); g.back().t = e.beat; } auto& G = g[(size_t) c]; G.e.push_back (i); G.top = juce::jmax (G.top, e.mute ? 0 : e.note); G.vel = juce::jmax (G.vel, e.vel); G.len = juce::jmax (G.len, e.len); if (e.grp > 0) gm[e.grp] = c; }
+    std::vector<Gesto> g; std::map<int, int> gm; for (int i = 0; i < (int) P.ev.size(); ++i) { const auto& e = P.ev[(size_t) i]; int c = -1; if (e.grp > 0) { auto it = gm.find (e.grp); if (it != gm.end() && e.beat - g[(size_t) it->second].t < 1.4) c = it->second; } if (c < 0 && ! g.empty() && e.beat - g.back().t < 0.07) c = (int) g.size() - 1; if (c < 0) { c = (int) g.size(); g.push_back ({}); g.back().t = e.beat; } auto& G = g[(size_t) c]; G.e.push_back (i); G.top = juce::jmax (G.top, e.mute ? 0 : e.note); G.vel = juce::jmax (G.vel, e.vel); G.len = juce::jmax (G.len, e.len); if (e.grp > 0) gm[e.grp] = c; }
     std::stable_sort (g.begin(), g.end(), [] (const Gesto& a, const Gesto& b) { return a.t < b.t; });
     for (size_t i = 0; i < g.size(); ++i)
     {
@@ -146,27 +171,49 @@ inline Part ripeti (const Part& p, int bars)
     }
     return O;
 }
+// un pezzo di una parte, da una battuta in poi
+inline Part taglia (const Part& p, int da, int bars)
+{
+    Part O = p; O.bars = bars; O.ev.clear(); O.bend.clear(); O.chokes.clear(); O.chords.clear(); O.voic.clear(); O.chordAt.clear(); const double a = da * 4.0, z = a + bars * 4.0; int first = -1;
+    for (size_t i = 0; i < p.chordAt.size() && i < p.chords.size(); ++i) if (slotFine (p, (int) i) > a + 0.01 && p.chordAt[i] < z - 0.01) { if (first < 0) first = (int) i; O.chordAt.push_back (juce::jmax (0.0, p.chordAt[i] - a)); O.chords.push_back (p.chords[i]); O.voic.push_back (i < p.voic.size() ? p.voic[i] : Voicing()); }
+    for (auto e : p.ev) if (e.beat >= a - 0.03 && e.beat < z - 0.03) { e.beat = juce::jmax (0.0, e.beat - a); e.len = juce::jmin (e.len, z - a - e.beat - 0.005); e.slot = juce::jlimit (0, juce::jmax (0, (int) O.chords.size() - 1), e.slot - juce::jmax (0, first)); O.ev.push_back (e); }
+    for (auto b : p.bend) if (b.beat >= a && b.beat < z) { b.beat -= a; O.bend.push_back (b); } for (auto c : p.chokes) if (c.beat >= a && c.beat < z) { c.beat -= a; O.chokes.push_back (c); } return O;
+}
+// risponde uno alla volta: chitarra e piano si danno il cambio ogni due battute, e a ogni variazione si scambiano
+inline juce::String turni (juce::String r, int who, int fam, int v, int sez)
+{
+    if (who == W_BASS || sez == SZ_INTRO || sez == SZ_OUTRO) return r; juce::String o; const int n = r.length(); int fatte = 0; for (int h = 0; h < n; ++h) { char c = (char) r[h]; if (c == 'r' || c == 'c' || c == 'p') { const bool mio = ((h / 4 + v + fam) % 2 == 0) == (who == W_GUITAR); if (! mio || (c == 'r' && ++fatte > 1)) { const char q = o.isEmpty() ? '.' : (char) o.getLastCharacter(); c = q == 'a' || q == '-' ? '-' : '.'; } } o << juce::String::charToString ((juce::juce_wchar) c); } return o;
+}
 // ------------------------------------------------------------------------------------------------ la lavorazione
 template <class Place> Part lavora (const Part& B, const char* role, const SzIn& in, Place place)
 {
     Part O = B; O.ev.clear(); O.bend.clear(); O.chokes.clear(); const auto ss = scaleSet (in.key, in.scale); const auto G = gesti (B); const int H = B.bars * 2, RL = (int) std::strlen (role); const double L = B.len(); int grp = 200000; Rng rng (in.seed * 2654435u + (juce::uint32) in.sez * 977u + (juce::uint32) in.who * 131u);
-    std::vector<char> code ((size_t) H, 'f'); for (int h = 0; h < H; ++h) code[(size_t) h] = role[h % RL];
+    std::vector<char> code ((size_t) H, 'f'); for (int h = 0; h < H; ++h) code[(size_t) h] = role[h % RL]; const int nG = (int) G.size();
     // la seconda volta non e' uguale alla prima: qualche vuoto si riempie, un'altra risposta
-    if (in.rip > 0) { int k = 0; for (int h = 1; h < H; ++h) if (code[(size_t) h] == '.' && ++k % 3 == (in.rip % 3) && in.sez == SZ_STROFA) code[(size_t) h] = in.who == W_BASS ? 'p' : 'c'; }
+    if (in.rip > 0 && in.who == (in.rip % 2 ? W_PIANO : W_GUITAR)) { int k = 0; for (int h = 1; h < H; ++h) if (code[(size_t) h] == '.' && ++k % 3 == (in.rip % 3) && in.sez == SZ_STROFA) code[(size_t) h] = in.who == W_BASS ? 'p' : 'c'; }
     std::vector<std::vector<int>> byH ((size_t) H); for (int i = 0; i < (int) G.size(); ++i) byH[(size_t) juce::jlimit (0, H - 1, (int) std::floor ((G[(size_t) i].t + 0.1) / 2.0))].push_back (i);
     const bool terz = [&] { int t = 0, n = 0; for (auto& g : G) { const double f = std::fmod (g.t, 1.0); ++n; t += std::abs (f - 1.0 / 3) < 0.05 || std::abs (f - 2.0 / 3) < 0.05; } return n > 0 && t * 4 > n; }();
+    // in un intro un accordo fermo e basta non e' un inizio: si sfoglia
+    if (in.sez == SZ_INTRO && in.who != W_BASS) for (int h = 0; h + 1 < H; h += 2) { const auto &x = byH[(size_t) h], &y = byH[(size_t) h + 1]; bool acc = false; for (int i : x) acc |= G[(size_t) i].e.size() >= 3; if (x.size() + y.size() <= 1 && acc) for (int q : { h, h + 1 }) if (code[(size_t) q] == 'f' || code[(size_t) q] == 'h' || (code[(size_t) q] == '-' && code[(size_t) h] == 'b')) code[(size_t) q] = 'b'; }
     // energia della sezione
     auto forza = [&] (double t) { const float x = (float) (t / L); switch (in.sez) { case SZ_INTRO: return 0.8f + 0.12f * x; case SZ_STROFA: return in.rip > 0 ? 0.93f : 0.88f; case SZ_PRE: return 0.84f + 0.22f * x; case SZ_BRIDGE: return 0.84f + 0.12f * x; case SZ_OUTRO: return 0.92f - 0.32f * x; default: return 1.0f; } };
+    bool stretto = false;   // negli stringendo la pennata si chiude
     auto put = [&] (int gi, double at, double len, float vm, bool soloAlta = false)
     {   // un gesto messo in un altro punto; len < 0: la sua lunghezza
-        const auto& g = G[(size_t) gi]; ++grp; const int sl = slotIn (O, at + 0.05); for (int i : g.e) { auto e = B.ev[(size_t) i]; if (soloAlta && e.note != g.top) continue; const int s0 = e.slot; e.beat = juce::jmax (0.0, at + (e.beat - g.t)); if (e.beat >= L - 0.02) continue; if (len > 0) e.len = e.mute ? e.len : len; if (sl != s0) { const int n0 = e.note; rimetti (e, B, s0, O, sl, ss); if (e.note != n0 && ! place (e)) continue; } e.slot = sl; e.len = juce::jmin (e.len, L - e.beat - 0.005); e.vel = juce::jlimit (0.06f, 1.0f, e.vel * vm * forza (at)); if (g.e.size() > 1) e.grp = grp; O.ev.push_back (e); }
+        const auto& g = G[(size_t) gi]; ++grp; int nth = 0; const bool largo = in.fam == F_SOUL && in.who != W_BASS && len > 0.9; const int sl = slotIn (O, at + 0.05); auto ord = g.e; const bool su = largo && B.ev[(size_t) ord.front()].note < g.top; if (su) std::stable_sort (ord.begin(), ord.end(), [&] (int x, int y) { return B.ev[(size_t) x].note < B.ev[(size_t) y].note; }); for (int i : ord) { auto e = B.ev[(size_t) i]; if (soloAlta && e.note != g.top) continue; const double apre = largo && g.e.size() >= 3 && su && ! (in.who == W_PIANO && e.layer == 0) ? juce::jmax (0.0, 0.035 * nth++ - (e.beat - g.t)) : 0.0; const int s0 = e.slot; e.beat = juce::jmax (0.0, at + (e.beat - g.t) * (stretto ? juce::jmin (1.0, 0.09 / juce::jmax (0.01, B.ev[(size_t) g.e.back()].beat - g.t)) : 1.0) + apre); if (e.beat >= L - 0.02) continue; if (len > 0) e.len = e.mute ? e.len : len; if (sl != s0) { const int n0 = e.note; rimetti (e, B, s0, O, sl, ss); if (e.note != n0 && ! place (e)) continue; } e.slot = sl; e.len = juce::jmin (e.len, L - e.beat - 0.005); e.vel = juce::jlimit (0.06f, 1.0f, e.vel * vm * forza (at)); if (g.e.size() > 1) e.grp = grp; O.ev.push_back (e); }
     };
     auto fineTenuta = [&] (int h) { int q = h + 1; while (q < H && code[(size_t) q] == '-') ++q; return q * 2.0; };
     for (int h = 0; h < H; ++h)
     {
         const auto& my = byH[(size_t) h]; const double t0 = h * 2.0; const char c = code[(size_t) h]; const int n = (int) my.size(); if (c == '.' || c == '-' || c == 'x' || c == 'r') continue;
         // un gesto che comincia a meta' di un altro accordo resta al suo posto: qui si sceglie solo quali tenere
-        if (c == 'f') { for (int i : my) put (i, G[(size_t) i].t, -1, 1.0f); }
+        if (c == 'b')
+        {   // l'accordo di quel punto, una nota alla volta; la seconda meta' della battuta resta in alto
+            int b = -1; for (int i = 0; i < nG; ++i) if (G[(size_t) i].t < t0 + 0.6 && G[(size_t) i].e.size() >= 3) b = i; if (b < 0) for (int i = 0; i < nG && b < 0; ++i) if (G[(size_t) i].e.size() >= 3) b = i; if (b < 0) { for (int i : my) put (i, G[(size_t) i].t, -1, 1.0f); continue; }
+            auto ns = G[(size_t) b].e; std::sort (ns.begin(), ns.end(), [&] (int x, int y) { return B.ev[(size_t) x].note < B.ev[(size_t) y].note; }); const int k = (int) ns.size(); static const int P1[4][4] = { { 0, 2, 3, 2 }, { 0, 1, 2, 3 }, { 0, 3, 2, 3 }, { 0, 2, 1, 3 } }, P2[4][4] = { { 3, 2, 1, 2 }, { 3, -1, 2, -1 }, { 2, 3, -1, 2 }, { 3, 2, -1, -1 } }; const int f = (int) ((in.seed / 7u + (juce::uint32) in.v) % 4u), bar = h / 2; const auto* pt = h % 2 == 0 ? P1[f] : bar % 2 == 0 ? P2[f] : P2[(f + 1) % 4]; static const double st3[4] = { 0, 0.75, 1.5, -1 };
+            const bool tre = in.fam == F_TRAP; for (int q = 0; q < 4; ++q) { if (pt[q] < 0) continue; const double at = t0 + (tre ? st3[q] : q * 0.5); if (tre && q == 3) continue; auto e = B.ev[(size_t) ns[(size_t) juce::jlimit (0, k - 1, k <= 4 ? pt[q] : pt[q] == 0 ? 0 : k - 4 + pt[q])]]; const int n0 = e.note, sl = slotIn (O, at + 0.05); if (sl != e.slot) { rimetti (e, B, e.slot, O, sl, ss); if (e.note != n0 && ! place (e)) continue; } e.slot = sl; e.beat = at; e.len = juce::jmin (juce::jmin (2.0, slotFine (O, sl) - at), L - at - 0.01); e.vel = juce::jlimit (0.1f, 1.0f, e.vel * (q == 0 ? 0.95f : 0.8f) * forza (at)); e.grp = 0; O.ev.push_back (e); }
+        }
+        else if (c == 'f') { for (int i : my) put (i, G[(size_t) i].t, -1, 1.0f); }
         else if (c == 'a')
         {   // se li' il rit tace, vale il gesto piu' vicino: ma solo se da un po' non si sente niente (la sezione non resta muta)
             int b = n > 0 ? my[0] : -1; if (n == 0) { double ult = -9; for (auto& e : O.ev) ult = juce::jmax (ult, e.beat + e.len); if (t0 - ult < 3.0 && in.sez != SZ_OUTRO) continue; double bd = 1e9; for (int i = 0; i < (int) G.size(); ++i) if (! B.ev[(size_t) G[(size_t) i].e[0]].mute) { const double d = std::abs (G[(size_t) i].t - t0) + (G[(size_t) i].t < t0 ? 1.0 : 0.0); if (d < bd) { bd = d; b = i; } } if (b < 0) continue; put (b, t0, juce::jmax (0.4, juce::jmin (fineTenuta (h), slotFine (O, slotIn (O, t0 + 0.05))) - t0 - 0.04), 1.0f); continue; }
@@ -188,7 +235,7 @@ template <class Place> Part lavora (const Part& B, const char* role, const SzIn&
         else if (c == 's' || c == 'S')
         {   // la cella iniziale che si ripete piu' stretta e cresce
             const double u = c == 's' ? 1.0 : 0.5; const int rep = c == 's' ? 2 : 4; std::vector<int> cell; for (int i : my) if (G[(size_t) i].t < t0 + u - 0.06 && ! B.ev[(size_t) G[(size_t) i].e[0]].mute) cell.push_back (i); if (cell.empty() && n > 0) cell.push_back (my[0]); if (cell.empty()) for (int q = h; q-- > 0 && cell.empty();) if (! byH[(size_t) q].empty()) cell.push_back (byH[(size_t) q][0]); if (cell.empty()) continue; const double b0 = cell.size() == 1 ? G[(size_t) cell[0]].t : std::floor ((G[(size_t) cell[0]].t + 0.06) / u) * u;
-            for (int r = 0; r < rep; ++r) for (size_t k = 0; k < cell.size(); ++k) { const auto& g = G[(size_t) cell[k]]; const double at = t0 + r * u + (g.t - b0); put (cell[k], at, juce::jmin (g.len, u - (g.t - b0) - 0.02), 0.9f + 0.12f * (float) r / (float) rep); }
+            for (int r = 0; r < rep; ++r) for (size_t k = 0; k < cell.size(); ++k) { const auto& g = G[(size_t) cell[k]]; const double at = t0 + r * u + (g.t - b0); stretto = true; put (cell[k], at, juce::jmin (g.len, u - (g.t - b0) - 0.02), 0.9f + 0.12f * (float) r / (float) rep); stretto = false; }
         }
     }
     // un rit molto rado puo' non avere niente dove la sezione vorrebbe suonare: un gesto tenuto c'e' comunque
@@ -198,16 +245,28 @@ template <class Place> Part lavora (const Part& B, const char* role, const SzIn&
     // chi suona e poi trova silenzio respira: la coda non copre il vuoto per piu' di mezza battuta
     for (auto& e : O.ev) { const int h = juce::jlimit (0, H - 1, (int) (e.beat / 2.0)); if (code[(size_t) h] != 'a' && code[(size_t) h] != 'c' && h + 1 < H && (code[(size_t) h + 1] == '.' || code[(size_t) h + 1] == 'r')) e.len = juce::jmin (e.len, (h + 1) * 2.0 + 1.0 - e.beat); }
     // ricami: poche note che portano al colpo dopo. Il profilo e' quello del motivo del rit
-    std::stable_sort (O.ev.begin(), O.ev.end(), [] (const Ev& a, const Ev& b) { return a.beat < b.beat; }); std::vector<Ev> nuove;
+    std::stable_sort (O.ev.begin(), O.ev.end(), [] (const Ev& a, const Ev& b) { return a.beat < b.beat; }); std::vector<Ev> nuove; int nr = 0;
     for (int h = 0; h < H; ++h)
     {
-        if (code[(size_t) h] != 'r') continue; const double t1 = (h + 1) * 2.0, g = terz ? 1.0 / 3.0 : in.who == W_BASS && rng.p (0.5f) ? 0.5 : 0.25; auto next = [&] (double t) { double bt = 1e9; int m = -1; for (auto& e : O.ev) if (! e.mute && e.beat >= t - 0.05 && e.beat <= juce::jmin (bt + 0.12, t + 4.0)) { if (e.beat < bt - 0.12) { bt = e.beat; m = e.note; } else m = in.who == W_BASS ? juce::jmin (m, e.note) : juce::jmax (m, e.note); } return m; };
+        if (code[(size_t) h] != 'r') continue; const double t1 = (h + 1) * 2.0; auto next = [&] (double t) { double bt = 1e9; int m = -1; for (auto& e : O.ev) if (! e.mute && e.beat >= t - 0.05 && e.beat <= juce::jmin (bt + 0.12, t + 4.0)) { if (e.beat < bt - 0.12) { bt = e.beat; m = e.note; } else m = in.who == W_BASS ? juce::jmin (m, e.note) : juce::jmax (m, e.note); } return m; };
         int target = next (t1 >= L - 0.05 ? 0.0 : t1); if (target < 0 && ! in.motivo.empty()) target = in.motivo[0]; if (target < 0) continue; const int st = slotIn (O, juce::jmin (L - 0.01, t1 - 0.1));
-        std::vector<int> run; const int kind = rng.i (4), n = in.who == W_BASS ? 2 + (g < 0.3 && rng.p (0.4f)) : 3 + (kind != 2 && g < 0.3 && rng.p (0.45f));
-        if (kind == 0) for (int k = n; k >= 1; --k) run.push_back (passo (O, ss, st, target, -k)); else if (kind == 1) for (int k = n; k >= 1; --k) run.push_back (passo (O, ss, st, target, k));
-        else if (kind == 2 || in.motivo.size() < 3) { run = { passo (O, ss, st, target, 1), okIn (O, ss, st, target) ? target : passo (O, ss, st, target, 2), passo (O, ss, st, target, -1) }; run.resize ((size_t) juce::jmin (n, 3)); }
-        else { const int m0 = in.motivo[(size_t) juce::jmin ((int) in.motivo.size(), n) - 1]; for (int k = 0; k < n && k < (int) in.motivo.size(); ++k) { int d = in.motivo[(size_t) k] - m0; while (d > 7) d -= 12; while (d < -7) d += 12; int m = target + d; if (! okIn (O, ss, st, m)) m = passo (O, ss, st, m, d > 0 ? -1 : 1); run.push_back (m); } if (run.back() == target) run.back() = passo (O, ss, st, target, -1); }
-        ++grp; const int N = (int) run.size(); for (int k = 0; k < N; ++k) { int m = run[(size_t) k]; while (m > in.hi) m -= 12; while (m < in.lo) m += 12; Ev e; e.beat = t1 - (N - k) * g; e.len = g * 0.95; e.note = m; e.vel = juce::jlimit (0.1f, 1.0f, (0.5f + 0.07f * (float) k) * juce::jmax (0.8f, forza (e.beat))); e.slot = slotIn (O, e.beat + 0.02); e.layer = in.who == W_PIANO ? 1 : 0; e.art = in.who == W_GUITAR && k > 0 ? 1 : 0; if (! okIn (O, ss, e.slot, m)) { e.note = passo (O, ss, e.slot, m, 1); } if (place (e)) nuove.push_back (e); }
+        // RISPOSTE. Non sempre la corsa in sedicesimi: sei gesti diversi, mai lo stesso due volte di fila, sui tempi che la parte usa gia'
+        enum { ECO, PASSI, BICORDI, UNA, COLPO, OTTAVA, CORSA }; static const std::vector<int> Q[kFam] = { { ECO, UNA, PASSI, OTTAVA }, { BICORDI, UNA, COLPO, ECO, PASSI, CORSA }, { COLPO, ECO, BICORDI, OTTAVA }, { ECO, BICORDI, UNA, PASSI, COLPO }, { UNA, OTTAVA, ECO } };
+        const auto& ql = Q[juce::jlimit (0, kFam - 1, in.fam)]; int kind = in.who == W_BASS ? PASSI : ql[(size_t) ((in.seed / 13u + (juce::uint32) (in.v + in.rip + nr++ + (in.who == W_PIANO ? 2 : 0) + in.sez)) % (juce::uint32) ql.size())]; if (kind == CORSA && in.bpm > 105) kind = PASSI;
+        const double t0 = t1 - 2.0, su = terz && ! in.dritto ? 1.0 / 3.0 : 0.5; std::vector<double> tempi; for (auto& x : G) { const double f = std::fmod (x.t, 2.0); bool c = f > 0.4 && f < 1.95; for (double y : tempi) c &= std::abs (y - f) > (in.bpm > 105 ? 0.4 : 0.2); if (c) tempi.push_back (f); } for (double f = 2.0 - su; f > 0.4 && tempi.size() < 3; f -= su) { bool c = true; for (double y : tempi) c &= std::abs (y - f) > 0.4; if (c) tempi.push_back (f); } std::sort (tempi.begin(), tempi.end());
+        ++grp; auto nota = [&] (double at, double len, int m, float vel, int gr) { while (m > in.hi) m -= 12; while (m < in.lo) m += 12; Ev e; e.beat = at; e.len = juce::jmin (len, L - at - 0.01); e.note = m; e.slot = slotIn (O, at + 0.02); if (! okIn (O, ss, e.slot, m)) e.note = passo (O, ss, e.slot, m, 1); e.vel = juce::jlimit (0.1f, 1.0f, vel * juce::jmax (0.8f, forza (at))); e.layer = in.who == W_PIANO ? 1 : 0; e.grp = gr; if (place (e)) nuove.push_back (e); };
+        const int cima = okIn (O, ss, st, target) ? target : passo (O, ss, st, target, -1);
+        if (kind == COLPO) { int b = -1; for (int i = 0; i < nG; ++i) if (G[(size_t) i].e.size() >= 3 && G[(size_t) i].t < t1 - 0.4 && (b < 0 || G[(size_t) i].t > G[(size_t) b].t)) b = i; if (b < 0) kind = BICORDI; else { const double at = t1 - 0.5 + (in.dritto || ! terz ? 0.0 : 1.0 / 6.0); put (b, at, 0.28, 0.72f); if (in.fam != F_TRAP) put (b, at - 1.0, 0.22, 0.6f); continue; } }
+        if (kind == UNA) nota (t0 + tempi.front(), t1 - t0 - tempi.front() + 0.2, passo (O, ss, st, cima, toneOf (O, st, cima) ? 0 : 1), 0.6f, 0);
+        else if (kind == OTTAVA) { nota (t0 + 1.0, 0.9, cima + 12, 0.42f, 0); }
+        else if (kind == BICORDI) { const int n = juce::jmin (2, (int) tempi.size()); for (int k = 0; k < n; ++k) { const double at = t0 + tempi[tempi.size() - (size_t) (n - k)]; const int m = k + 1 == n ? passo (O, ss, st, cima, 1) : passo (O, ss, st, cima, 2); ++grp; nota (at, 0.42, m, 0.55f + 0.06f * (float) k, grp); nota (at, 0.42, passo (O, ss, st, m, -2), 0.48f, grp); } }
+        else
+        {
+            const double g = 0.25; int n = kind == CORSA ? 4 : juce::jmin ((int) tempi.size(), in.who == W_BASS ? 2 : 3); std::vector<int> run;
+            if (kind == ECO && in.motivo.size() >= 2) { n = juce::jmin (n, (int) in.motivo.size()); const int m0 = in.motivo[(size_t) n - 1]; for (int k = 0; k < n; ++k) { int d = in.motivo[(size_t) k] - m0; while (d > 7) d -= 12; while (d < -7) d += 12; int m = cima + d; if (! okIn (O, ss, st, m)) m = passo (O, ss, st, m, d > 0 ? -1 : 1); run.push_back (m); } }
+            else { const int dir = rng.p (0.5f) ? 1 : -1; for (int k = n; k >= 1; --k) run.push_back (passo (O, ss, st, target, dir * k)); }
+            for (int k = 0; k < n; ++k) { const double at = kind == CORSA ? t1 - (n - k) * g : t0 + tempi[tempi.size() - (size_t) (n - k)], z = k + 1 < n ? (kind == CORSA ? at + g : t0 + tempi[tempi.size() - (size_t) (n - k) + 1]) : t1; nota (at, juce::jmin (0.95, (z - at) * 0.95), run[(size_t) k], 0.5f + 0.07f * (float) k, 0); }
+        }
     }
     for (auto& e : nuove) { if (in.who == W_BASS) for (auto& x : O.ev) if (x.beat < e.beat && x.beat + x.len > e.beat) x.len = juce::jmax (0.05, e.beat - x.beat - 0.01); O.ev.push_back (e); }
     // i bend e i colpi secchi restano solo dove la battuta e' intera

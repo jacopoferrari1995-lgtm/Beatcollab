@@ -449,7 +449,7 @@ int main (int argc, char** argv)
     if (mode == "sezioni" || mode == "all") bad += gtr::sezCheck (mk, presets(), argc > 2 ? juce::String (argv[2]) : juce::String(), argc > 2);
     if (mode == "canzone" || mode == "all") bad += gtr::canzCheck (mk, presets());
     if (mode == "forma") { gtr::formaDump (mk, presets(), argv[2]); return 0; }
-    if (mode == "canta") { for (int i = 0; i < (int) presets().size(); ++i) if (juce::String (presets()[(size_t) i].name) == argv[2]) { auto p = mk (i); if (argc > 5) p->canz.put ("forma", argv[5]); return gtr::cantaWav (*p, std::atof (argv[3]), juce::File (argv[4])) ? 0 : 1; } return 1; }
+    if (mode == "canta") { for (int i = 0; i < (int) presets().size(); ++i) if (juce::String (presets()[(size_t) i].name) == argv[2]) { auto p = mk (i); if (argc > 5) p->canz.put ("forma", argv[5]); if (auto* e = std::getenv ("JINTRO")) { p->canz.setVar (gtr::SZ_INTRO, std::atoi (e)); std::printf ("%s\n", gtr::introOf (p->canz.intro()).name); } return gtr::cantaWav (*p, std::atof (argv[3]), juce::File (argv[4])) ? 0 : 1; } return 1; }
     if (mode == "songs" || mode == "all") bad += gtr::songCheck (mk, presets(), mode == "songs");
     if (mode == "duo")
     {   // duo <preset> <bpm> <uscita.wav> <midi da ascoltare o -> <relazione> [parametro valore]...

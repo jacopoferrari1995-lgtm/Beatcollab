@@ -29,7 +29,7 @@ template <class Ed> struct SezBar
         for (int i = 0; i < kSez; ++i)
         {
             const auto t = tab[i].reduced (1.5f); const bool on = i == cur; if (on) { g.setColour (acc); g.fillRoundedRectangle (t, 4); } else if (hov == i) { g.setColour (acc.withAlpha (0.16f)); g.fillRoundedRectangle (t, 4); }
-            g.setColour (on ? jkit::C::bg : now == i ? acc : jkit::C::text.withAlpha (0.8f)); g.setFont (jkit::uf (9.5f)); g.drawText (sezName (i), t, juce::Justification::centred, false);
+            g.setColour (on ? jkit::C::bg : now == i ? acc : jkit::C::text.withAlpha (0.8f)); g.setFont (jkit::uf (9.5f)); g.drawText (i == SZ_INTRO && on ? Uu ("INTRO \xe2\x96\xbe") : juce::String (sezName (i)), t, juce::Justification::centred, false);
             if (cz.fissa (i)) { g.setColour (on ? jkit::C::bg : jkit::C::green); g.fillRoundedRectangle (t.getX() + 4, t.getY() + 5, 3, t.getHeight() - 10, 1.5f); }   // fissata
             else if (i != SZ_RIT ? cz.corretta (i) : ed.proc.mainEdited()) { g.setColour (on ? jkit::C::bg : jkit::C::amber); g.fillRect (t.getX() + 5, t.getCentreY() - 1, 5.0f, 2.0f); }   // corretta a mano
             if (now == i) { const auto T = cz.tutta(); double L = 32; if (T != nullptr) for (auto& z : T->pz) if (z.sez == i) L = z.giro; const float x = (float) juce::jlimit (0.0, 1.0, cz.uiQui.load() / juce::jmax (1.0, L)); g.setColour (on ? jkit::C::bg : acc); g.fillRect (t.getX() + 4, t.getBottom() - 3, (t.getWidth() - 8) * x, 2.0f); }
@@ -40,8 +40,13 @@ template <class Ed> struct SezBar
     { if (ed.proc.canz.sez() == SZ_RIT || ! P.ev.empty()) return; g.setFont (jkit::uf (12.0f)); g.setColour (jkit::C::dim); g.drawText (Uu ("Qui ") + Uu (chi) + Uu (" tace, per lasciare spazio agli altri. VARIA per farlo entrare."), roll, juce::Justification::centred, false); }
     bool down (juce::Point<float> p)
     {
-        auto& cz = ed.proc.canz; const int k = at (p); if (k < 0) return false; if (k < kSez) { if (k != cz.sez()) { ed.sel.clear(); ed.selSig.clear(); ed.gridEdit = false; cz.vai (k); } }
+        auto& cz = ed.proc.canz; const int k = at (p); if (k < 0) return false; if (k < kSez) { if (k != cz.sez()) { ed.sel.clear(); ed.selSig.clear(); ed.gridEdit = false; cz.vai (k); } else if (k == SZ_INTRO) introMenu(); }
         else if (k == 10) { if (cz.sez() != SZ_RIT || cz.fissa (SZ_RIT)) { ed.proc.undo.beginNewTransaction(); cz.fissaOno (cz.sez()); } else { ed.info = Uu ("Il RIT e' il preset: per tenerlo salvalo con il browser. FISSA serve alle altre sezioni."); } } else if (k == 11) menu(); else if (k == 12) cz.setSuona (! cz.suona()); ed.repaint(); return true;
+    }
+    void introMenu()
+    {
+        juce::PopupMenu m; m.addSectionHeader (Uu ("Come comincia")); const int cur = ed.proc.canz.intro(); for (int f : ed.proc.canz.intri()) m.addItem (f + 1, Uu (introOf (f).name) + ":  " + Uu (introOf (f).tip), true, f == cur);
+        juce::Component::SafePointer<Ed> sp (&ed); m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&ed).withTargetScreenArea (ed.localAreaToGlobal ((tab[0] * ed.scaler.s).toNearestInt())), [sp] (int r) { if (sp != nullptr && r > 0) { sp->proc.undo.beginNewTransaction(); sp->proc.canz.scegliIntro (r - 1); sp->repaint(); } });
     }
     bool isDrag (juce::Point<float> d0) const { return tuttaR.contains (d0); }
     void menu()
@@ -57,7 +62,8 @@ template <class Ed> struct SezBar
     }
     juce::String move (juce::Point<float> p)
     {
-        const int h = at (p); if (h != hov) { hov = h; ed.repaint(); } if (h < 0) return {}; static const char* t[kSez] = { "INTRO: il motivo del rit, spezzato o tenuto, prima che entri tutto.", "STROFA: il giro del rit con meno note, e risposte brevi nei buchi. Lascia posto alla voce.", "PRE: il motivo si stringe e sale, poi si ferma prima del rit.", "RIT: la parte del preset. Tutte le altre sezioni nascono da queste note, anche se le correggi a mano.", "BRIDGE: gli stessi accordi in un altro ordine, il motivo girato al contrario.", "OUTRO: torna a casa e si spegne." };
+        const int h = at (p); if (h != hov) { hov = h; ed.repaint(); } if (h < 0) return {}; static const char* t[kSez] = { "INTRO: dieci modi di cominciare con le note del rit.", "STROFA: il giro del rit con meno note, e risposte brevi nei buchi. Lascia posto alla voce.", "PRE: il motivo si stringe e sale, poi si ferma prima del rit.", "RIT: la parte del preset. Tutte le altre sezioni nascono da queste note, anche se le correggi a mano.", "BRIDGE: gli stessi accordi in un altro ordine, il motivo girato al contrario.", "OUTRO: torna a casa e si spegne." };
+        if (h == SZ_INTRO) { const auto& f = introOf (ed.proc.canz.intro()); return Uu ("INTRO, ") + Uu (f.name) + ": " + Uu (f.tip) + (h == ed.proc.canz.sez() ? Uu (".  Clic: scegline un'altra. VARIA passa alla prossima.") : juce::String (".")); }
         if (h < kSez) return Uu (t[h]) + (h == ed.proc.canz.sez() && h != SZ_RIT ? Uu ("  VARIA ne scrive un'altra.") : juce::String());
         return h == 10 ? Uu ("Tiene questa sezione com'e', anche se poi vari il rit o cambi suonata. Vale finche' il giro e la tonalita' restano gli stessi.") : h == 11 ? Uu ("In che ordine vanno le sezioni e quante battute durano. Il genere ne propone una.") : h == 12 ? Uu ("Accesa: con il play della DAW si sente la canzone intera, dalla battuta 1. Spenta: gira solo la sezione scelta.") : Uu ("Trascina nella traccia la canzone intera, tutte le sezioni in fila.");
     }

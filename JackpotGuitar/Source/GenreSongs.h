@@ -16,7 +16,7 @@ inline const std::vector<MoodSong>& genreSongs()
         { "TRAP | Ascensore", "Ricamo: il piano risponde alla 808. Sol# minore, intorno ai 130.", 8, MINORE, TRAP, NOTTURNO, 0.0f, 130, "6s 1a 4a 5s", "A8 p", "8 r35", "F25 g" },
         // ---- DRILL
         { "DRILL | Brixton", "Note ribattute e 808 che scivola. Fa# armonica, intorno ai 142.", 6, ARMONICA, DRILL, TESO, 0.0f, 142, "1t 6t 4t 5t", "F5 n", "8 13", "F8 v" },
-        { "DRILL | Bronx", "Terzine strette, salti di quinta. Re minore, intorno ai 144.", 2, MINORE, DRILL, TESO, 0.0f, 144, "1t 1t 6t x5t", "L2 n", "8 5", "C2 v" },
+        { "DRILL | Bronx", "Ribattute strette, salti di quinta. Re minore, intorno ai 144.", 2, MINORE, DRILL, TESO, 0.0f, 144, "1t 1t 6t x5t", "L2 n", "8 5", "C2 v" },
         { "DRILL | Cortile di notte", "Rado: due tocchi e la 808 che scivola nel vuoto. Do frigio, intorno ai 140.", 0, FRIGIA, DRILL, NOTTURNO, 0.0f, 140, "1t:8 2t:8", "F13 n", "8 r37", "F20 c" },
         { "DRILL | Ago e filo", "Ricamo: biscrome di chitarra solo in coda. La minore, intorno ai 141.", 9, MINORE, DRILL, TESO, 0.0f, 141, "1t 6t 3t 5s", "F20 n", "8 2", "A16 v" },
         { "DRILL | Corale", "Accordi fermi da chiesa, sotto corre la 808. Sib minore, intorno ai 143.", 10, MINORE, DRILL, EPICO, 0.0f, 143, "1t 4t 6t x5t", "A0 n", "8 13", "A20 g" },
@@ -27,13 +27,13 @@ inline const std::vector<MoodSong>& genreSongs()
         { "EMO RAP | Cicatrici", "Ricamo: acciaccature sulle corde alte. Do# minore, intorno ai 146.", 1, MINORE, EMO, MALINCONICO, 0.0f, 146, "4a 6s 1a 7t", "F22 a", "8 12", "A18 v octave=1" },
         { "EMO RAP | Autobus notturno", "Bicordi che scendono e poi basta. La minore, intorno ai 75.", 9, MINORE, EMO, NOTTURNO, 0.0f, 75, "1a 3a 6s 6s", "F23 p", "B r31", "F16 f" },
         // ---- R&B
-        { "R&B | Dopo mezzanotte", "None e bicordi in levare. Mib maggiore, intorno ai 74.", 3, MAGGIORE, RNB, CALDO, 0.15f, 74, "4n 3s 2n 1n", "F8 p", "B 15", "A3 r octave=1" },
+        { "R&B | Dopo mezzanotte", "Accordi pennati con le stoppate, rhodes sfogliato, un passaggio cromatico in mezzo. Mib maggiore, intorno ai 74.", 3, MAGGIORE, RNB, CALDO, 0.18f, 74, "4n 3s:3 x3s:1 2n:2 5w:2 1n", "R10 p j strum=0.6 density=0.45", "B 15", "A3 r octave=1 roll=0.5" },
         { "R&B | Slow jam", "Il basso canta, gli accordi restano corti. Reb maggiore, intorno ai 66.", 1, MAGGIORE, RNB, CALDO, 0.2f, 66, "2n 5w 3s 6n", "L3 p", "B 12", "A2 r" },
         { "R&B | Lascia parlare lei", "Rado: un colpo per accordo, il resto e' della voce. Fa minore, intorno ai 70.", 5, MINORE, RNB, NOTTURNO, 0.1f, 70, "1n 4n 6n 5s", "F16 p", "B r29", "A17 r octave=1" },
         { "R&B | Pizzo", "Ricamo: hammer-on e corse nei buchi. Lab maggiore, intorno ai 78.", 8, MAGGIORE, RNB, CALDO, 0.15f, 78, "4n x4v 3s 6n", "L13 p", "B r30", "A18 r" },
         { "R&B | Velo", "Ricamo: il piano fa filigrana, la chitarra tiene. Sib minore, intorno ai 128.", 10, MINORE, RNB, NOTTURNO, 0.1f, 128, "1n:8 6n:4 5s:4", "A4 p j", "8 r32", "M18 r" },
         // ---- POP
-        { "POP | Radio", "Quattro accordi, pennata larga, basso legato. Sol maggiore, intorno ai 100.", 7, MAGGIORE, POP, APERTO, 0.0f, 100, "1t 5t 6s 4a", "R0 a", "B 19", "A12 g" },
+        { "POP | Radio", "Bicordi puliti in levare, piano felt sotto, basso legato. Sol maggiore, intorno ai 100.", 7, MAGGIORE, POP, APERTO, 0.0f, 100, "1a 3s:2 6s:2 4a 6s:2 5q:2", "F3 p", "B 19", "A13 f" },
         { "POP | Ritornello alto", "Piano spinto, il basso sale per grado. Re maggiore, intorno ai 112.", 2, MAGGIORE, POP, EPICO, 0.0f, 112, "4a 5t 6s 1a", "A5 p t", "B 18", "D0 g" },
         { "POP | Strofa nuda", "Rado: basso e due corde. Do maggiore, intorno ai 88.", 0, MAGGIORE, POP, MALINCONICO, 0.0f, 88, "6a 4a 1a 5t", "F13 a", "B r31", "F18 f" },
         { "POP | Campanellini", "Ricamo: piccole risposte in alto dopo ogni frase. La maggiore, intorno ai 104.", 9, MAGGIORE, POP, APERTO, 0.0f, 104, "1a 3s 4a 5q", "F21 p", "B 19", "F29 c" },
@@ -42,7 +42,7 @@ inline const std::vector<MoodSong>& genreSongs()
         { "REGGAETON | Terrazza", "Dembow pieno, nylon e basso corto. La minore, intorno ai 94.", 9, MINORE, REGGAETON, CALDO, 0.0f, 94, "1t 6t 3t 7t", "R3 n", "B 21", "A8 g" },
         { "REGGAETON | Moto d'acqua", "Lead latino sopra 808 sul dembow. Re minore, intorno ai 96.", 2, MINORE, REGGAETON, ENERGICO, 0.0f, 96, "1t 4t 6t 5s", "L5 n", "8 6", "A16 p" },
         { "REGGAETON | Ombra", "Rado: chitarra solo in levare, tanto spazio. Fa minore, intorno ai 90.", 5, MINORE, REGGAETON, NOTTURNO, 0.0f, 90, "1a:8 6s:8", "F17 n", "8 r32", "F20 r" },
-        { "REGGAETON | Collana", "Ricamo: terzine di nylon in coda. Sol minore, intorno ai 92.", 7, MINORE, REGGAETON, CALDO, 0.0f, 92, "4t 1t 5s 1t", "F19 n", "B 21", "A19 r" },
+        { "REGGAETON | Collana", "Ricamo: nylon svelto in coda. Sol minore, intorno ai 92.", 7, MINORE, REGGAETON, CALDO, 0.0f, 92, "4t 1t 5s 1t", "F19 n", "B 21", "A19 r" },
         { "REGGAETON | Isola", "In maggiore, il piano ricama in alto. Fa maggiore, intorno ai 98.", 5, MAGGIORE, REGGAETON, APERTO, 0.0f, 98, "6s 4a 1a 5t", "R3 n", "B 21", "F22 g" },
         // ---- AFRO
         { "AFRO | Lagos", "Due chitarre che si rincorrono, basso di tre. Do maggiore, intorno ai 106.", 0, MAGGIORE, AFRO, APERTO, 0.1f, 106, "1t 4a 6s 5t", "F11 p", "B 22", "A11 g" },
@@ -57,7 +57,7 @@ inline const std::vector<MoodSong>& genreSongs()
         { "BOOM BAP | Puntina", "Ricamo: note morte e risposta alta del basso. Fa minore, intorno ai 92.", 5, MINORE, BOOMBAP, NOTTURNO, 0.25f, 92, "1n 6s 4s 5s", "A1 p j", "B r36", "F25 r" },
         { "BOOM BAP | Ultima rima", "Il piano tiene, la chitarra ricama col blues. Sol minore, intorno ai 84.", 7, MINORE, BOOMBAP, MALINCONICO, 0.3f, 84, "1n 7s 6s x5s", "L13 p", "B r26", "A20 v" },
         // ---- LO-FI
-        { "LO-FI | Compiti", "Accordi pigri sul nastro. Fa maggiore, intorno ai 78.", 5, MAGGIORE, LOFI, SOGNANTE, 0.3f, 78, "2n 5n 1n 6n", "A4 n j", "B 23", "A5 l" },
+        { "LO-FI | Compiti", "Accordi pigri sul nastro. Fa maggiore, intorno ai 78.", 5, MAGGIORE, LOFI, SOGNANTE, 0.3f, 78, "2n 5n 1n 6n", "A4 p j", "B 23", "A5 l" },
         { "LO-FI | Tazza calda", "Il dorico gira su due accordi. Re dorico, intorno ai 82.", 2, DORICA, LOFI, CALDO, 0.28f, 82, "1n:8 4n:8", "F9 n", "B 10", "C4 f octave=1" },
         { "LO-FI | Neve", "Rado: poche gocce sul felt. Lab maggiore, intorno ai 70.", 8, MAGGIORE, LOFI, SOGNANTE, 0.25f, 70, "4s 3s 2s 1n", "F16 p", "B r29", "F16 f" },
         { "LO-FI | Uncinetto", "Ricamo: acciaccature lente fra un accordo e l'altro. Mib maggiore, intorno ai 76.", 3, MAGGIORE, LOFI, MALINCONICO, 0.28f, 76, "4s x4v 3s 6n", "F22 n", "B r31", "A5 l" },
@@ -84,7 +84,7 @@ inline const std::vector<MoodSong>& genreSongs()
         { "LATIN | Bodeguita", "Tumbao: il basso arriva prima dell'uno. Re minore, intorno ai 100.", 2, MINORE, LATIN, CALDO, 0.0f, 100, "1s 4s 5s 1s", "R3 n", "B r15", "A11 v" },
         { "LATIN | Ipanema", "Bossa morbida, settime e none. Fa maggiore, intorno ai 126.", 5, MAGGIORE, LATIN, SOGNANTE, 0.0f, 126, "1n 6n 2n 5w", "A3 n j", "B r28", "A14 r" },
         { "LATIN | Siesta", "Rado: due bicordi e il basso che anticipa. La minore, intorno ai 88.", 9, MINORE, LATIN, NOTTURNO, 0.0f, 88, "1n:8 4n:8", "F16 n", "B r28", "A19 v" },
-        { "LATIN | Ventaglio", "Ricamo: terzine flamenche in fondo. Mi frigio, intorno ai 94.", 4, FRIGIA, LATIN, TESO, 0.0f, 94, "4t 3t 2t 1t", "F19 n", "B 2", "A20 v" },
+        { "LATIN | Ventaglio", "Ricamo: frasi flamenche in fondo. Mi frigio, intorno ai 94.", 4, FRIGIA, LATIN, TESO, 0.0f, 94, "4t 3t 2t 1t", "F19 n", "B 2", "A20 v" },
         { "LATIN | Bolero", "Lento, la melodia prende tutto. Sol minore, intorno ai 72.", 7, MINORE, LATIN, MALINCONICO, 0.0f, 72, "1n 4n x5s 1n", "L5 n", "B r27", "A18 g" },
         // ---- HOUSE
         { "HOUSE | Magazzino", "Stab in levare, basso d'ottava. La minore, intorno ai 124.", 9, MINORE, HOUSE, IPNOTICO, 0.05f, 124, "1n 4n 7s 3s", "A2 p t", "S 10", "A6 v" },
@@ -108,7 +108,7 @@ inline const std::vector<MoodSong>& genreSongs()
         { "AMAPIANO | Soweto", "Log drum e accordi jazz. La minore, intorno ai 112.", 9, MINORE, AMAPIANO, IPNOTICO, 0.12f, 112, "1n 4n 6s 5s", "R10 p t", "S r17", "A7 r octave=1" },
         { "AMAPIANO | Jozi", "Shaker, stab e basso che risponde. Fa minore, intorno ai 114.", 5, MINORE, AMAPIANO, CALDO, 0.12f, 114, "1n 7s 6s 7s", "A2 p t", "S r17", "A2 r" },
         { "AMAPIANO | Privato", "Rado: solo log drum e un accordo largo. Re minore, intorno ai 111.", 2, MINORE, AMAPIANO, NOTTURNO, 0.12f, 111, "1n:8 6n:8", "F16 p", "S r17", "A17 r octave=1" },
-        { "AMAPIANO | Coda di pavone", "Ricamo: rhodes in terzine a fine frase. Do minore, intorno ai 113.", 0, MINORE, AMAPIANO, SOGNANTE, 0.1f, 113, "4n 5s 1n 1n", "A8 p", "S r17", "F23 r" },
+        { "AMAPIANO | Coda di pavone", "Ricamo: rhodes a fine frase. Do minore, intorno ai 113.", 0, MINORE, AMAPIANO, SOGNANTE, 0.1f, 113, "4n 5s 1n 1n", "A8 p", "S r17", "F23 r" },
         { "AMAPIANO | Piscina", "In maggiore, tutto leggero. Sol maggiore, intorno ai 112.", 7, MAGGIORE, AMAPIANO, APERTO, 0.12f, 112, "4s 3s 2s 1n", "F11 p", "S r32", "A19 r" },
         // ---- PHONK
         { "PHONK | Drift", "Campana scura e 808 che picchia. Mi frigio, intorno ai 130.", 4, FRIGIA, PHONK, TESO, 0.0f, 130, "1t 2t 1t 7t", "L7 c", "8 r18", "F10 c" },
@@ -168,9 +168,16 @@ inline const std::vector<MoodSong>& genreSongs()
     return S;
 }
 // tutti i pezzi comuni ai tre plugin, nell'ordine in cui stanno in fondo ai preset: prima i mood, poi i generi
+// i pezzi tutti in terzine: gli altri sono dritti, e le terzine di uno strumento solo diventano 3+3+2
+inline bool pezzoTerzinato (const juce::String& n) { return n == "EMO RAP | Felpa nera" || n == "IPNOTICO | Mantra" || n == "SPERIMENTALE | Insetti"; }
+inline const MoodSong* pezzoDi (const juce::String& n);
 inline int kSongs() { return (int) (moodSongs().size() + genreSongs().size()); }
 inline const MoodSong& songOf (int i) { const int m = (int) moodSongs().size(); return i < m ? moodSongs()[(size_t) i] : genreSongs()[(size_t) (i - m)]; }
 // presets() di ogni plugin finisce con i pezzi comuni: da qui il nome del pezzo caricato e la sua scheda nel browser
+inline const MoodSong* pezzoDi (const juce::String& n) { if (n.isNotEmpty()) for (int i = 0; i < kSongs(); ++i) if (n == songOf (i).name) return &songOf (i); return nullptr; }
+// la chitarra o il piano di quel pezzo hanno troppo poche note per aprirlo da soli
+inline bool gRado (const MoodSong* m) { if (m == nullptr) return false; const auto t = juce::String (m->g).upToFirstOccurrenceOf (" ", false, false); const int n = t.substring (1).getIntValue(); return (t[0] == 'F' && n >= 12) || (t[0] == 'L' && n >= 12); }
+inline bool pRado (const MoodSong* m) { if (m == nullptr) return false; const auto t = juce::String (m->p).upToFirstOccurrenceOf (" ", false, false); const int n = t.substring (1).getIntValue(); return ((t[0] == 'F' || t[0] == 'A') && n >= 16) || (t[0] == 'M' && n >= 13) || (t[0] == 'C' && n >= 12); }
 template <class L> juce::String pieceName (const L& presets, int i) { return i >= (int) presets.size() - kSongs() && i < (int) presets.size() ? juce::String (presets[(size_t) i].name) : juce::String(); }
 template <class L> int pieceIndex (const L& presets, const juce::String& name) { if (name.isNotEmpty()) for (int i = (int) presets.size() - kSongs(); i < (int) presets.size(); ++i) if (name == presets[(size_t) i].name) return i; return -1; }
 template <class L> juce::String pieceTab (const L& presets, int i, const char* own) { const int k = i - ((int) presets.size() - kSongs()); return k < 0 ? juce::String (own) : k < (int) moodSongs().size() ? "MOOD" : "GENERE"; }

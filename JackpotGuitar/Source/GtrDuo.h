@@ -7,14 +7,14 @@
 
 namespace gtr
 {
-struct LivePart { juce::String id, kind, name, follows, piece, forma; int parte = -1; bool canzone = false;   // piece: il pezzo comune caricato ("TRAP | Palazzina")
+struct LivePart { juce::String id, kind, name, follows, piece, forma; int parte = -1, intro = 0; bool canzone = false;   // piece: il pezzo comune caricato ("TRAP | Palazzina")
     juce::int64 epoch = 0, stamp = 0; int hops = 0; GiroMeta giro; Ref ref; bool ok = false; };
 inline juce::File& partsDir() { static juce::File d = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Jackpot").getChildFile ("Link").getChildFile ("parti"); return d; }
 inline juce::File partFile (const juce::String& id) { return partsDir().getChildFile (juce::File::createLegalFileName (id) + ".xml"); }
 inline LivePart readPart (const juce::File& f, bool notes = true)
 {
     LivePart p; auto x = juce::XmlDocument::parse (f); if (x == nullptr || ! x->hasTagName ("PARTE")) return p;
-    p.id = x->getStringAttribute ("id"); p.kind = x->getStringAttribute ("strumento"); p.name = x->getStringAttribute ("nome"); p.follows = x->getStringAttribute ("ascolta"); p.piece = x->getStringAttribute ("pezzo"); p.parte = x->getIntAttribute ("parte", -1); p.canzone = x->getBoolAttribute ("canzone"); p.forma = x->getStringAttribute ("forma");
+    p.id = x->getStringAttribute ("id"); p.kind = x->getStringAttribute ("strumento"); p.name = x->getStringAttribute ("nome"); p.follows = x->getStringAttribute ("ascolta"); p.piece = x->getStringAttribute ("pezzo"); p.parte = x->getIntAttribute ("parte", -1); p.intro = x->getIntAttribute ("intro", 0); p.canzone = x->getBoolAttribute ("canzone"); p.forma = x->getStringAttribute ("forma");
     p.epoch = x->getStringAttribute ("epoca").getLargeIntValue(); p.hops = x->getIntAttribute ("salti"); p.stamp = f.getLastModificationTime().toMilliseconds();
     p.giro = GiroMeta::from (juce::JSON::parse (x->getStringAttribute ("giro"))); p.ref.kind = juce::jlimit (0, kEarKinds - 1, x->getIntAttribute ("tipo")); p.ref.len = juce::jlimit (4.0, 64.0, x->getDoubleAttribute ("durata", 16)); p.ref.id = p.id; p.ref.name = p.kind + ": " + p.name;
     if (notes) { p.ref.n = Ref::notesFrom (x->getStringAttribute ("note")); p.ref.analyse(); }
@@ -77,7 +77,7 @@ public:
     // stessa sezione, stessa forma: se uno va in strofa ci vanno tutti
     void segui (const LivePart& lp)
     {
-        if (lp.parte < 0) return; quiet = true; if (lp.parte != p.canz.sez()) p.canz.vai (lp.parte); if (lp.canzone != p.canz.suona()) p.canz.setSuona (lp.canzone); if (lp.forma.isNotEmpty() && lp.forma != scriviForma (p.canz.forma())) p.canz.put ("forma", lp.forma); quiet = false;
+        if (lp.parte < 0) return; quiet = true; if (lp.parte != p.canz.sez()) p.canz.vai (lp.parte); if (lp.intro != p.canz.var (SZ_INTRO)) p.canz.setVar (SZ_INTRO, lp.intro); if (lp.canzone != p.canz.suona()) p.canz.setSuona (lp.canzone); if (lp.forma.isNotEmpty() && lp.forma != scriviForma (p.canz.forma())) p.canz.put ("forma", lp.forma); quiet = false;
     }
     // le due parti dello stesso pezzo sono gia' scritte insieme: l'ascolto le ritocca appena
     bool samePiece() const { return linked() && pieceSeen.isNotEmpty() && p.piece() == pieceSeen; }
@@ -103,7 +103,7 @@ public:
     {
         if (! linkOut || ! live || myId().isEmpty()) return; auto P = p.mainPart(); if (P == nullptr) return;
         const auto n = notesOf (*P); juce::XmlElement x ("PARTE"); Ref r; r.n = n;
-        x.setAttribute ("id", myId()); x.setAttribute ("strumento", kind); x.setAttribute ("nome", p.presetName); x.setAttribute ("pezzo", p.piece()); x.setAttribute ("parte", p.canz.sez()); x.setAttribute ("canzone", p.canz.suona()); x.setAttribute ("forma", scriviForma (p.canz.forma())); x.setAttribute ("ascolta", linked() ? prop ("refId") : juce::String()); x.setAttribute ("epoca", juce::String (epoch)); x.setAttribute ("salti", hops);
+        x.setAttribute ("id", myId()); x.setAttribute ("strumento", kind); x.setAttribute ("nome", p.presetName); x.setAttribute ("pezzo", p.piece()); x.setAttribute ("parte", p.canz.sez()); x.setAttribute ("intro", p.canz.var (SZ_INTRO)); x.setAttribute ("canzone", p.canz.suona()); x.setAttribute ("forma", scriviForma (p.canz.forma())); x.setAttribute ("ascolta", linked() ? prop ("refId") : juce::String()); x.setAttribute ("epoca", juce::String (epoch)); x.setAttribute ("salti", hops);
         x.setAttribute ("giro", juce::JSON::toString (meta().toVar(), true)); x.setAttribute ("tipo", guessKind (n)); x.setAttribute ("durata", P->len()); x.setAttribute ("note", r.notesToString());
         partsDir().createDirectory(); auto f = partFile (myId()), t = f.getSiblingFile (f.getFileNameWithoutExtension() + ".tmp"); if (x.writeTo (t)) t.moveFileTo (f);
     }

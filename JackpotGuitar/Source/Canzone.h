@@ -19,6 +19,10 @@ template <class Pr> struct Canzone
     void setVar (int s, int v) { juce::StringArray t; for (int i = 0; i < kSez; ++i) t.add (juce::String (i == s ? v : var (i))); put ("parteVar", t.joinIntoString (",")); }
     bool suona() const { return (bool) prop ("canzone", false); } void setSuona (bool b) { p.apvts.state.setProperty ("canzone", b, nullptr); p.allOffReq = true; }
     Forma forma() const { auto f = leggiForma (prop ("forma").toString()); return f.empty() ? formaDi (famOf (p.vi ("genre"))) : f; }
+    // l'intro: quale dei dieci, uguale in tutti e tre i plugin perche' nasce dal pezzo (o dal giro)
+    std::vector<int> intri() const { const auto nm = prop ("pezzo").toString(); const auto* m = pezzoDi (nm); return introOrdine (famOf (p.vi ("genre")), (juce::uint32) (nm.isNotEmpty() ? nm : casa()).hashCode() % 997u, gRado (m), pRado (m)); }
+    int intro() const { const auto o = intri(); return o[(size_t) (((var (SZ_INTRO) % (int) o.size()) + (int) o.size()) % (int) o.size())]; }
+    void scegliIntro (int f) { const auto o = intri(); for (int i = 0; i < (int) o.size(); ++i) if (o[(size_t) i] == f) setVar (SZ_INTRO, i); }
     static juce::String id (const char* k, int s) { return juce::String (k) + "_" + juce::String (s); }
     // il giro e la tonalita' del rit: se cambiano, le sezioni fissate e corrette non valgono piu'
     juce::String casa() const { return juce::String (p.vi ("key")) + "|" + juce::String (p.vi ("scale")) + "|" + writeTl (giroOf (p)); }
@@ -27,7 +31,7 @@ template <class Pr> struct Canzone
     bool corretta (int s) const { return prop (id ("edit", s)).toString().isNotEmpty() && prop (id ("editKey", s)).toString() == key (s); }
     void fissaOno (int s) { if (fissa (s)) put (id ("fix", s), ""); else { const auto P = sezione (s, 0); put (id ("fix", s), casa() + "@" + p.testo (P)); } }
     void azzera (bool tutto) { for (int s = 0; s < kSez; ++s) for (auto* k : { "fix", "edit", "editKey" }) if (prop (id (k, s)).toString().isNotEmpty()) put (id (k, s), ""); if (prop ("parteVar").toString().isNotEmpty()) put ("parteVar", ""); if (tutto) { if (sez() != SZ_RIT) vai (SZ_RIT); if (prop ("forma").toString().isNotEmpty()) put ("forma", ""); } }
-    juce::String linkKey() const { return "|" + juce::String (sez()) + "|" + (suona() ? "1" : "0") + "|" + prop ("forma").toString(); }
+    juce::String linkKey() const { return "|" + juce::String (sez()) + "|" + (suona() ? "1" : "0") + "|" + prop ("forma").toString() + "|" + juce::String (var (SZ_INTRO)); }
     // ------------------------------------------------------------ costruzione
     void prepara() { grezza = p.mainEdited() ? *p.mainPart() : p.sezBase ({}, 0); motivo = motivoDi (grezza); }
     Part sezione (int s, int rip)
@@ -35,9 +39,9 @@ template <class Pr> struct Canzone
         const int v = var (s), who = p.sezWho(); const Part& main = *p.mainPart();
         if (s == SZ_RIT && v == 0 && rip == 0) { Part O = main; correggi (O, s); return O; }
         const auto giro = giroOf (p); const auto g = giroSez (s, giro, p.vi ("scale"), v); const int bars = sezBars (s, main.bars); Part base;
-        const bool stesso = writeTl (g) == writeTl (giro); if (s == SZ_RIT) base = grezza; else if (stesso) base = ripeti (grezza, bars); else { base = p.sezBase (g, bars); if (p.sezCanto() || p.mainEdited()) base = riarmonizza (grezza, base, scaleSet (p.vi ("key"), p.vi ("scale")), who == W_BASS); }
-        SzIn in; in.sez = s; in.who = who; in.key = p.vi ("key"); in.scale = p.vi ("scale"); in.seed = p.seed() + (juce::uint32) (v * 101 + rip * 1009); in.rip = rip; in.motivo = motivo; p.sezRange (in.lo, in.hi);
-        juce::String r (s == SZ_RIT ? (v > 0 ? ruoloRit (who, v) : ruoloRit (who, rip)) : ruolo (famOf (p.vi ("genre")), s, who, v)); if (s == SZ_RIT && v == 0) r = juce::String ("ffffffff") + r.substring (8);
+        const bool stesso = writeTl (g) == writeTl (giro); const int fi = intro(); if (s == SZ_RIT) base = grezza; else if (s == SZ_INTRO) base = fi == IN_CODA && grezza.bars > bars ? taglia (grezza, rip > 0 ? 0 : grezza.bars - bars, bars) : rip % 2 == 1 && grezza.bars >= bars * 2 ? taglia (grezza, bars, bars) : ripeti (grezza, bars); else if (stesso) base = ripeti (grezza, bars); else { base = p.sezBase (g, bars); if (p.sezCanto() || p.mainEdited()) base = riarmonizza (grezza, base, scaleSet (p.vi ("key"), p.vi ("scale")), who == W_BASS); }
+        SzIn in; in.sez = s; in.who = who; in.key = p.vi ("key"); in.scale = p.vi ("scale"); in.seed = p.seed() + (juce::uint32) (v * 101 + rip * 1009); in.rip = rip; in.motivo = motivo; p.sezRange (in.lo, in.hi); in.fam = famOf (p.vi ("genre")); in.v = v; in.bpm = p.uiBpm.load(); { const auto S = p.settings(); in.swing = S.swing; in.dritto = S.dritto; }
+        juce::String r (s == SZ_RIT ? (v > 0 ? ruoloRit (who, v) : ruoloRit (who, rip)) : s == SZ_INTRO ? introOf (fi).r[juce::jlimit (0, 2, who == W_GUITAR ? 0 : who == W_BASS ? 1 : 2)][rip > 0 ? 1 : 0] : ruolo (in.fam, s, who, v)); r = turni (r, who, in.fam, v, s); if (s == SZ_RIT && v == 0) r = juce::String ("ffffffff") + (who != W_BASS && (rip % 2 == 1) != (who == W_GUITAR) ? juce::String ("ffffffff") : r.substring (8));   // nel secondo giro cambia uno solo
         Part O = lavora (base, r.toRawUTF8(), in, [this] (Ev& e) { return p.sezPlace (e); }); p.sezFeel (O); correggi (O, s); return O;
     }
     void correggi (Part& O, int s) const { if (s != SZ_RIT && corretta (s)) p.leggi (prop (id ("edit", s)).toString(), O); else if (fissa (s)) p.leggi (prop (id ("fix", s)).toString().fromFirstOccurrenceOf ("@", false, false), O); }

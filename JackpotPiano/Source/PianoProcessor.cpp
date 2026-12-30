@@ -23,7 +23,7 @@ static void addSongs (std::vector<PPreset>& v)
         auto p = songBase (s); const auto t = songTok (s.p); auto add = [&p] (const char* k, float x) { p.push_back ({ k, x }); }; static const juce::String modes ("AFDMC"), sounds ("gvfrwlcp");
         add ("mode", (float) juce::jmax (0, modes.indexOfChar (t[0][0]))); add ("style", (float) t[0].substring (1).getIntValue()); add ("sound", (float) juce::jmax (0, sounds.indexOfChar (t[1][0]))); add ("dyn", 0.7f); add ("inv", 0.0f);   // fondamentale al basso: con Bass caricato non litigano
         add ("room", s.mood == SOGNANTE || s.mood == NOTTURNO || s.genre == CINEMA || s.genre == SHOEGAZE ? 0.45f : 0.28f);
-        for (int i = 2; i < t.size(); ++i) for (auto* k : { "rit", "lh", "voicing", "octave" }) if (t[i].startsWith (juce::String (k) + "=")) add (k, (float) t[i].fromFirstOccurrenceOf ("=", false, false).getIntValue());
+        for (int i = 2; i < t.size(); ++i) for (auto* k : { "rit", "lh", "voicing", "octave", "roll" }) if (t[i].startsWith (juce::String (k) + "=")) add (k, t[i].fromFirstOccurrenceOf ("=", false, false).getFloatValue());
         v.push_back ({ s.name, s.note, p, {}, s.giro });
     }
 }
@@ -236,7 +236,7 @@ void Processor::setSpazio (int sp)
     const auto& L = T[sp == 1 ? 0 : 1][vi ("mode")]; int st = L[(size_t) Q.nextInt ((int) L.size())]; if (st == vi ("style") && L.size() > 1) st = L[(size_t) ((std::find (L.begin(), L.end(), st) - L.begin() + 1) % (int) L.size())]; applyStyle (st);
     if (vi ("mode") == P_COMPO) setV ("rit", (float) (kHooks0 + (sp == 1 ? 0 : 4) + Q.nextInt (4)));
 }
-void Processor::vestiGenere() { juce::Random R ((juce::int64) seed() * 7919 + vi ("genre")); vesti (R); }
+void Processor::vestiGenere() { apvts.state.setProperty ("pezzo", "", &undo); juce::Random R ((juce::int64) seed() * 7919 + vi ("genre")); vesti (R); }
 void Processor::vesti (juce::Random& R)
 {
     if (const int sp = spazio(); sp > 0) { setSpazio (sp); return; }   // rada o ricamata resta tale anche col giro nuovo
@@ -247,7 +247,7 @@ void Processor::vesti (juce::Random& R)
     if (vi ("mode") == P_ARPEGGIO && R.nextFloat() < 0.2f) { int f; do f = R.nextInt (kPFrase0 + kFrasi0); while (pfigSpecial (f)); if (f < kPFrase0 && R.nextBool()) f = kPFrase0 + R.nextInt (kFrasi0); setV ("fig", (float) f); }
 }
 void Processor::aCaso()
-{
+{ apvts.state.setProperty ("pezzo", "", &undo);
     auto& R = juce::Random::getSystemRandom(); undo.beginNewTransaction();
     auto rr = [&R] (float a, float b) { return a + (b - a) * R.nextFloat(); };
     if (! progLocked()) { const int g = R.nextInt (kGenres); setV ("genre", (float) g); setV ("mood", (float) R.nextInt (kMoods)); }
@@ -276,7 +276,7 @@ PSettings Processor::settings() const
     S.prog = prog(); S.seed = seed(); S.half = v ("half") > 0.5f;
     auto mapOf = [this] (const char* id) { std::map<int, int> m; for (auto& t : juce::StringArray::fromTokens (apvts.state.getProperty (id).toString(), ",", "")) if (t.contains (":")) m[t.upToFirstOccurrenceOf (":", false, false).getIntValue()] = t.fromFirstOccurrenceOf (":", false, false).getIntValue(); return m; };
     S.slotOv = mapOf ("slotOv"); S.slotOff = mapOf ("slotOff");
-    if (hasTimeline()) S.tl = giro(); S.ref = duo.ref; S.rel = vi ("rel"); S.relAmt = v ("relAmt") * (duo.samePiece() ? 0.35f : 1.0f);
+    if (hasTimeline()) S.tl = giro(); S.ref = duo.ref; { const auto pz = apvts.state.getProperty ("pezzo").toString(); S.dritto = pz.isNotEmpty() ? ! pezzoTerzinato (pz) : S.ref != nullptr && terzine (S.ref->n) < 0; } S.rel = vi ("rel"); S.relAmt = v ("relAmt") * (duo.samePiece() ? 0.35f : 1.0f);
     return S;
 }
 juce::String Processor::settingsKey() const
@@ -285,7 +285,7 @@ juce::String Processor::settingsKey() const
     k << S.key << "|" << S.scale << "|" << S.genre << "|" << S.mood << "|" << S.mode << "|" << S.voicing << "|" << S.lh << "|" << S.fig << "|" << S.rit << "|" << S.rot << "|" << S.figSeq << "|" << apvts.state.getProperty ("grid").toString()
       << "|" << S.bars << "|" << S.perBar << "|" << f (S.color) << "|" << S.octave << "|" << f (S.density) << "|" << f (S.dyn) << "|" << f (S.human) << "|" << f (S.swing) << "|" << f (S.space)
       << "|" << f (S.roll) << "|" << f (S.pedal) << "|" << f (S.emb) << "|" << f (S.dbl) << "|" << f (S.borrow) << "|" << f (S.vary) << "|" << f (S.inv) << "|" << (int) S.seed << "|" << apvts.state.getProperty ("prog").toString() << "|" << (int) S.half
-      << "|" << apvts.state.getProperty ("slotOv").toString() << "|" << apvts.state.getProperty ("slotOff").toString() << "|" << apvts.state.getProperty ("tl").toString() << "|" << duo.key();
+      << "|" << apvts.state.getProperty ("slotOv").toString() << "|" << apvts.state.getProperty ("slotOff").toString() << "|" << apvts.state.getProperty ("tl").toString() << "|" << duo.key(); if (S.dritto) k << "|d";
     return k;
 }
 static juce::String serialize (const Part& P)
@@ -513,7 +513,7 @@ void Processor::loadPreset (int i)
     for (auto& kv : P[(size_t) i].p) if (over.contains (kv.first)) setV (kv.first, kv.second);
     if (! P[(size_t) i].prog.empty()) setProg (P[(size_t) i].prog); if (*P[(size_t) i].tl) setGiro (P[(size_t) i].prog.empty() ? songCells (P[(size_t) i].tl) : parseTl (P[(size_t) i].tl)); setSeed (P[(size_t) i].prog.empty() ? i * 37 + 11 : 1); setProgLocked (lk);
     apvts.state.setProperty ("slotOv", "", &undo); apvts.state.setProperty ("slotOff", "", &undo); hold.reset();
-    canz.azzera (true); curPreset = i; presetName = juce::String (P[(size_t) i].name).fromFirstOccurrenceOf (" | ", false, false);
+    canz.azzera (true); curPreset = i; apvts.state.setProperty ("pezzo", pieceName (P, i), &undo); presetName = juce::String (P[(size_t) i].name).fromFirstOccurrenceOf (" | ", false, false);
     regenerate();
 }
 bool Processor::savePresetFile (const juce::File& f)

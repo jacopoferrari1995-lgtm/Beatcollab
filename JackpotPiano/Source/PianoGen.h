@@ -213,7 +213,7 @@ struct PSettings
     float roll = 0.15f, pedal = 0.7f, emb = 0.2f, dbl = 0.0f, borrow = 0.0f, vary = 0.4f, inv = 0.3f;
     std::vector<int> prog; juce::uint32 seed = 1; double bpm = 120;
     bool half = false;
-    std::map<int, int> slotOv, slotOff;
+    bool dritto = false; std::map<int, int> slotOv, slotOff;
     std::vector<PCell> tl;   // il giro con le durate: se c'e' vince su prog e perBar
 };
 // colore effettivo: i voicing ricchi prendono le none in AUTO; altrimenti quello del mood, poi quello del genere
@@ -1131,6 +1131,7 @@ inline void fixSamePitch (Part& P)
 
 inline void pianoFeel (Part& P, const PSettings& S)
 {
+    if (S.dritto) { raddrizza (P, S.swing); fixSamePitch (P); }
     if (S.ref != nullptr)
     {
         RelIn in; in.who = W_PIANO; in.rel = S.rel; in.amt = S.relAmt; in.melodic = S.mode == P_MELODIA || S.mode == P_COMPO; in.seed = S.seed; in.key = S.key; in.scale = S.scale; const int o = 12 * juce::jlimit (-1, 1, S.octave); in.lo = 62 + o; in.hi = 86 + o; in.rado = (S.mode == P_ARPEGGIO && S.fig >= kPFrase0 + kFrasi0) || (S.mode == P_MELODIA && S.rit >= kMRits + kHooks0) || (S.mode == P_COMPO && S.rit >= kHooks0) || (S.mode <= P_DUEMANI && S.mode != P_ARPEGGIO && S.rit >= kCRits0);
@@ -1142,12 +1143,12 @@ inline Part generatePiano (const PSettings& S, bool feel = true)
 {
     if (S.half)
     {
-        PSettings S2 = S; S2.half = false; for (auto& c : S2.tl) c.beats *= 0.5; S2.bars = juce::jmax (1, S.bars / 2); S2.bpm = S.bpm * 0.5;
+        PSettings S2 = S; S2.half = false; S2.dritto = false; for (auto& c : S2.tl) c.beats *= 0.5; S2.bars = juce::jmax (1, S.bars / 2); S2.bpm = S.bpm * 0.5;
         S2.perBar = S.perBar == 1 ? 2 : S.perBar == 0 ? 1 : 2;
         for (auto& kv : S2.slotOff) kv.second /= 2;
         Part P = generatePiano (S2, false);
         stretchPart (P, 2.0, juce::jlimit (1, 16, S.bars));
-        if (feel) pianoFeel (P, S);
+        if (S.dritto && ! feel) raddrizza (P, S.swing); if (feel) pianoFeel (P, S);
         fixSamePitch (P);
         return P;
     }
@@ -1196,7 +1197,7 @@ inline Part generatePiano (const PSettings& S, bool feel = true)
     }
     G.finish();
     fixSamePitch (P);
-    if (feel) pianoFeel (P, S);
+    if (S.dritto && ! feel) raddrizza (P, S.swing); if (feel) pianoFeel (P, S);
     return P;
 }
 }

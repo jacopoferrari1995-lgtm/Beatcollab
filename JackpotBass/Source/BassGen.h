@@ -96,7 +96,7 @@ struct BSettings
     float glide = 0.3f, approach = 0.3f, ghost = 0.3f, borrow = 0.0f, vary = 0.45f;
     std::vector<int> prog; juce::uint32 seed = 1; double bpm = 120;
     bool half = false;   // HALF TIME: la linea a meta' tempo, gli accordi cambiano come prima
-    std::map<int, int> slotOv, slotOff;   // accordi cambiati o spostati in un solo slot (anche quelli che arrivano da Guitar)
+    bool dritto = false; std::map<int, int> slotOv, slotOff;   // accordi cambiati o spostati in un solo slot (anche quelli che arrivano da Guitar)
 };
 // registro della fondamentale per ogni modo (piu' l'ottava scelta)
 inline int regLo (const BSettings& S) { static const int lo[kBModes] = { 24, 28, 36 }; return juce::jmax (21, lo[juce::jlimit (0, kBModes - 1, S.mode)] + 12 * juce::jlimit (-1, 1, S.octave)); }
@@ -464,7 +464,7 @@ inline void bassMono (Part& P)
     P.ev = std::move (o);
 }
 inline void bassFeel (Part& P, const BSettings& S)
-{
+{ if (S.dritto) { raddrizza (P, S.swing); bassMono (P); }
     if (S.ref != nullptr) { RelIn in; in.who = W_BASS; in.rel = S.rel; in.amt = S.relAmt; in.seed = S.seed; in.key = S.key; in.scale = S.scale; in.lo = regLo (S); in.hi = regLo (S) + 19; in.rado = bfigRada (S.fig); relate (P, *S.ref, in, [] (Ev&) { return true; }); bassMono (P); }
     pocketGroove (P, S.genre, S.human, S.bpm, S.seed, 0.45f); bassMono (P); humanFeel (P, S.genre, S.human, S.bpm, S.seed, true);
 }
@@ -472,12 +472,12 @@ inline Part generateBass (const BSettings& S, bool feel = true)
 {
     if (S.half)
     {
-        BSettings S2 = S; S2.half = false; S2.bars = juce::jmax (1, S.bars / 2); S2.bpm = S.bpm * 0.5; for (auto& c : S2.tl) c.beats *= 0.5;
+        BSettings S2 = S; S2.half = false; S2.dritto = false; S2.bars = juce::jmax (1, S.bars / 2); S2.bpm = S.bpm * 0.5; for (auto& c : S2.tl) c.beats *= 0.5;
         S2.perBar = S.perBar == 1 ? 2 : S.perBar == 0 ? 1 : 2;
         for (auto& kv : S2.slotOff) kv.second /= 2;
         Part P = generateBass (S2, false);
         stretchPart (P, 2.0, juce::jlimit (1, 16, S.bars));
-        if (feel) bassFeel (P, S);
+        if (S.dritto && ! feel) raddrizza (P, S.swing); if (feel) bassFeel (P, S);
         return P;
     }
     Part P; P.bars = juce::jlimit (1, 16, S.bars);
@@ -515,7 +515,7 @@ inline Part generateBass (const BSettings& S, bool feel = true)
     }
     varyPart (P, bfigScritta (S.fig) ? S.vary * 0.15f : S.vary, S.seed, G.inScale, true, regLo (S), regLo (S) + 24, {}, juce::jlimit (0.0f, 0.8f, (0.15f + S.space * 0.6f) * (S.vary > 0.01f ? 1.0f : 0.0f)));
     G.finish();
-    if (feel) bassFeel (P, S);
+    if (S.dritto && ! feel) { raddrizza (P, S.swing); bassMono (P); } if (feel) bassFeel (P, S);
     return P;
 }
 }

@@ -261,7 +261,7 @@ struct Gen
                 }
                 case 4:   // ROLL LENTO
                 {
-                    ++grpN; const double h = hum(); const double st = ms (55.0 + 70.0 * (1.0 - dens));
+                    ++grpN; const double h = hum(); const double st = all.size() > 1 ? 0.25 / (double) (all.size() - 1) : 0.0;   // la corda alta arriva sul sedicesimo: sfogliato, ma a tempo
                     for (size_t q = 0; q < all.size(); ++q) add (juce::jmax (0.0, t0 + h + st * (double) q), L, all[q], P.voic[(size_t) i].fret[(size_t) all[q]], vAcc (q == 0) * (1.0f - 0.03f * (float) q), i);
                     if (dens > 0.6f && L >= 4) { ++grpN; for (size_t q = 0; q < all.size(); ++q) { const size_t r = all.size() - 1 - q; add (t0 + 2.5 + st * 0.7 * (double) q, L - 2.5, all[r], P.voic[(size_t) i].fret[(size_t) all[r]], vAcc (false) * 0.75f, i); } }
                     break;
@@ -1464,16 +1464,32 @@ inline void guardScale (Part& P, int key, int scale)
 {   // ultima rete: una nota fuori dalla scala che non e' dell'accordo in prestito va sul grado accanto, stessa corda
     const auto ss = scaleSet (key, scale); for (auto& e : P.ev) { if (ss[(size_t) (((e.note % 12) + 12) % 12)]) continue; bool okb = false; if (e.slot >= 0 && e.slot < (int) P.chords.size() && P.chords[(size_t) e.slot].borrowed) for (int t : P.chords[(size_t) e.slot].tones) okb |= t == e.note % 12; if (okb) continue; const int d = ss[(size_t) ((e.note + 11) % 12)] && e.fret > 0 ? -1 : 1; e.note += d; e.fret += d; }
 }
-inline void guitarFeel (Part& P, const Settings& S) { guardScale (P, S.key, S.scale); if (S.ref != nullptr) listenTo (P, S); pocketGroove (P, S.genre, S.human, S.bpm, S.seed, 0.8f); humanFeel (P, S.genre, S.human, S.bpm, S.seed); fixStrings (P); }
+// ------------------------------------------------------------------------------------------------ una griglia sola
+// terzine contro puntati: due strumenti che cadono a 40 millesimi l'uno dall'altro sembrano fuori tempo. Quando il pezzo e' dritto le terzine
+// diventano 3+3+2: 0 1/3 2/3 | 1 4/3 5/3 -> 0 .25 .75 | 1 1.5 1.75. Gli accordi sfogliati si spostano interi.
+inline void raddrizza (Part& P, float swing)
+{
+    std::map<int, double> gs; bool ch = false; auto lev = [swing] (double x) { const double f = std::fmod (x, 0.5); return std::abs (f - 0.25) < 1e-6 ? x + swing * 0.25 / 3.0 : x; };
+    std::stable_sort (P.ev.begin(), P.ev.end(), [] (const Ev& a, const Ev& b) { return a.beat < b.beat; });
+    for (auto& e : P.ev)
+    {
+        if (e.grp > 0) if (auto it = gs.find (e.grp); it != gs.end()) { e.beat += it->second; continue; } const double b = std::floor (e.beat + 0.02), f = e.beat - b; const bool odd = ((int) b) % 2 != 0; double t = e.beat;
+        if (std::abs (f - 1.0 / 3.0) < 0.04) t = b + (odd ? 0.5 : lev (0.25)); else if (std::abs (f - 2.0 / 3.0) < 0.04) t = b + lev (0.75); const double d = t - e.beat; if (e.grp > 0) gs[e.grp] = d; if (d != 0) { ch = true; for (auto& x : P.bend) if (x.str == e.str && x.beat >= e.beat - 0.01 && x.beat < e.beat + e.len) x.beat += d; } e.beat = t;
+    }
+    if (ch) { for (auto& e : P.ev) e.len = juce::jmax (0.05, juce::jmin (e.len, P.len() - e.beat - 0.005)); std::stable_sort (P.ev.begin(), P.ev.end(), [] (const Ev& a, const Ev& b) { return a.beat < b.beat; }); std::stable_sort (P.bend.begin(), P.bend.end(), [] (const Bend& a, const Bend& b) { return a.beat < b.beat; }); }
+}
+// una parte e' in terzine o dritta? (-1 dritta, 1 terzine, 0 non si capisce)
+template <class V> int terzine (const V& ev) { int t = 0, d = 0; for (auto& e : ev) { const double f = e.beat - std::floor (e.beat); t += std::abs (f - 1.0 / 3.0) < 0.035 || std::abs (f - 2.0 / 3.0) < 0.035; d += std::abs (f - 0.25) < 0.045 || std::abs (f - 0.76) < 0.045; } return t > d * 2 && t > 2 ? 1 : d > t && d > 1 ? -1 : 0; }
+inline void guitarFeel (Part& P, const Settings& S) { if (S.dritto) raddrizza (P, S.swing); guardScale (P, S.key, S.scale); if (S.ref != nullptr) listenTo (P, S); pocketGroove (P, S.genre, S.human, S.bpm, S.seed, 0.8f); humanFeel (P, S.genre, S.human, S.bpm, S.seed); fixStrings (P); }
 inline Part generateAny (const Settings& S, bool feel = true)
 {
     if (S.half)
     {
-        Settings S2 = S; S2.half = false; S2.bars = juce::jmax (1, S.bars / 2); S2.bpm = S.bpm * 0.5; for (auto& c : S2.tl) c.beats *= 0.5;
+        Settings S2 = S; S2.half = false; S2.dritto = false; S2.bars = juce::jmax (1, S.bars / 2); S2.bpm = S.bpm * 0.5; for (auto& c : S2.tl) c.beats *= 0.5;
         S2.perBar = S.perBar == 1 ? 2 : S.perBar == 0 ? 1 : 2;
         for (auto& kv : S2.slotOff) kv.second /= 2;   // a meta' tempo un sedicesimo vale il doppio
         Part P = generateAny (S2, false);
-        if (P.error.isEmpty()) { stretchPart (P, 2.0, S.bars); if (feel) guitarFeel (P, S); }
+        if (P.error.isEmpty()) { stretchPart (P, 2.0, S.bars); if (feel) guitarFeel (P, S); else if (S.dritto) raddrizza (P, S.swing); }
         return P;
     }
     Part P = S.mode == COMPOSIZIONE ? generateComposition (S) : generate (S);
@@ -1482,7 +1498,7 @@ inline Part generateAny (const Settings& S, bool feel = true)
         const auto tu = tuning (S.tuning); std::vector<int> tv (tu.begin(), tu.end());
         varyPart (P, (S.mode == ARPEGGIO && figFrase (S.arpFig)) || (S.mode == LEAD && S.pattern >= 11) ? S.vary * 0.15f : S.vary, S.seed ^ (S.seedA * 7u), scaleSet (S.key, S.scale), S.mode == LEAD, 40, 88, tv);
         if (S.octave != 0) for (auto& e : P.ev) { e.note = juce::jlimit (0, 127, e.note + 12 * S.octave); e.fret += 12 * S.octave; }
-        if (feel) guitarFeel (P, S);
+        if (feel) guitarFeel (P, S); else if (S.dritto) raddrizza (P, S.swing);
     }
     return P;
 }

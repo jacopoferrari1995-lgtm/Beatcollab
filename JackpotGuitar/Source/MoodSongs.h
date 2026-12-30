@@ -4,7 +4,7 @@
 // giro: grado 1-7, x davanti = accordo in prestito, lettera = colore, :durata in battiti (senza = una battuta)
 //   t triade  s settima  n nona  a add9  d sus2  q sus4  v sesta  w 7sus4  u undicesima  z 6/9
 // Guitar: A accordi, R ritmica, F frase d'arpeggio, L lead + numero, poi suono (n nylon, a acustica, p pulita, c crunch) e voicing (o b t w j)
-// Bass: 8 (808), B basso, S synth + stile. Piano: A accordi, F arpeggio, D due mani, M melodia, C composizione + stile, poi suono. In coda parametro=valore
+// Bass: 8 (808), B basso, S synth + stile. Piano: A accordi, F arpeggio, D due mani, M melodia, C composizione + stile, poi suono. In coda parametro=valore (Guitar: strum, density; Piano: rit, lh, voicing, octave, roll)
 #include "GtrGen.h"
 #include "GiroTl.h"
 
@@ -78,7 +78,7 @@ inline const std::vector<MoodSong>& moodSongs()
         { "CATTIVO | Cane sciolto", "Riff frigio, distorto. Re frigio, intorno ai 158.", 2, FRIGIA, RAGE, ENERGICO, 0.0f, 158, "1t 2t 1t 7t", "R5 c w", "S 5", "M5 p" },
         { "CATTIVO | Passamontagna", "Napoletana e dominante: due spigoli in un giro. Mi minore, intorno ai 134.", 4, MINORE, PHONK, TESO, 0.0f, 134, "1t:6 x2t:2 1t x5t", "L7 c", "8 9", "F8 l" },
         { "CATTIVO | Asfalto", "Power chord e ottavi ribattuti. Re minore, intorno ai 96.", 2, MINORE, ROCK, ENERGICO, 0.0f, 96, "1t 6t:2 7t:2 1t 4t", "R5 c w", "B 1", "D1 v" },
-        { "CATTIVO | Sirene", "Terzine e campana. Lab frigio, intorno ai 144.", 8, FRIGIA, DRILL, TESO, 0.0f, 144, "1t 2t 7t 1t", "L2 n", "8 2", "F8 c" },
+        { "CATTIVO | Sirene", "Note ribattute e campana. Lab frigio, intorno ai 144.", 8, FRIGIA, DRILL, TESO, 0.0f, 144, "1t 2t 7t 1t", "L2 n", "8 2", "F8 c" },
         { "CATTIVO | Debito", "Pizzicati secchi, 808 che rolla. Si minore, intorno ai 136.", 11, MINORE, TRAP, TESO, 0.0f, 136, "1t:8 4t x5s", "A6 n", "8 1", "C2 g rit=2" },
         { "TESO | Ostaggio", "Un accordo sospeso contro il suo vicino. Do frigio, intorno ai 110.", 0, FRIGIA, SPERIMENTALE, TESO, 0.0f, 110, "1q:8 2t:8", "A9 p", "S r34", "F7 v" },
         { "TESO | Orologio", "Sedicesimi meccanici, scala armonica. Re minore armonica, intorno ai 120.", 2, ARMONICA, CINEMA, IPNOTICO, 0.0f, 120, "1t 4t 1t 5t", "F7 p", "S 6", "F13 v" },
