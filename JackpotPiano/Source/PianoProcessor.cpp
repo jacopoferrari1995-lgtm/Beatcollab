@@ -225,8 +225,8 @@ void Processor::generaGiro()
 }
 int Processor::spazio() const
 {
-    const int m = vi ("mode"), r = vi ("rit"), f = vi ("fig"); if (m == P_ARPEGGIO) return f < kPFrase0 + kFrasi0 ? 0 : f < kPFrase0 + kFrasi0 + 6 ? 1 : 2;
-    if (m == P_MELODIA) return r < kMRits + kHooks0 ? 0 : r < kMRits + kHooks0 + 4 ? 1 : 2; if (m == P_COMPO) return r < kHooks0 ? 0 : r < kHooks0 + 4 ? 1 : 2; return r < kCRits0 ? 0 : r == kCRits0 + 1 ? 2 : 1;
+    const int m = vi ("mode"), r = vi ("rit"), f = vi ("fig"); if (m == P_ARPEGGIO) return f < kPFrase0 + kFrasi0 || f >= kPFrase0 + kFrasi0 + kRade ? 0 : f < kPFrase0 + kFrasi0 + 6 ? 1 : 2;
+    if (m == P_MELODIA) return r < kMRits + kHooks0 || r >= kMRits + kHScuri ? 0 : r < kMRits + kHooks0 + 4 ? 1 : 2; if (m == P_COMPO) return r < kHooks0 || r >= kHScuri ? 0 : r < kHooks0 + 4 ? 1 : 2; return r < kCRits0 ? 0 : r == kCRits0 + 1 ? 2 : 1;
 }
 void Processor::setSpazio (int sp)
 {   // stesso giro: parte piena, rada o ricamata

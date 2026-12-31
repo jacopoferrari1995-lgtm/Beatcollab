@@ -459,7 +459,7 @@ void Editor::paint (juce::Graphics& g)
         else
         {
             const auto& pn = patternNames (m); const int pat = juce::jlimit (0, pn.size() - 1, proc.vi ("pat"));
-            for (int i = 0; i < 14; ++i) if (i < pn.size()) chipBtn (g, patR[i], pn[i], pat == i, C::violet, 9.0f, hoverId == 400 + i);
+            for (int i = 0; i < 14; ++i) if (i < pn.size()) { const bool sc = m == LEAD && i == 13; chipBtn (g, patR[i], sc ? U (pat >= 14 ? pn[pat].fromFirstOccurrenceOf (": ", false, false).toRawUTF8() : "SCURO") + U (" \xe2\x96\xbe") : pn[i], sc ? pat >= 14 : pat == i, sc ? C::red : C::violet, 9.0f, hoverId == 400 + i); }
         }
         sezB.paint (g, C::amber);
         if (gridEdit && (m == ARPEGGIO || m == COMPOSIZIONE)) drawGrid (g);
@@ -623,6 +623,11 @@ void Editor::mouseDown (const juce::MouseEvent& e)
         if (writeR.contains (p)) { askFigure(); return; }
         if (ritDiceR.contains (p)) { int f = proc.vi ("arpRit"), n = f; while (n == f) n = juce::Random::getSystemRandom().nextInt (kRits); proc.setV ("arpRit", (float) n); proc.curPreset = -1; repaint(); return; }
         if (gridBtnR.contains (p)) { gridEdit = ! gridEdit; if (gridEdit) proc.setV ("arpFig", (float) (kFigGrid)); repaint(); return; }
+    }
+    else if (proc.vi ("mode") == LEAD && patR[13].contains (p))
+    {   // gli hook scuri: il RICAMO che stava qui e' nel tasto RICAMATA
+        const auto& pn = patternNames (LEAD); juce::PopupMenu m; for (int i = 14; i < pn.size(); ++i) m.addItem (i, pn[i].fromFirstOccurrenceOf (": ", false, false), true, proc.vi ("pat") == i); juce::Component::SafePointer<Editor> sp (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (scaler.map (patR[13].toNearestInt()))), [sp] (int r) { if (sp == nullptr || r <= 0) return; sp->proc.undo.beginNewTransaction(); sp->proc.setV ("pat", (float) r); sp->proc.curPreset = -1; sp->repaint(); }); return;
     }
     else for (int i = 0; i < 14; ++i) if (patR[i].contains (p) && i < patternNames (proc.vi ("mode")).size()) { proc.setV ("pat", (float) i); proc.curPreset = -1; repaint(); return; }
     if (gridEdit && (proc.vi ("mode") == ARPEGGIO || proc.vi ("mode") == COMPOSIZIONE) && rollR.contains (p))

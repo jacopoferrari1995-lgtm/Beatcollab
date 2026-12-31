@@ -156,7 +156,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout()
     StringArray tu; for (int i = 0; i < kTunings; ++i) tu.add (tuningName (i));
     StringArray bd; for (int i = 0; i < kBodies; ++i) bd.add (bodyName (i));
     ch ("key", "Tonalita'", keys, 9); ch ("scale", "Scala", sc, MINORE); ch ("genre", "Genere", gn, TRAP); ch ("mode", "Modo", md, ARPEGGIO);
-    ch ("pat", "Pattern", { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14" }, 1);
+    { StringArray a; for (int i = 1; i <= 22; ++i) a.add (String (i)); ch ("pat", "Pattern", a, 1); }
     ch ("lyBase", "Base", lyBaseNames(), 2);
     { StringArray a { "OFF" }; for (auto& n : patternNames (ARPEGGIO)) a.add (n); ch ("lyArp", "Arpeggio", a, 2); }
     { StringArray l { "OFF" }; for (auto& n : patternNames (LEAD)) l.add (n); ch ("lyLead", "Lead", l, 1); }
@@ -259,7 +259,7 @@ void Processor::generaGiro()
     { const auto hr = harmonicRhythm (np.prog, np.perBar, vi ("genre"), vi ("key"), vi ("scale"), (juce::uint32) s); if (! hr.empty() && cellsLen (hr) <= clipLen() + 1e-6) setGiro (hr); }
     juce::Random R ((juce::int64) s); vesti (R);
 }
-int Processor::spazio() const { const int m = vi ("mode"), f = vi ("arpFig") - kFigs0 - kGFrasi0; if (m == ARPEGGIO) return f < 0 ? 0 : f < 6 ? 1 : 2; return m == LEAD && vi ("pat") >= 12 ? vi ("pat") - 11 : 0; }
+int Processor::spazio() const { const int m = vi ("mode"), f = vi ("arpFig") - kFigs0 - kGFrasi0; if (m == ARPEGGIO) return f < 0 || f >= kRade ? 0 : f < 6 ? 1 : 2; return m == LEAD && vi ("pat") >= 12 && vi ("pat") < 14 ? vi ("pat") - 11 : 0; }
 void Processor::setSpazio (int sp)
 {   // stesso giro: parte piena, rada o ricamata. Accordi, ritmica e composizione diventano un arpeggio con i vuoti
     auto& Q = juce::Random::getSystemRandom(); if (sp <= 0) { if (spazio() > 0) { setV ("pat", 0); applyArpStyle (0); } juce::Random R (Q.nextInt64()); vesti (R); return; }
@@ -310,7 +310,7 @@ void Processor::vesti (juce::Random& R)
         if (R.nextFloat() < 0.5f) applyArpStyle (st);
         else { const auto ga = genreArp (vi ("genre")); auto pr = ga[(size_t) R.nextInt ((int) ga.size())]; if (R.nextFloat() < 0.65f) { const auto& gf = genreFrasi (vi ("genre")); pr.first = kFigs0 + gf[(size_t) R.nextInt ((int) gf.size())]; } setV ("arpFig", (float) pr.first); setV ("arpRit", (float) pr.second); setV ("arpRot", 0); }
     }
-    else if (mode == LEAD) setV ("pat", R.nextFloat() < 0.35f ? 11.0f : (float) pick (G.lead));
+    else if (mode == LEAD) setV ("pat", (vi ("mood") == TESO || vi ("mood") == NOTTURNO) && R.nextFloat() < 0.5f ? 14.0f + (float) R.nextInt (8) : R.nextFloat() < 0.35f ? 11.0f : (float) pick (G.lead));
     else
     {
         setV ("lyBase", (float) lyBaseChoice (R.nextBool() ? pick (G.acc) : 100 + pick (G.rit)));

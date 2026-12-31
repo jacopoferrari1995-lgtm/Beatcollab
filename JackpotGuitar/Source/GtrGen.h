@@ -1176,6 +1176,10 @@ template <class G> std::vector<HookNote> makeHook (const G& g, int idx, juce::ui
     const int want = topT + 1 + r.i (5) - 2 - (int) std::lround (mean * 1.7);
     auto triad = [&] (int m) { const auto& c = P.chords[0]; const int pc = ((m % 12) + 12) % 12; return pc == c.root || pc == c.third || pc == c.fifth; };
     int A = want; for (int d = 0; d < 7; ++d) { if (triad (want + d)) { A = want + d; break; } if (triad (want - d)) { A = want - d; break; } }
+    if (idx >= kHScuri)
+    {   // gli hook scuri si appoggiano dove la scala ha il semitono sopra: 5-6b in minore, 1-2b in frigio
+        for (int d = 0; d < 9; ++d) { bool ok = false; for (int q : { want - 3 + d, want - 3 - d }) if (triad (q) && g.inScale[(size_t) (((q + 1) % 12 + 12) % 12)]) { A = q; ok = true; break; } if (ok) break; }
+    }
     const int endVar = r.i (3), lo = topT - 10, hi = topT + 13;
     for (int u = 0; u * 2 < P.bars; ++u)
     {
@@ -1203,7 +1207,7 @@ template <class G> std::vector<HookNote> makeHook (const G& g, int idx, juce::ui
 }
 inline void Gen::hookLead()
 {
-    const int idx = S.pattern == 12 ? kHooks0 + (int) (S.seed * 2654435761u >> 16) % 4 : S.pattern == 13 ? kHooks0 + 4 + (int) (S.seed * 2654435761u >> 16) % 4 : (int) (S.seed * 2654435761u >> 16) % kHooks0; int near = juce::jmax (3, S.pos + 3), prevStr = -1; double prevEnd = -1;
+    const int idx = S.pattern >= 14 ? kHScuri + juce::jmin (7, S.pattern - 14) : S.pattern == 12 ? kHooks0 + (int) (S.seed * 2654435761u >> 16) % 4 : S.pattern == 13 ? kHooks0 + 4 + (int) (S.seed * 2654435761u >> 16) % 4 : (int) (S.seed * 2654435761u >> 16) % kHooks0; int near = juce::jmax (3, S.pos + 3), prevStr = -1; double prevEnd = -1;
     for (auto& m : makeHook (*this, idx, S.seed, S.vary, 72 + mk.reg))
     {
         int s = 0, f = 0; if (! fretFor (m.note, near, s, f)) continue; ++grpN; const double t = juce::jmax (0.0, sw (m.t, 0.25) + hum()); const float v = 0.7f + (m.v - 0.7f) * (0.6f + S.dyn) + hv() * 0.5f;

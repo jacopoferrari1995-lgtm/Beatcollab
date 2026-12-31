@@ -32,10 +32,27 @@ inline const PFrase& radaOf (int i)
         { "CAMPANELLA",        "- . . . U . . . . . U . 1 . . .", "- . . . U . . . . . . . 2 . . .", "ricamo: l'ottava alta, come una campanella" } };
     return F[i < 0 ? 0 : i >= kRade ? kRade - 1 : i];
 }
+// FRASI SCURE (guitar e piano): si appoggiano sul semitono della scala, con il buio intorno
+constexpr int kScure = 9;
+inline const PFrase& scuraOf (int i)
+{
+    static const PFrase F[kScure] = {
+        { "LAMA", "B1 . . n . . 1 . . . 3 . 2 . . .", "B1 . . n . . 1 . . . l . 1 . . .", "scura: la nota alta si taglia col grado vicino" },
+        { "RAGNATELA", "B . 3 . 1 . . n 1 . . 3 . . 2 .", "B . 3 . 1 . . n 1 . . . . . . .", "scura: tesse intorno a una nota, poi si ferma" },
+        { "SINGHIOZZO", "B1 . . 1 . . n . 1 . . . . . 3 2", "B1 . . 1 . . n . 1 . . . . . . .", "scura: ribatte e inciampa" },
+        { "PASSI", "B . . . 3 . . . 2 . . . l . 1 .", "B . . . 3 . . . 2 . . . . . . .", "scura: quarti lenti, come passi in corridoio" },
+        { "BUIO E CAMPANA", "B . . . . . U . . . 1 . . . n .", "B . . . . . U . . . 1 . . . . .", "scura: basso fermo e una campana lontana" },
+        { "ARTIGLIO", "B . 3 2 1 . . n . . 1 . . . . .", "B . 3 2 1 . . l . . 1 . . . 2 .", "scura: graffia verso l'alto e resta li'" },
+        { "CASSETTA", "B1 . 1 . . . n . 1 . . . 3 . 2 .", "B1 . 1 . . . n . 1 . . 3 . . . .", "scura: riff da nastro di Memphis" },
+        { "SOTTOPASSO", "B . . A . . B . . . 3 . A . . .", "B . . A . . B . . . 1 . n . 1 .", "scura: tutta in basso, la melodia arriva dopo" },
+        { "SOPRAELEVATA", "B1 . . 2 . . 1 . . n . . 1 . . 3", "B1 . . 2 . . 1 . . . . . n . 1 .", "scura: tre su quattro, Philly" } };
+    return F[i < 0 ? 0 : i >= kScure ? kScure - 1 : i];
+}
 inline bool libera (const PFrase& f) { return f.a[0] == '-' || f.b[0] == '-'; }
-constexpr int kFrasi0 = 16, kFrasi = kFrasi0 + kRade;
+constexpr int kFrasi0 = 16, kFrasi = kFrasi0 + kRade + kScure;
 inline const PFrase& fraseOf (int i)
 {
+    if (i >= kFrasi0 + kRade) return scuraOf (i - kFrasi0 - kRade);
     if (i >= kFrasi0) return radaOf (i - kFrasi0);
     static const PFrase F[kFrasi0] = {
         { "NOTTURNO",     "B . A . O . T . 1 . T . O . A .",   "B . A . O . T . n . 1 . T . A .",   "ottavi larghi della sinistra, la nota alta canta sul tre" },
@@ -59,7 +76,7 @@ inline const PFrase& fraseOf (int i)
 
 // Hook: motivo di due battute. pos/durata in battiti, grado = passi di scala dalla nota di partenza.
 struct PHook { const char* name; const char* seq; };
-constexpr int kHooks0 = 14, kHooks = 22;   // dal 14 in poi: radi (14..17) e ricami (18..21)
+constexpr int kHooks0 = 14, kHScuri = 22, kHooks = 30;   // dal 14 in poi: radi (14..17), ricami (18..21), scuri (22..29)
 inline const PHook& hookOf (int i)
 {
     static const PHook H[kHooks] = {
@@ -84,7 +101,15 @@ inline const PHook& hookOf (int i)
         { "RICAMO",    "2.5/.25/1 2.75/.25/2 3/1/1 6.5/.25/2 6.75/.25/1 7/1/0" },
         { "FILIGRANA", "0/1.5/2 3/.25/2 3.25/.25/3 3.5/.25/2 3.75/1.25/1 7/.25/1 7.25/.25/2 7.5/.5/1" },
         { "CADENZA",   "5/.25/4 5.25/.25/3 5.5/.25/2 5.75/.25/1 6/1.5/0" },
-        { "TRILLO",    "1/.25/0 1.25/.25/1 1.5/.25/0 1.75/1.5/2 5/.25/2 5.25/.25/3 5.5/.25/2 5.75/1.75/0" } };
+        { "TRILLO",    "1/.25/0 1.25/.25/1 1.5/.25/0 1.75/1.5/2 5/.25/2 5.25/.25/3 5.5/.25/2 5.75/1.75/0" },
+        { "LAMA", "0/1.5/0 1.5/.5/1 2/1.5/0 3.5/.5/-2 4/1.5/0 5.5/.5/1 6/2/-1" },
+        { "SINGHIOZZO", "0/.5/0 .75/.5/0 1.5/1/1 2.75/.25/0 3/1/-1 4/.5/0 4.75/.5/0 5.5/2/1" },
+        { "SOTTO PELLE", "0/2.5/2 2.5/.5/1 3/1/0 4/2.5/1 6.5/.5/0 7/1/-1" },
+        { "LAMENTO", "0/3/4 3/1/3 4/1.5/1 5.5/.5/0 6/2/1" },
+        { "SOPRAELEVATA", "0/.75/0 .75/.75/1 1.5/.5/0 2.25/.75/-1 3/.5/0 3.5/.5/1 4.75/.75/0 5.5/.5/-1 6/1.5/0" },
+        { "CASSETTA", "0/.5/0 .5/.5/0 1.5/.5/1 2/.5/0 3/.5/-2 3.5/.5/-1 4/.5/0 4.5/.5/0 5.5/.5/1 6/1.5/0" },
+        { "BISBIGLIO", ".5/.25/1 .75/1.25/0 2.5/.5/-1 3/.75/0 4.5/.25/1 4.75/1.25/0 6.5/1/-2" },
+        { "ALLARME", "0/1/4 1/1/5 2/1/4 3/1/1 4/1/4 5/1/5 6/2/0" } };
     return H[i < 0 ? 0 : i >= kHooks ? kHooks - 1 : i];
 }
 struct HNote { double pos, len; int st; };
@@ -96,9 +121,10 @@ inline std::vector<HNote> parseHook (const char* s)
 }
 
 // arpeggi di chitarra: 1 = corda acuta dell'accordo, 2 3 4 scendendo, B basso, A basso alternato, n / l = grado sopra / sotto sulla corda acuta
-constexpr int kGFrasi0 = 12, kGFrasi = kGFrasi0 + kRade;
+constexpr int kGFrasi0 = 12, kGFrasi = kGFrasi0 + kRade + kScure;
 inline const PFrase& gfraseOf (int i)
 {
+    if (i >= kGFrasi0 + kRade) return scuraOf (i - kGFrasi0 - kRade);
     if (i >= kGFrasi0) return radaOf (i - kGFrasi0);
     static const PFrase F[kGFrasi0] = {
         { "BALLATA A DITA",  "B . 3 . 2 . 1 . 2 . 3 . 2 . 1 .",       "B . 3 . 2 . 1 . n . 1 . 2 . 3 .",       "ottavi a dita, la corda acuta risponde" },
@@ -117,7 +143,7 @@ inline const PFrase& gfraseOf (int i)
 }
 // linee di basso: stessi token delle figure (R 5 3 7 2 8 L ^, ~ = glide), x = nota morta, N = la fondamentale dell'accordo che arriva, suonata
 // prima e tenuta sopra la stanghetta
-constexpr int kBFrasi0 = 14, kBRade = 29, kBFrasi = 40;   // da kBRade in poi: rade e ricami
+constexpr int kBFrasi0 = 14, kBRade = 29, kBScure = 40, kBFrasi = 46;   // da kBRade in poi: rade e ricami
 inline const PFrase& bfraseOf (int i)
 {
     static const PFrase F[kBFrasi] = {
@@ -160,7 +186,13 @@ inline const PFrase& bfraseOf (int i)
         { "GHOST FINI",    "R . . . . . x . . x . . 8 . x 7", "R . . . . . x . . . 5 x 3 . ^ .", "ricamo: note morte e punte" },
         { "SCIVOLI",       "R . . . . . . . . . ~8 . . ~7 . .", "R . . . . . . . . . ~5 . ~3 . ^ .", "ricamo: scivola su e giu' in coda" },
         { "DOPPIA OTTAVA", "R . . 8 . . . . . . . . . 5 8 .", "R . . 8 . . . . . . 7 . 5 . ^ .", "ricamo: l'ottava subito dopo la fondamentale" },
-        { "CANTO BASSO",   "R . . . . . . . 5 . 7 8 . . . .", "R . . . . . . . 8 . 7 5 3 . ^ .", "ricamo: mezza battuta di melodia" } };
+        { "CANTO BASSO",   "R . . . . . . . 5 . 7 8 . . . .", "R . . . . . . . 8 . 7 5 3 . ^ .", "ricamo: mezza battuta di melodia" },
+        { "SOTTERRANEO", "R . . . . . . . . . R . . . ^ .", "R . . . . . . . . ~8 . . ~R . . .", "scura: tiene, e ogni due battute si alza e ricade" },
+        { "DRILL NERO", "R . . R . . . . . . ~8 . . ~5 . .", "R . . R . . . . . . R . ~8 . ^ .", "scura: due colpi e una scivolata lunga" },
+        { "SOPRAELEVATA", "R . . . R . . R . . . . R . ~8 .", "R . . . R . . R . . 5 . . . ^ .", "scura: 808 Philly, corre sotto la cassa" },
+        { "BOOM BAP NERO", "R . . . . . . R . . R . . . L .", "R . . . . . . R . . 3 . 2 . ^ .", "scura: dietro la cassa, scende di ottava" },
+        { "CASSETTA", "R . . R . . R . . . . . 8 . R .", "R . . R . . R . . . 5 . . . ^ .", "scura: 808 da nastro di Memphis" },
+        { "AGGUATO", "R . . . . . . . . . . . . . ~8 ~R", "R . . . . . . . . . . . 5 . ^ .", "scura: silenzio, poi un morso in coda" } };
     return F[i < 0 ? 0 : i >= kBFrasi ? kBFrasi - 1 : i];
 }
 }

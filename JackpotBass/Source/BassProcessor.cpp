@@ -181,11 +181,11 @@ void Processor::vestiGenere()
     const int sp = spazio(); const auto& d = dressOf (vi ("genre")); setV ("mode", (float) d.mode); setV ("decay", d.decay); setV ("drive", d.drive); setV ("tone", d.tone); setV ("punch", d.punch); setV ("swing", d.swing);
     juce::Random R ((juce::int64) seed() * 7919 + vi ("genre")); if (sp > 0) setSpazio (sp); else vesti (R);
 }
-int Processor::spazio() const { const int k = vi ("fig") - kBFigs0; return k < kBRade ? 0 : k < kBRade + 5 ? 1 : 2; }
+int Processor::spazio() const { const int k = vi ("fig") - kBFigs0; return k < kBRade || k >= kBScure ? 0 : k < kBRade + 5 ? 1 : 2; }
 void Processor::setSpazio (int sp)
 {
     if (sp <= 0) { juce::Random R ((juce::int64) seed() * 31 + juce::Random::getSystemRandom().nextInt (1000)); if (spazio() > 0) applyStyle (0); vesti (R); return; }
-    const int lo = sp == 1 ? kBRade : kBRade + 5, n = sp == 1 ? 5 : kBFrasi - lo, now = vi ("fig") - kBFigs0; const int k = now >= lo && now < lo + n ? lo + (now - lo + 1 + juce::Random::getSystemRandom().nextInt (n - 1)) % n : lo + juce::Random::getSystemRandom().nextInt (n);
+    const int lo = sp == 1 ? kBRade : kBRade + 5, n = sp == 1 ? 5 : kBScure - lo, now = vi ("fig") - kBFigs0; const int k = now >= lo && now < lo + n ? lo + (now - lo + 1 + juce::Random::getSystemRandom().nextInt (n - 1)) % n : lo + juce::Random::getSystemRandom().nextInt (n);
     applyStyle (bstyleOfLine (vi ("mode"), k)); if (sp == 2 && vi ("mode") == BASSO) setV ("ghost", 0.25f);
 }
 void Processor::vesti (juce::Random& R)

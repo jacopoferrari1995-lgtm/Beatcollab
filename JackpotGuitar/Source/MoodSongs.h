@@ -14,12 +14,12 @@ struct MoodSong { const char* name; const char* note; int key, scale, genre, moo
 inline const std::vector<MoodSong>& moodSongs()
 {
     static const std::vector<MoodSong> S {
-        { "SCURO | Cantina", "Il quinto grado maggiore in fondo al giro: chiude la porta. Do# minore, intorno ai 140.", 1, MINORE, TRAP, TESO, 0.0f, 140, "1t:8 6t x5t", "F1 n", "8 11", "C1 g rit=2" },
+        { "SCURO | Cantina", "Passi in corridoio, il quinto maggiore dura mezza battuta e chiude la porta. Do# minore, intorno ai 140.", 1, MINORE, TRAP, TESO, 0.0f, 140, "1t:6 6s:2 1t:6 x5t:2", "F29 n", "8 r40", "M21 g lh=1" },
         { "SCURO | Obitorio", "Frigia: il semitono sopra la tonica gela tutto. Mi frigio, intorno ai 130.", 4, FRIGIA, PHONK, NOTTURNO, 0.0f, 130, "1t:6 2t:2 1t 7t", "F10 p", "8 12", "F12 v" },
         { "SCURO | Veleno", "Armonica minore, note ribattute. Fa# minore armonica, intorno ai 142.", 6, ARMONICA, DRILL, TESO, 0.0f, 142, "1t 4t 6t 5s", "F5 n", "8 13", "M7 v lh=1" },
         { "SCURO | Tombino", "Il secondo grado abbassato arriva una volta sola. Re minore, intorno ai 128.", 2, MINORE, PHONK, TESO, 0.0f, 128, "1t:8 x2t 1t", "R5 c w", "8 9", "A0 l" },
         { "SCURO | Nebbia nera", "Note lunghe e basse, tanto vuoto. Do minore, intorno ai 75.", 0, MINORE, CINEMA, NOTTURNO, 0.0f, 75, "1a 6s 4a x5t", "A8 p", "S r24", "C6 f rit=3" },
-        { "SCURO | Eclissi", "Cadenza classica in minore, suonata trap. Lab minore armonica, intorno ai 136.", 8, ARMONICA, TRAP, MALINCONICO, 0.0f, 136, "1t 6t 2s 5s", "L11 n", "8 8", "F0 g" },
+        { "SCURO | Eclissi", "Un lamento lungo sopra il sesto grado, la dominante arriva tardi. Lab minore armonica, intorno ai 136.", 8, ARMONICA, TRAP, MALINCONICO, 0.0f, 136, "1t:6 4t:2 6s:4 5t:4", "L17 n", "8 r14", "F30 g" },
         { "TRISTE | Pioggia sul vetro", "Piccole cascate sopra un giro che non si risolve. La minore, intorno ai 140.", 9, MINORE, TRAP, MALINCONICO, 0.0f, 140, "1a 6s 3a 7t", "F1 n", "8 11", "F5 f" },
         { "TRISTE | Ultima chiamata", "Sale due volte e poi resta ferma. Mi minore, intorno ai 150.", 4, MINORE, EMO, MALINCONICO, 0.0f, 150, "6s 7t 1a:8", "F4 a", "8 4", "C8 v" },
         { "TRISTE | Stanza vuota", "Ballata: la melodia scende per grado. Re minore, intorno ai 72.", 2, MINORE, POP, MALINCONICO, 0.0f, 72, "1t 5s 6s 4s", "F0 a", "B 19", "C0 f rit=9" },

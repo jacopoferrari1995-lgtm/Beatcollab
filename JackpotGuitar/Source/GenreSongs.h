@@ -171,14 +171,15 @@ inline const std::vector<MoodSong>& genreSongs()
 // i pezzi tutti in terzine: gli altri sono dritti, e le terzine di uno strumento solo diventano 3+3+2
 inline bool pezzoTerzinato (const juce::String& n) { return n == "EMO RAP | Felpa nera" || n == "IPNOTICO | Mantra" || n == "SPERIMENTALE | Insetti"; }
 inline const MoodSong* pezzoDi (const juce::String& n);
-inline int kSongs() { return (int) (moodSongs().size() + genreSongs().size()); }
-inline const MoodSong& songOf (int i) { const int m = (int) moodSongs().size(); return i < m ? moodSongs()[(size_t) i] : genreSongs()[(size_t) (i - m)]; }
+#include "ScuroSongs.h"
+inline int kSongs() { return (int) (moodSongs().size() + genreSongs().size() + scuroSongs().size()); }
+inline const MoodSong& songOf (int i) { const int m = (int) moodSongs().size(); const int g = m + (int) genreSongs().size(); return i < m ? moodSongs()[(size_t) i] : i < g ? genreSongs()[(size_t) (i - m)] : scuroSongs()[(size_t) (i - g)]; }   // gli SCURO nuovi in fondo: gli indici dei preset gia' salvati non cambiano
 // presets() di ogni plugin finisce con i pezzi comuni: da qui il nome del pezzo caricato e la sua scheda nel browser
 inline const MoodSong* pezzoDi (const juce::String& n) { if (n.isNotEmpty()) for (int i = 0; i < kSongs(); ++i) if (n == songOf (i).name) return &songOf (i); return nullptr; }
 // la chitarra o il piano di quel pezzo hanno troppo poche note per aprirlo da soli
-inline bool gRado (const MoodSong* m) { if (m == nullptr) return false; const auto t = juce::String (m->g).upToFirstOccurrenceOf (" ", false, false); const int n = t.substring (1).getIntValue(); return (t[0] == 'F' && n >= 12) || (t[0] == 'L' && n >= 12); }
-inline bool pRado (const MoodSong* m) { if (m == nullptr) return false; const auto t = juce::String (m->p).upToFirstOccurrenceOf (" ", false, false); const int n = t.substring (1).getIntValue(); return ((t[0] == 'F' || t[0] == 'A') && n >= 16) || (t[0] == 'M' && n >= 13) || (t[0] == 'C' && n >= 12); }
+inline bool gRado (const MoodSong* m) { if (m == nullptr) return false; const auto t = juce::String (m->g).upToFirstOccurrenceOf (" ", false, false); const int n = t.substring (1).getIntValue(); return (t[0] == 'F' && n >= 12 && n < 26) || (t[0] == 'L' && n >= 12 && n < 14); }
+inline bool pRado (const MoodSong* m) { if (m == nullptr) return false; const auto t = juce::String (m->p).upToFirstOccurrenceOf (" ", false, false); const int n = t.substring (1).getIntValue(); return (t[0] == 'A' && n >= 16) || (t[0] == 'F' && n >= 16 && n < 30) || (t[0] == 'M' && n >= 13 && n < 21) || (t[0] == 'C' && n >= 12 && n < 14); }
 template <class L> juce::String pieceName (const L& presets, int i) { return i >= (int) presets.size() - kSongs() && i < (int) presets.size() ? juce::String (presets[(size_t) i].name) : juce::String(); }
 template <class L> int pieceIndex (const L& presets, const juce::String& name) { if (name.isNotEmpty()) for (int i = (int) presets.size() - kSongs(); i < (int) presets.size(); ++i) if (name == presets[(size_t) i].name) return i; return -1; }
-template <class L> juce::String pieceTab (const L& presets, int i, const char* own) { const int k = i - ((int) presets.size() - kSongs()); return k < 0 ? juce::String (own) : k < (int) moodSongs().size() ? "MOOD" : "GENERE"; }
+template <class L> juce::String pieceTab (const L& presets, int i, const char* own) { const int k = i - ((int) presets.size() - kSongs()); return k < 0 ? juce::String (own) : k < (int) moodSongs().size() || k >= (int) (moodSongs().size() + genreSongs().size()) ? "MOOD" : "GENERE"; }
 }

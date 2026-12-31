@@ -476,7 +476,8 @@ inline const juce::StringArray& patternNames (int mode)
         { "TENUTI", "COLPI 1 E 3", "STAB R&B", "NEO SOUL", "ROLL LENTO", "SPINTE", "PIZZICATI", "SPINTA TRAP", "SWELL", "GLITCH", "POLIRITMO 3/16", "CAMPANE ALTE" },
         { "POP 8", "BALLATA", "REGGAE", "REGGAETON", "FUNK 16", "PALM MUTE", "AFRO", "6/8", "FOLK", "TRAP STRUM", "R&B 16" },
         { "SALITA", "TRAP TRISTE", "TRAVIS", "PIMA", "6/8 EMO", "TERZINE DRILL", "R&B ROLL", "HIGHLIFE", "CLASSICO", "CASCATA", "PEDALE", "DIADI" },
-        { "MELODIA", "TRAP SCURO", "DRILL", "R&B RUN", "BLUES", "LATIN", "SPAZIO", "RIFF", "SPERIMENTALE", "PLUGG", "EMO", "HOOK", "RADO", "RICAMO" },
+        { "MELODIA", "TRAP SCURO", "DRILL", "R&B RUN", "BLUES", "LATIN", "SPAZIO", "RIFF", "SPERIMENTALE", "PLUGG", "EMO", "HOOK", "RADO", "RICAMO",
+          "SCURO: LAMA", "SCURO: SINGHIOZZO", "SCURO: SOTTO PELLE", "SCURO: LAMENTO", "SCURO: SOPRAELEVATA", "SCURO: CASSETTA", "SCURO: BISBIGLIO", "SCURO: ALLARME" },
         { "-" } };
     return P[juce::jlimit (0, kModes - 1, mode)];
 }
